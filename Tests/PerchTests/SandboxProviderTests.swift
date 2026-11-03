@@ -82,6 +82,33 @@ struct SandboxProviderTests {
         #expect(errStr.contains("Operation not permitted"))
       }
     }
+
+    @Test("❌ macOS Seatbelt 阻擋列出使用者家目錄 (ls ~)")
+    func testMacOSSeatbeltDeniesListingHomeDirectory() throws {
+      let workspace = try createTempWorkspace()
+      defer { cleanup(at: workspace) }
+
+      let provider = MacOSSeatbeltSandboxProvider()
+      let home = FileManager.default.homeDirectoryForCurrentUser.path
+
+      let command = "ls \(home)"
+      let sandboxed = try provider.wrapCommand(command, workspaceURL: workspace)
+
+      let process = Process()
+      process.executableURL = sandboxed.executableURL
+      process.arguments = sandboxed.arguments
+      process.currentDirectoryURL = workspace
+      let pipe = Pipe()
+      process.standardError = pipe
+      try process.run()
+      process.waitUntilExit()
+
+      let errData = pipe.fileHandleForReading.readDataToEndOfFile()
+      let errStr = String(data: errData, encoding: .utf8) ?? ""
+
+      #expect(process.terminationStatus != 0)
+      #expect(errStr.contains("Operation not permitted"))
+    }
   #endif
 
   @Test("✅ Linux Bubblewrap 結構生成測試")
@@ -93,6 +120,8 @@ struct SandboxProviderTests {
     let sandboxed = try provider.wrapCommand("ls -la", workspaceURL: workspace)
 
     #expect(sandboxed.arguments.contains("--ro-bind"))
+    #expect(sandboxed.arguments.contains("--tmpfs"))
+    #expect(sandboxed.arguments.contains("/home"))
     #expect(sandboxed.arguments.contains("--bind"))
     #expect(sandboxed.arguments.contains(workspace.path))
   }

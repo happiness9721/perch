@@ -16,40 +16,23 @@ public struct LinuxBubblewrapSandboxProvider: SandboxProvider {
 
   public func wrapCommand(_ command: String, workspaceURL: URL) throws -> SandboxedCommand {
     let canonicalWorkspace = workspaceURL.standardizedFileURL.resolvingSymlinksInPath().path
-    let homePath = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
 
     let executableURL = URL(fileURLWithPath: "/usr/bin/bwrap")
-    var arguments = [
-      "--ro-bind",
-      "/",
-      "/",
-    ]
-
-    // 如果 Workspace 位於使用者 Home 目錄下，透過 tmpfs 遮蔽其餘非 Workspace 的 Home 檔案
-    if canonicalWorkspace.hasPrefix(homePath) {
-      arguments += [
-        "--tmpfs",
-        homePath,
-        "--bind",
-        canonicalWorkspace,
-        canonicalWorkspace,
-      ]
-    } else {
-      arguments += [
-        "--bind",
-        canonicalWorkspace,
-        canonicalWorkspace,
-      ]
-    }
-
-    arguments += [
-      "--dev",
-      "/dev",
-      "--proc",
-      "/proc",
-      "/bin/sh",
-      "-c",
-      command,
+    let arguments = [
+      // 1. 系統根目錄設為唯讀
+      "--ro-bind", "/", "/",
+      // 2. 以 tmpfs 遮蔽 /home 與 /root，完全隱藏家目錄檔案 (防範 ls ~ 與 cat ~/.bashrc)
+      "--tmpfs", "/home",
+      "--tmpfs", "/root",
+      // 3. 獨立的暫存區
+      "--tmpfs", "/tmp",
+      // 4. 只將 Workspace 掛載為可讀寫
+      "--bind", canonicalWorkspace, canonicalWorkspace,
+      // 5. 虛擬設備與進程系統
+      "--dev", "/dev",
+      "--proc", "/proc",
+      "--die-with-parent",
+      "/bin/sh", "-c", command,
     ]
 
     return SandboxedCommand(executableURL: executableURL, arguments: arguments)

@@ -26,18 +26,41 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
     var workspacePaths = [standardizedWorkspace]
     #if canImport(Darwin)
       var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
-      if let resolved = realpath(standardizedWorkspace, &buffer) {
-        let realPathStr = String(cString: resolved)
+      if realpath(standardizedWorkspace, &buffer) != nil {
+        let realPathStr = buffer.withUnsafeBufferPointer {
+          $0.baseAddress.map { String(cString: $0) } ?? standardizedWorkspace
+        }
         if realPathStr != standardizedWorkspace {
           workspacePaths.append(realPathStr)
         }
       }
     #endif
 
+    // 計算從 Workspace 到根目錄的所有父目錄路徑（僅提供 literal metadata 存取）
+    var ancestorPaths: [String] = []
+    var currentURL = workspaceURL.deletingLastPathComponent()
+    while currentURL.path != "/" && !currentURL.path.isEmpty {
+      let p = currentURL.standardizedFileURL.path
+      ancestorPaths.append(p)
+      #if canImport(Darwin)
+        var ancestorBuf = [CChar](repeating: 0, count: Int(PATH_MAX))
+        if realpath(p, &ancestorBuf) != nil {
+          let realA = ancestorBuf.withUnsafeBufferPointer {
+            $0.baseAddress.map { String(cString: $0) } ?? p
+          }
+          if realA != p { ancestorPaths.append(realA) }
+        }
+      #endif
+      currentURL = currentURL.deletingLastPathComponent()
+    }
+
     let allowWriteClauses = workspacePaths.map { "(allow file-write* (subpath \"\($0)\"))" }.joined(
       separator: "\n")
     let allowReadClauses = workspacePaths.map { "(allow file-read* (subpath \"\($0)\"))" }.joined(
       separator: "\n")
+    let ancestorMetadataClauses = ancestorPaths.map {
+      "(allow file-read-metadata (literal \"\($0)\"))"
+    }.joined(separator: "\n")
 
     let profile = """
       (version 1)
@@ -55,15 +78,14 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
       (allow file-write* (literal "/dev/dtracehelper"))
       (allow file-write* (literal "/dev/tty"))
 
-      ;; 讀取權限防護：阻擋 Home 目錄外部存取，只允許 Workspace 與必要開發設定
+      ;; 讀取與列表權限防護：阻擋 Home 目錄下非 Workspace 的一切存取 (包含 ls 與讀檔)
       (deny file-read* (subpath "\(homePath)"))
       \(allowReadClauses)
       (allow file-read* (subpath "\(homePath)/Library/Developer"))
       (allow file-read* (subpath "\(homePath)/Library/Caches"))
-      (allow file-read-data (literal "\(homePath)/.gitconfig"))
-      (allow file-read-metadata (subpath "\(homePath)"))
-      (allow file-read-data (literal "/Users"))
-      (allow file-read-data (literal "\(homePath)"))
+
+      ;; 僅允許 Workspace 之父目錄的 literal metadata（支援 getcwd 與 stat ..，嚴禁讀取目錄內容）
+      \(ancestorMetadataClauses)
       """
 
     let executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
