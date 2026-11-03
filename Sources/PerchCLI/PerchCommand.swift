@@ -49,6 +49,12 @@ struct CommonOptions: ParsableArguments {
     help: "Enable verbose model request and response tracing."
   )
   var tracing: Bool = false
+
+  @Flag(
+    name: [.customLong("tokens")],
+    help: "Display token usage statistics (in, out, cache) after each turn."
+  )
+  var tokens: Bool = false
 }
 
 // MARK: - Single-Turn Run Command
@@ -89,8 +95,15 @@ struct RunCommand: AsyncParsableCommand {
     let registry = ToolRegistry.createDefault()
     let loop = AgentLoop(context: context, registry: registry, client: client)
 
-    _ = try await loop.runTurn(prompt: promptString) { event in
-      handleAgentEvent(event)
+    var isReadOnly = false
+    var actualPrompt = promptString
+    if actualPrompt.hasPrefix("/ask ") {
+      isReadOnly = true
+      actualPrompt = String(actualPrompt.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+    }
+
+    _ = try await loop.runTurn(prompt: actualPrompt, isReadOnly: isReadOnly) { event in
+      handleAgentEvent(event, isTokensEnabled: common.tokens)
     }
   }
 }
@@ -102,6 +115,11 @@ final class InteractiveSession: @unchecked Sendable {
   var currentModelName: String
   var reasoningTier: String
   var isTracingEnabled: Bool
+  var isTokensEnabled: Bool
+  var currentContextTokens: Int = 0
+  var currentContextWindow: Int = 128_000
+  var cumulativeTokens: TokenUsage = TokenUsage()
+
   let context: ToolContext
   let isInteractive: Bool
   var textInput = TextInputState()
@@ -114,12 +132,16 @@ final class InteractiveSession: @unchecked Sendable {
     model: String,
     reasoning: String,
     tracing: Bool,
+    tokens: Bool,
+    contextWindow: Int,
     isInteractive: Bool
   ) {
     self.context = context
     self.currentModelName = model
     self.reasoningTier = reasoning
     self.isTracingEnabled = tracing
+    self.isTokensEnabled = tokens
+    self.currentContextWindow = contextWindow
     self.isInteractive = isInteractive
   }
 
@@ -147,6 +169,8 @@ final class InteractiveSession: @unchecked Sendable {
     let model = currentModelName
     let tier = reasoningTier
     let tracing = isTracingEnabled
+    let ctxTokens = currentContextTokens
+    let ctxWindow = currentContextWindow
     let inputLines = textInput.lines
     let cursorLine = textInput.cursorLine
     let cursorCol = textInput.cursorCol
@@ -160,6 +184,8 @@ final class InteractiveSession: @unchecked Sendable {
       modelName: model,
       reasoningTier: tier,
       isTracing: tracing,
+      contextUsedTokens: ctxTokens,
+      contextWindow: ctxWindow,
       commandMenu: menu,
       state: &promptState
     )
@@ -195,13 +221,26 @@ struct InteractiveCommand: AsyncParsableCommand {
     }
 
     let isInteractive = TerminalWindow.isTTY
+
     let session = InteractiveSession(
       context: context,
       model: common.model,
       reasoning: common.reasoning,
       tracing: common.tracing,
+      tokens: common.tokens,
+      contextWindow: 128_000,
       isInteractive: isInteractive
     )
+
+    let client = ModelRegistry.shared.createClient(
+      named: common.model,
+      traceHandler: { @Sendable (title: String, content: String) in
+        if session.isTracingEnabled {
+          print(PerchTheme.formatTraceBox(title: title, content: content))
+        }
+      }
+    )
+    session.currentContextWindow = client.contextWindow
 
     // Populate dynamic model autocomplete items
     var modelItems: [PerchCommandItem] = []
@@ -209,25 +248,16 @@ struct InteractiveCommand: AsyncParsableCommand {
       modelItems.append(
         PerchCommandItem(
           name: "/model \(summary.id)",
-          description: summary.name,
+          description: "\(summary.name) (\(summary.contextWindow.formatTokenCount) ctx)",
           insertText: "/model \(summary.id)"
         ))
     }
     session.commandMenu.addCommands(modelItems)
 
-    func makeTraceHandler() -> (@Sendable (String, String) -> Void)? {
-      guard session.isTracingEnabled else { return nil }
-      return { @Sendable (title: String, content: String) in
-        print(PerchTheme.formatTraceBox(title: title, content: content))
-      }
-    }
-
-    var client: any LLMClient = ModelRegistry.shared.createClient(
-      named: session.currentModelName, traceHandler: makeTraceHandler())
     let registry = ToolRegistry.createDefault()
-    var loop = AgentLoop(context: context, registry: registry, client: client)
+    var activeClient: any LLMClient = client
+    var loop = AgentLoop(context: context, registry: registry, client: activeClient)
 
-    // Print Header once into regular terminal stream (scrolls up naturally with conversation)
     PerchTheme.printHeader(
       workspacePath: context.workspaceURL.path,
       sandboxName: context.sandboxProvider.name
@@ -247,6 +277,8 @@ struct InteractiveCommand: AsyncParsableCommand {
       session.renderPrompt()
     }
 
+    let spinner = TerminalSpinner(message: "Thinking...")
+
     replLoop: while true {
       let rawSubmission: String
 
@@ -260,7 +292,6 @@ struct InteractiveCommand: AsyncParsableCommand {
             session.renderPrompt()
 
           case .newline:
-            // Option+Enter, Shift+Enter, Ctrl+J inserts a newline (input box expands upwards)
             session.textInput.insertNewline()
             session.commandMenu.update(query: session.textInput.currentLine)
             session.renderPrompt()
@@ -271,7 +302,6 @@ struct InteractiveCommand: AsyncParsableCommand {
             session.renderPrompt()
 
           case .tab:
-            // Tab autocompletes selected command from popup menu
             if session.commandMenu.isVisible, let selected = session.commandMenu.selectedCommand {
               session.textInput.setLine(selected.insertText)
               session.commandMenu.update(query: session.textInput.currentLine)
@@ -349,7 +379,6 @@ struct InteractiveCommand: AsyncParsableCommand {
             }
 
           case .enter:
-            // Trailing backslash acts as line continuation
             if session.textInput.currentLine.hasSuffix("\\") {
               session.textInput.deleteBackward()
               session.textInput.insertNewline()
@@ -391,20 +420,66 @@ struct InteractiveCommand: AsyncParsableCommand {
         break replLoop
       }
 
-      // Print user submitted prompt into stream
+      // Print user prompt
       let inputLines = rawSubmission.components(separatedBy: "\n")
       for (idx, inLine) in inputLines.enumerated() {
         let prefix = idx == 0 ? PerchTheme.prompt : "  "
         print(prefix + inLine)
       }
 
-      // Handle slash commands
+      // Check for /ask mode
+      var isReadOnly = false
+      var turnPrompt = rawSubmission
+      if turnPrompt == "/ask" {
+        print(
+          "  Usage: /ask <question> - Ask a question about the workspace without modifying any files (read-only mode)."
+        )
+        if isInteractive { session.renderPrompt() }
+        continue
+      }
+      if turnPrompt.hasPrefix("/ask ") {
+        isReadOnly = true
+        turnPrompt = String(turnPrompt.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+        print("  [Read-Only Mode (/ask): File modifications are strictly disabled]".dim.yellow)
+      }
+
       if rawSubmission == "/clear" || rawSubmission == "clear" {
         print("\u{001B}[2J\u{001B}[H", terminator: "")
         PerchTheme.printHeader(
           workspacePath: context.workspaceURL.path,
           sandboxName: context.sandboxProvider.name
         )
+        if isInteractive { session.renderPrompt() }
+        continue
+      }
+
+      if rawSubmission == "/tokens" || rawSubmission == "/usage" {
+        print(
+          "  Token Tracking: "
+            + (session.isTokensEnabled ? "ON".bold.green : "OFF".bold.red))
+        print("  Cumulative Session Usage:")
+        print("    Input Tokens:      \(session.cumulativeTokens.promptTokens)")
+        let cacheRate = String(format: "%.1f", session.cumulativeTokens.cacheHitRate)
+        print(
+          "    Cached Tokens:     \(session.cumulativeTokens.cachedTokens) (\(cacheRate)% hit rate)"
+        )
+        print("    Output Tokens:     \(session.cumulativeTokens.completionTokens)")
+        print("    Total Tokens:      \(session.cumulativeTokens.totalTokens)")
+        print("  Use '/tokens on' or '/tokens off' to toggle turn summaries.")
+        if isInteractive { session.renderPrompt() }
+        continue
+      }
+
+      if rawSubmission == "/tokens on" || rawSubmission == "/usage on" {
+        session.isTokensEnabled = true
+        print("✔ Token tracking enabled. Turn-by-turn metrics will be displayed.")
+        if isInteractive { session.renderPrompt() }
+        continue
+      }
+
+      if rawSubmission == "/tokens off" || rawSubmission == "/usage off" {
+        session.isTokensEnabled = false
+        print("✔ Token tracking disabled.")
         if isInteractive { session.renderPrompt() }
         continue
       }
@@ -420,9 +495,6 @@ struct InteractiveCommand: AsyncParsableCommand {
 
       if rawSubmission == "/tracing on" || rawSubmission == "/trace on" {
         session.isTracingEnabled = true
-        client = ModelRegistry.shared.createClient(
-          named: session.currentModelName, traceHandler: makeTraceHandler())
-        loop = AgentLoop(context: context, registry: registry, client: client)
         print("✔ Tracing enabled. Model requests & responses will be displayed.")
         if isInteractive { session.renderPrompt() }
         continue
@@ -430,20 +502,19 @@ struct InteractiveCommand: AsyncParsableCommand {
 
       if rawSubmission == "/tracing off" || rawSubmission == "/trace off" {
         session.isTracingEnabled = false
-        client = ModelRegistry.shared.createClient(
-          named: session.currentModelName, traceHandler: nil)
-        loop = AgentLoop(context: context, registry: registry, client: client)
         print("✔ Tracing disabled.")
         if isInteractive { session.renderPrompt() }
         continue
       }
 
       if rawSubmission == "/model" {
-        print("  Current Model: \(session.currentModelName)")
+        print(
+          "  Current Model: \(session.currentModelName) (\(session.currentContextWindow.formatTokenCount) ctx)"
+        )
         print("  Available Models:")
         for m in ModelRegistry.shared.availableModelSummaries {
           let marker = (m.id == session.currentModelName) ? "● " : "  "
-          print("    \(marker)\(m.id) (\(m.name))")
+          print("    \(marker)\(m.id) (\(m.name), \(m.contextWindow.formatTokenCount) ctx)")
         }
         if isInteractive { session.renderPrompt() }
         continue
@@ -452,10 +523,17 @@ struct InteractiveCommand: AsyncParsableCommand {
       if rawSubmission.hasPrefix("/model ") {
         let newModel = String(rawSubmission.dropFirst(7)).trimmingCharacters(in: .whitespaces)
         session.currentModelName = newModel
-        client = ModelRegistry.shared.createClient(
-          named: newModel, traceHandler: makeTraceHandler())
-        loop = AgentLoop(context: context, registry: registry, client: client)
-        print("✔ Switched to model: \(newModel)")
+        activeClient = ModelRegistry.shared.createClient(
+          named: newModel,
+          traceHandler: { @Sendable (title: String, content: String) in
+            if session.isTracingEnabled {
+              print(PerchTheme.formatTraceBox(title: title, content: content))
+            }
+          })
+        session.currentContextWindow = activeClient.contextWindow
+        loop = AgentLoop(context: context, registry: registry, client: activeClient)
+        print(
+          "✔ Switched to model: \(newModel) (\(activeClient.contextWindow.formatTokenCount) ctx)")
         if isInteractive { session.renderPrompt() }
         continue
       }
@@ -476,8 +554,10 @@ struct InteractiveCommand: AsyncParsableCommand {
             Perch AI Agent Harness:
               Type tasks in natural language. The agent will call sandboxed tools.
             Commands:
+              /ask <question>         - Ask about codebase in read-only mode (no file edits)
               /model [name]           - View or switch active model
               /reasoning [tier]       - Switch reasoning tier (e.g. low, standard, high)
+              /tokens [on/off]        - Inspect and toggle token usage statistics
               /tracing [on/off]       - Inspect harness <-> model communication
               /clear                  - Clear terminal screen
               /help                   - Show this help
@@ -487,10 +567,25 @@ struct InteractiveCommand: AsyncParsableCommand {
         continue
       }
 
+      let readOnlyMode = isReadOnly
       do {
-        _ = try await loop.runTurn(prompt: rawSubmission) { event in
+        _ = try await loop.runTurn(prompt: turnPrompt, isReadOnly: readOnlyMode) { event in
           switch event {
+          case .modelThinkingStarted:
+            spinner.start(message: readOnlyMode ? "Reading workspace (/ask)..." : "Thinking...")
+
+          case .modelThinkingFinished:
+            spinner.stop()
+
+          case .usageRecorded(let usage):
+            session.currentContextTokens = usage.totalTokens
+            session.cumulativeTokens = session.cumulativeTokens + usage
+            if session.isTokensEnabled {
+              print(PerchTheme.tokenSummaryString(usage))
+            }
+
           case .toolCallStarted(let name, let summary):
+            spinner.stop()
             let s = PerchTheme.toolInvocationString(name: name, argumentSummary: summary)
             print(s)
 
@@ -513,10 +608,13 @@ struct InteractiveCommand: AsyncParsableCommand {
             print(statusLine)
 
           case .assistantMessage(let message):
-            print("\n" + message)
+            spinner.stop()
+            let rendered = MarkdownRenderer.render(message)
+            print("\n" + rendered)
           }
         }
       } catch {
+        spinner.stop()
         print(PerchTheme.errorString("\(error)"))
       }
 
@@ -529,8 +627,16 @@ struct InteractiveCommand: AsyncParsableCommand {
 
 // MARK: - Helpers
 
-private func handleAgentEvent(_ event: AgentEvent) {
+private func handleAgentEvent(_ event: AgentEvent, isTokensEnabled: Bool = false) {
   switch event {
+  case .modelThinkingStarted, .modelThinkingFinished:
+    break
+
+  case .usageRecorded(let usage):
+    if isTokensEnabled {
+      print(PerchTheme.tokenSummaryString(usage))
+    }
+
   case .toolCallStarted(let name, let summary):
     PerchTheme.printToolInvocation(name: name, argumentSummary: summary)
 
@@ -548,6 +654,7 @@ private func handleAgentEvent(_ event: AgentEvent) {
     }
 
   case .assistantMessage(let message):
-    print("\n" + message)
+    let rendered = MarkdownRenderer.render(message)
+    print("\n" + rendered)
   }
 }

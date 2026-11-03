@@ -30,6 +30,26 @@ public struct CommandMenuState: Sendable, Equatable {
       insertText: "/reasoning "
     ),
     PerchCommandItem(
+      name: "/ask",
+      description: "Ask question about workspace in read-only mode (no file edits)",
+      insertText: "/ask "
+    ),
+    PerchCommandItem(
+      name: "/tokens",
+      description: "Toggle turn token consumption metrics",
+      insertText: "/tokens "
+    ),
+    PerchCommandItem(
+      name: "/tokens on",
+      description: "Show token usage (in/out/cache) after each turn",
+      insertText: "/tokens on"
+    ),
+    PerchCommandItem(
+      name: "/tokens off",
+      description: "Hide token usage after each turn",
+      insertText: "/tokens off"
+    ),
+    PerchCommandItem(
       name: "/tracing",
       description: "Toggle model request/response inspection",
       insertText: "/tracing "
@@ -108,6 +128,11 @@ public struct CommandMenuState: Sendable, Equatable {
       let subQuery = trimmed.lowercased()
       filteredCommands = allCommands.filter { item in
         item.name.lowercased().hasPrefix(subQuery) && item.name != "/model"
+      }
+    } else if trimmed.hasPrefix("/tokens ") {
+      let subQuery = trimmed.lowercased()
+      filteredCommands = allCommands.filter { item in
+        item.name.lowercased().hasPrefix(subQuery) && item.name != "/tokens"
       }
     } else if trimmed.hasPrefix("/tracing ") {
       let subQuery = trimmed.lowercased()

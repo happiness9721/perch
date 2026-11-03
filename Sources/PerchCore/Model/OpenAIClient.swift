@@ -1,5 +1,9 @@
 import Foundation
 
+private final class UsageBox: @unchecked Sendable {
+  var usage: TokenUsage?
+}
+
 public struct OpenAIClient: LLMClient {
   public let name: String
   public let modelId: String
@@ -7,7 +11,13 @@ public struct OpenAIClient: LLMClient {
   public let apiKey: String
   public let customHeaders: [String: String]
   public let session: URLSession
+  public let contextWindow: Int
   public var traceHandler: (@Sendable (String, String) -> Void)?
+  private let usageBox = UsageBox()
+
+  public var latestUsage: TokenUsage? {
+    usageBox.usage
+  }
 
   public init(
     name: String? = nil,
@@ -16,6 +26,7 @@ public struct OpenAIClient: LLMClient {
     apiKey: String,
     customHeaders: [String: String] = [:],
     session: URLSession = .shared,
+    contextWindow: Int = 128_000,
     traceHandler: (@Sendable (String, String) -> Void)? = nil
   ) {
     self.name = name ?? modelId
@@ -24,6 +35,7 @@ public struct OpenAIClient: LLMClient {
     self.apiKey = apiKey
     self.customHeaders = customHeaders
     self.session = session
+    self.contextWindow = contextWindow
     self.traceHandler = traceHandler
   }
 
@@ -161,6 +173,25 @@ public struct OpenAIClient: LLMClient {
       let message = firstChoice["message"] as? [String: Any]
     else {
       throw PerchAPIError.invalidResponse("Missing choices or message in response JSON")
+    }
+
+    if let usageDict = json["usage"] as? [String: Any] {
+      let prompt = (usageDict["prompt_tokens"] as? Int) ?? 0
+      let completion = (usageDict["completion_tokens"] as? Int) ?? 0
+      let total = (usageDict["total_tokens"] as? Int) ?? (prompt + completion)
+      var cached = 0
+      if let details = usageDict["prompt_tokens_details"] as? [String: Any],
+        let c = details["cached_tokens"] as? Int
+      {
+        cached = c
+      }
+      let tokenUsage = TokenUsage(
+        promptTokens: prompt,
+        completionTokens: completion,
+        totalTokens: total,
+        cachedTokens: cached
+      )
+      usageBox.usage = tokenUsage
     }
 
     if let toolCalls = message["tool_calls"] as? [[String: Any]], !toolCalls.isEmpty {

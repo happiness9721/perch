@@ -73,6 +73,7 @@ public final class ModelRegistry: @unchecked Sendable {
           baseUrl: info.baseUrl,
           apiKey: info.apiKey,
           customHeaders: info.headers,
+          contextWindow: info.contextWindow,
           traceHandler: traceHandler
         )
       }
@@ -82,12 +83,14 @@ public final class ModelRegistry: @unchecked Sendable {
     return MockLocalModel()
   }
 
-  public var availableModelSummaries: [(id: String, name: String)] {
+  public var availableModelSummaries: [(id: String, name: String, contextWindow: Int)] {
     lock.lock()
     defer { lock.unlock() }
-    var list: [(id: String, name: String)] = [("mock-local", "Mock Local Model (Testing)")]
+    var list: [(id: String, name: String, contextWindow: Int)] = [
+      ("mock-local", "Mock Local Model (Testing)", 32_768)
+    ]
     for m in loadedModels {
-      list.append((m.id, m.name))
+      list.append((m.id, m.name, m.contextWindow))
     }
     return list
   }

@@ -1,4 +1,5 @@
 import Foundation
+import PerchCore
 
 public struct PromptRenderState: Sendable {
   public var previousHeight: Int = 0
@@ -84,6 +85,8 @@ public enum PerchTheme {
     modelName: String,
     reasoningTier: String,
     isTracing: Bool,
+    contextUsedTokens: Int = 0,
+    contextWindow: Int = 128_000,
     commandMenu: CommandMenuState?,
     state: inout PromptRenderState
   ) {
@@ -122,16 +125,26 @@ public enum PerchTheme {
     // 6. Lower Separator
     print(hr)
 
-    // 7. Status Bar
+    // 7. Status Bar (with Context Usage & Percentage)
+    let ctxPct =
+      contextWindow > 0 ? (Double(contextUsedTokens) / Double(contextWindow) * 100.0) : 0.0
+    let pctStr = String(format: "%.1f", ctxPct)
+    let ctxStatus =
+      "ctx: ".dim + "\(contextUsedTokens.formatTokenCount)/\(contextWindow.formatTokenCount)".cyan
+      + " (\(pctStr)%)".yellow
     let tracingStatus = isTracing ? "  •  tracing: ".dim + "ON".bold.magenta : ""
-    let leftStatus = " /model to switch  •  /tracing to toggle  •  /help for guide".dim
+    let leftStatus = " /model to switch  •  /help for guide".dim
     let rightStatus =
-      "model: ".dim + modelName.bold.cyan + "  •  " + "reasoning: ".dim + reasoningTier.bold.yellow
+      ctxStatus + "  •  " + "model: ".dim + modelName.bold.cyan + "  •  " + "reasoning: ".dim
+      + reasoningTier.bold.yellow
       + tracingStatus + " "
 
     let plainTracing = isTracing ? "  •  tracing: ON" : ""
-    let plainLeft = " /model to switch  •  /tracing to toggle  •  /help for guide"
-    let plainRight = "model: \(modelName)  •  reasoning: \(reasoningTier)\(plainTracing) "
+    let plainCtx =
+      "ctx: \(contextUsedTokens.formatTokenCount)/\(contextWindow.formatTokenCount) (\(pctStr)%)"
+    let plainLeft = " /model to switch  •  /help for guide"
+    let plainRight =
+      "\(plainCtx)  •  model: \(modelName)  •  reasoning: \(reasoningTier)\(plainTracing) "
     let spaceCount = max(1, cols - plainLeft.count - plainRight.count)
     let statusBar = leftStatus + String(repeating: " ", count: spaceCount) + rightStatus
     print(statusBar, terminator: "")
@@ -178,6 +191,10 @@ public enum PerchTheme {
     let footer = "└".magenta + String(repeating: "─", count: max(0, maxCols - 2)).magenta
     formatted.append(footer)
     return formatted.joined(separator: "\n")
+  }
+
+  public static func tokenSummaryString(_ usage: TokenUsage) -> String {
+    return "⚡ tokens: ".yellow.bold + usage.summaryString.dim
   }
 
   // MARK: - Legacy Fullscreen (retained for backward compatibility)
@@ -330,5 +347,18 @@ public enum PerchTheme {
       }
     }
     return formatted.joined(separator: "\n")
+  }
+}
+
+extension Int {
+  public var formatTokenCount: String {
+    if self >= 1_000_000 {
+      let m = Double(self) / 1_000_000.0
+      return m.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(m))M" : String(format: "%.1fM", m)
+    } else if self >= 1_000 {
+      let k = Double(self) / 1_000.0
+      return k.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(k))k" : String(format: "%.1fk", k)
+    }
+    return "\(self)"
   }
 }

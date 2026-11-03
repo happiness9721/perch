@@ -2,6 +2,10 @@ import Foundation
 
 public struct MockLocalModel: LLMClient {
   public let name: String = "mock-local"
+  public let contextWindow: Int = 32_768
+  public var latestUsage: TokenUsage? {
+    TokenUsage(promptTokens: 25, completionTokens: 15, totalTokens: 40)
+  }
 
   public init() {}
 
@@ -13,7 +17,6 @@ public struct MockLocalModel: LLMClient {
       return .message("你好！我是本地測試模型 (MockLocalModel)。")
     }
 
-    // 若最後一條訊息是 Tool 的執行結果，進行總結回答
     if lastMessage.role == .tool {
       let resultText = lastMessage.content
       if resultText.contains("Operation not permitted") || resultText.contains("Access denied")
@@ -27,7 +30,6 @@ public struct MockLocalModel: LLMClient {
 
     let prompt = lastMessage.content.trimmingCharacters(in: .whitespacesAndNewlines)
 
-    // 安全沙盒測試場景
     if prompt == "test-escape-read" {
       return .toolCalls([
         ToolCall(name: "bash", arguments: ["command": "cat ~/.bashrc"])
@@ -47,7 +49,6 @@ public struct MockLocalModel: LLMClient {
       ])
     }
 
-    // 意圖解析：列出目錄
     if prompt == "list" || prompt.contains("列出") || prompt.contains("目錄") || prompt.contains("哪些檔案")
     {
       return .toolCalls([
@@ -55,7 +56,6 @@ public struct MockLocalModel: LLMClient {
       ])
     }
 
-    // 意圖解析：檢視檔案
     if prompt.hasPrefix("view ") {
       let target = String(prompt.dropFirst(5)).trimmingCharacters(in: .whitespaces)
       return .toolCalls([
@@ -63,21 +63,23 @@ public struct MockLocalModel: LLMClient {
       ])
     }
 
-    // 意圖解析：寫入檔案
     if prompt.hasPrefix("write ") {
       let parts = prompt.dropFirst(6).split(
         separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
-      if parts.count == 2 {
+      if parts.count >= 2 {
+        let path = String(parts[0])
+        let content = String(parts[1])
         return .toolCalls([
-          ToolCall(
-            name: "write_file",
-            arguments: ["path": String(parts[0]), "content": String(parts[1])]
-          )
+          ToolCall(name: "write_file", arguments: ["path": path, "content": content])
+        ])
+      } else if parts.count == 1 {
+        let path = String(parts[0])
+        return .toolCalls([
+          ToolCall(name: "write_file", arguments: ["path": path, "content": "Default content"])
         ])
       }
     }
 
-    // 意圖解析：執行命令
     if prompt.hasPrefix("bash ") {
       let cmd = String(prompt.dropFirst(5)).trimmingCharacters(in: .whitespaces)
       return .toolCalls([
@@ -85,17 +87,6 @@ public struct MockLocalModel: LLMClient {
       ])
     }
 
-    return .message(
-      """
-      我是本地測試模型 (MockLocalModel)。
-      可用指令與意圖：
-        - "list" 或 "列出目錄" -> 調用 list_dir
-        - "view <path>" -> 調用 view_file
-        - "write <path> <content>" -> 調用 write_file
-        - "bash <cmd>" -> 調用 bash
-        - "test-escape-read" -> 模擬讀取 ~/.bashrc (測試沙盒攔截)
-        - "test-escape-write" -> 模擬寫入 /etc/ (測試越界攔截)
-        - "test-traversal" -> 模擬路徑穿越 (測試安全防禦)
-      """)
+    return .message("收到指令：「\(prompt)」，我是本地測試模型，已確認指令接收完畢。")
   }
 }

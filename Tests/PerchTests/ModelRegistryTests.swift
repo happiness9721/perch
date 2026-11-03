@@ -65,6 +65,11 @@ struct ModelRegistryTests {
     let client = registry.createClient(named: "test-provider/test-llm-1")
     #expect(client.name == "Test LLM 1")
     #expect(client is OpenAIClient)
+
+    let summaries = registry.availableModelSummaries
+    #expect(summaries.count == 2)
+    #expect(summaries[0].id == "mock-local")
+    #expect(summaries[1].id == "test-provider/test-llm-1")
   }
 
   @Test("✅ mock-local 模型不受設定檔影響且始終可用")

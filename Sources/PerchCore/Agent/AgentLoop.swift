@@ -4,6 +4,9 @@ public enum AgentEvent: Sendable {
   case toolCallStarted(toolName: String, summary: String)
   case toolCallFinished(toolName: String, success: Bool, output: String, durationMs: Int)
   case assistantMessage(String)
+  case modelThinkingStarted
+  case modelThinkingFinished
+  case usageRecorded(TokenUsage)
 
   public var description: String {
     switch self {
@@ -13,6 +16,12 @@ public enum AgentEvent: Sendable {
       return "ToolFinished(\(name), success: \(success), \(ms)ms)"
     case .assistantMessage(let msg):
       return "AssistantMessage(\(msg))"
+    case .modelThinkingStarted:
+      return "ModelThinkingStarted"
+    case .modelThinkingFinished:
+      return "ModelThinkingFinished"
+    case .usageRecorded(let u):
+      return "UsageRecorded(\(u.summaryString))"
     }
   }
 }
@@ -22,6 +31,8 @@ public actor AgentLoop {
   public let registry: ToolRegistry
   public let client: any LLMClient
   public private(set) var messages: [ChatMessage] = []
+  public private(set) var latestTurnUsage: TokenUsage?
+  public private(set) var cumulativeUsage: TokenUsage = TokenUsage()
 
   public init(context: ToolContext, registry: ToolRegistry, client: any LLMClient) {
     self.context = context
@@ -31,17 +42,44 @@ public actor AgentLoop {
 
   public func runTurn(
     prompt: String,
+    isReadOnly: Bool = false,
     onEvent: @Sendable (AgentEvent) -> Void
   ) async throws -> String {
-    messages.append(ChatMessage(role: .user, content: prompt))
+    let effectivePrompt =
+      isReadOnly
+      ? "【READ-ONLY ASK MODE: You cannot modify or create files. Use only view_file or list_dir to answer.】\n"
+        + prompt
+      : prompt
+
+    messages.append(ChatMessage(role: .user, content: effectivePrompt))
 
     let maxSteps = 10
     var step = 0
     let clock = ContinuousClock()
 
+    // Filter available tools if in read-only mode
+    let availableTools =
+      isReadOnly
+      ? registry.tools.filter { $0.name == "view_file" || $0.name == "list_dir" }
+      : registry.tools
+
     while step < maxSteps {
       step += 1
-      let response = try await client.generateResponse(messages: messages, tools: registry.tools)
+      onEvent(.modelThinkingStarted)
+      let response: ModelResponse
+      do {
+        response = try await client.generateResponse(messages: messages, tools: availableTools)
+      } catch {
+        onEvent(.modelThinkingFinished)
+        throw error
+      }
+      onEvent(.modelThinkingFinished)
+
+      if let usage = client.latestUsage {
+        latestTurnUsage = usage
+        cumulativeUsage = cumulativeUsage + usage
+        onEvent(.usageRecorded(usage))
+      }
 
       switch response {
       case .message(let text):
@@ -58,14 +96,18 @@ public actor AgentLoop {
 
           let start = clock.now
           let result: ToolResult
-          do {
-            result = try await registry.execute(
-              toolName: call.name,
-              arguments: call.arguments,
-              context: context
-            )
-          } catch {
-            result = .failure("\(error)")
+          if isReadOnly && (call.name == "write_file" || call.name == "bash") {
+            result = .failure("Tool '\(call.name)' is prohibited in /ask read-only mode.")
+          } else {
+            do {
+              result = try await registry.execute(
+                toolName: call.name,
+                arguments: call.arguments,
+                context: context
+              )
+            } catch {
+              result = .failure("\(error)")
+            }
           }
 
           let elapsed = clock.now - start
