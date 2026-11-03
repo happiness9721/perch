@@ -5,35 +5,75 @@ public struct LinuxBubblewrapSandboxProvider: SandboxProvider {
 
   public var isAvailable: Bool {
     #if os(Linux)
-      return FileManager.default.isExecutableFile(atPath: "/usr/bin/bwrap")
-        || FileManager.default.isExecutableFile(atPath: "/usr/local/bin/bwrap")
+      return resolvedExecutablePath != nil
     #else
       return false
     #endif
+  }
+
+  public var isEnforced: Bool { true }
+
+  private var resolvedExecutablePath: String? {
+    for candidate in ["/usr/bin/bwrap", "/usr/local/bin/bwrap", "/bin/bwrap"] {
+      if FileManager.default.isExecutableFile(atPath: candidate) {
+        return candidate
+      }
+    }
+    return nil
   }
 
   public init() {}
 
   public func wrapCommand(_ command: String, workspaceURL: URL) throws -> SandboxedCommand {
     let canonicalWorkspace = workspaceURL.standardizedFileURL.resolvingSymlinksInPath().path
+    let binaryPath = resolvedExecutablePath ?? "/usr/bin/bwrap"
+    let executableURL = URL(fileURLWithPath: binaryPath)
 
-    let executableURL = URL(fileURLWithPath: "/usr/bin/bwrap")
-    let arguments = [
+    // C5 修復：
+    // - 加入 --unshare-all (隔離 user, ipc, pid, net, uts, cgroup namespaces，阻擋 /proc/<host-pid> 逃逸與網路外洩)
+    // - 加入 --new-session (防範 TIOCSTI 終端機按鍵注入 CVE-2017-5226)
+    // - 加入 --cap-drop ALL (移除所有 Linux capabilities)
+    // - 加入 --clearenv 與明確白名單環境變數 (防範環境變數機密外洩 C3)
+    // - 以 --tmpfs 遮蔽 /home, /root, /tmp, /var/tmp, /run, /var/run, /mnt, /media, /srv (防範 Docker/D-Bus/SSH socket 逃逸 H2/H5)
+    var arguments: [String] = [
+      "--unshare-all",
+      "--new-session",
+      "--cap-drop", "ALL",
+      "--die-with-parent",
+      "--clearenv",
+      "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+      "--setenv", "HOME", canonicalWorkspace,
+      "--setenv", "TMPDIR", "/tmp",
+      "--setenv", "LANG", "C.UTF-8",
+      "--setenv", "TERM", "dumb",
       // 1. 系統根目錄設為唯讀
       "--ro-bind", "/", "/",
-      // 2. 以 tmpfs 遮蔽 /home 與 /root，完全隱藏家目錄檔案 (防範 ls ~ 與 cat ~/.bashrc)
-      "--tmpfs", "/home",
-      "--tmpfs", "/root",
-      // 3. 獨立的暫存區
-      "--tmpfs", "/tmp",
-      // 4. 只將 Workspace 掛載為可讀寫
-      "--bind", canonicalWorkspace, canonicalWorkspace,
-      // 5. 虛擬設備與進程系統
+      // 2. 虛擬設備與獨立進程系統 (因已 --unshare-pid，/proc 僅包含沙盒內進程)
       "--dev", "/dev",
       "--proc", "/proc",
-      "--die-with-parent",
-      "/bin/sh", "-c", command,
+      // 3. 以 tmpfs 遮蔽所有宿主機敏感目錄與 IPC Socket 目錄
+      "--tmpfs", "/home",
+      "--tmpfs", "/root",
+      "--tmpfs", "/tmp",
+      "--tmpfs", "/var/tmp",
+      "--tmpfs", "/run",
+      "--tmpfs", "/mnt",
+      "--tmpfs", "/srv",
+      // 4. 只將 Workspace 掛載為可讀寫並設為工作目錄
+      "--bind", canonicalWorkspace, canonicalWorkspace,
+      "--chdir", canonicalWorkspace,
     ]
+
+    // I2: 若 Workspace 內存在受保護的延遲執行路徑 (.git, .vscode, AGENTS.md 等)，將其覆蓋掛載為唯讀
+    for protectedName in SafePathResolver.protectedWriteComponentNames.sorted() {
+      let protectedURL = URL(fileURLWithPath: canonicalWorkspace).appendingPathComponent(
+        protectedName)
+      if FileManager.default.fileExists(atPath: protectedURL.path) {
+        arguments.append(contentsOf: ["--ro-bind", protectedURL.path, protectedURL.path])
+      }
+    }
+
+    arguments.append(contentsOf: ["/bin/sh", "-c", command])
 
     return SandboxedCommand(executableURL: executableURL, arguments: arguments)
   }

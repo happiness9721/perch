@@ -4,6 +4,7 @@ public struct PassthroughSandboxProvider: SandboxProvider {
   public let name = "Passthrough (No OS Sandbox)"
 
   public var isAvailable: Bool { true }
+  public var isEnforced: Bool { false }
 
   public init() {}
 

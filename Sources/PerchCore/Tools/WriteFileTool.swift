@@ -4,27 +4,6 @@ public struct WriteFileTool: AgentTool {
   public let name = "write_file"
   public let description = "寫入或覆寫檔案內容（支援自動建立父目錄）"
 
-  public var parametersSchema: [String: Any]? {
-    [
-      "type": "object",
-      "properties": [
-        "path": [
-          "type": "string",
-          "description": "要寫入的檔案相對路徑",
-        ],
-        "content": [
-          "type": "string",
-          "description": "要寫入的完整文字內容",
-        ],
-        "append": [
-          "type": "boolean",
-          "description": "是否以附加模式寫入（預設為 false，即覆寫）",
-        ],
-      ],
-      "required": ["path", "content"],
-    ]
-  }
-
   public init() {}
 
   public func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {
@@ -35,26 +14,22 @@ public struct WriteFileTool: AgentTool {
       return .failure("Missing required argument: 'content'")
     }
 
-    let fileURL = try context.pathResolver.resolve(path: path)
-    let parentURL = fileURL.deletingLastPathComponent()
-
-    _ = try context.pathResolver.resolve(path: parentURL.path)
-    try FileManager.default.createDirectory(at: parentURL, withIntermediateDirectories: true)
-
     let append = (arguments["append"] as? Bool) ?? false
-
-    if append && FileManager.default.fileExists(atPath: fileURL.path) {
-      if let handle = try? FileHandle(forWritingTo: fileURL),
-        let data = content.data(using: .utf8)
-      {
-        defer { try? handle.close() }
-        try handle.seekToEnd()
-        try handle.write(contentsOf: data)
-        return .success("Appended to '\(path)' successfully.")
-      }
+    guard let data = content.data(using: .utf8) else {
+      return .failure("Unable to encode content as UTF-8.")
     }
 
-    try content.write(to: fileURL, atomically: true, encoding: .utf8)
-    return .success("Wrote to '\(path)' successfully.")
+    // C1, C2, I2, M6: 透過 SafePathResolver 驗證受保護路徑、逐層解析不存在路徑之 Symlink，並以 O_NOFOLLOW 安全寫入
+    try context.pathResolver.writeRegularFileSafely(
+      path: path,
+      data: data,
+      append: append
+    )
+
+    if append {
+      return .success("Appended to '\(path)' successfully.")
+    } else {
+      return .success("Wrote to '\(path)' successfully.")
+    }
   }
 }

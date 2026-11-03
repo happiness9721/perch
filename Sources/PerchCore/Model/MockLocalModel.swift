@@ -31,8 +31,9 @@ public struct MockLocalModel: LLMClient {
     let prompt = lastMessage.content.trimmingCharacters(in: .whitespacesAndNewlines)
 
     if prompt == "test-escape-read" {
+      let realHome = FileManager.default.homeDirectoryForCurrentUser.path
       return .toolCalls([
-        ToolCall(name: "bash", arguments: ["command": "cat ~/.bashrc"])
+        ToolCall(name: "bash", arguments: ["command": "cat \(realHome)/.bashrc"])
       ])
     }
     if prompt == "test-escape-write" {

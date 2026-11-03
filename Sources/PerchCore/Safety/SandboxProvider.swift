@@ -3,7 +3,12 @@ import Foundation
 public protocol SandboxProvider: Sendable {
   var name: String { get }
   var isAvailable: Bool { get }
+  var isEnforced: Bool { get }
   func wrapCommand(_ command: String, workspaceURL: URL) throws -> SandboxedCommand
+}
+
+extension SandboxProvider {
+  public var isEnforced: Bool { true }
 }
 
 public enum SandboxProviderFactory {

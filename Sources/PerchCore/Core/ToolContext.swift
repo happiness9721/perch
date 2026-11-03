@@ -4,32 +4,102 @@ public struct ToolContext: Sendable {
   public let workspaceURL: URL
   public let pathResolver: SafePathResolver
   public let sandboxProvider: any SandboxProvider
+  public let allowUnsandboxedExecution: Bool
 
   public init(
     workspaceURL: URL,
-    sandboxProvider: any SandboxProvider = SandboxProviderFactory.createDefault()
+    sandboxProvider: any SandboxProvider = SandboxProviderFactory.createDefault(),
+    allowUnsandboxedExecution: Bool = false
   ) throws {
     let standardized = workspaceURL.standardizedFileURL.resolvingSymlinksInPath()
+    let path = standardized.path
 
     let homePath = FileManager.default.homeDirectoryForCurrentUser
       .standardizedFileURL.resolvingSymlinksInPath().path
 
-    let forbiddenRoots: Set<String> = [
-      "/",
+    // M1 強化：
+    // 1. 禁止將系統根目錄、$HOME 或 $HOME 之任何祖先目錄 (例如 /Users, /home, /System/Volumes/Data) 設為 Workspace
+    if path == "/" || path == homePath || homePath.hasPrefix(path + "/") {
+      throw SecurityError.dangerousWorkspaceRoot(path: path)
+    }
+
+    // 2. 禁止將系統關鍵頂層目錄或其子樹 (但保留系統合法專屬臨時目錄如 FileManager.default.temporaryDirectory 之獨立子資料夾) 設為 Workspace
+    let exactForbiddenPaths: Set<String> = [
+      "/bin",
+      "/sbin",
+      "/usr",
       "/etc",
+      "/private/etc",
       "/var",
+      "/private/var",
       "/private",
       "/System",
-      "/usr",
-      homePath,
+      "/Library",
+      "/Applications",
+      "/Volumes",
+      "/Network",
+      "/opt",
+      "/dev",
+      "/proc",
+      "/sys",
+      "/run",
+      "/root",
+      "/Users",
+      "/home",
+      "/tmp",
+      "/private/tmp",
+      "/var/tmp",
+      "/private/var/tmp",
+      "/var/folders",
+      "/private/var/folders",
     ]
 
-    if forbiddenRoots.contains(standardized.path) {
-      throw SecurityError.dangerousWorkspaceRoot(path: standardized.path)
+    if exactForbiddenPaths.contains(path) {
+      throw SecurityError.dangerousWorkspaceRoot(path: path)
+    }
+
+    // 3. 禁止位於系統核心區或外接磁碟區 (/System, /etc, /usr, /bin, /sbin, /Library, /Applications, /Volumes, /opt) 之下
+    let forbiddenSystemSubtrees: [String] = [
+      "/bin/",
+      "/sbin/",
+      "/usr/",
+      "/etc/",
+      "/private/etc/",
+      "/System/",
+      "/Library/",
+      "/Applications/",
+      "/Volumes/",
+      "/opt/",
+      "/dev/",
+      "/proc/",
+      "/sys/",
+    ]
+    for prefix in forbiddenSystemSubtrees {
+      if path.hasPrefix(prefix) {
+        throw SecurityError.dangerousWorkspaceRoot(path: path)
+      }
+    }
+
+    // 4. 禁止將 $HOME 下的高敏感設定或憑證子樹設為 Workspace (例如 ~/.ssh, ~/.aws, ~/.gnupg, ~/.kube, ~/.config, ~/Library)
+    let sensitiveHomeSubtrees: [String] = [
+      homePath + "/.ssh",
+      homePath + "/.aws",
+      homePath + "/.gnupg",
+      homePath + "/.kube",
+      homePath + "/.config",
+      homePath + "/.docker",
+      homePath + "/.perch",
+      homePath + "/Library",
+    ]
+    for sensitive in sensitiveHomeSubtrees {
+      if path == sensitive || path.hasPrefix(sensitive + "/") {
+        throw SecurityError.dangerousWorkspaceRoot(path: path)
+      }
     }
 
     self.workspaceURL = standardized
     self.pathResolver = SafePathResolver(workspaceURL: standardized)
     self.sandboxProvider = sandboxProvider
+    self.allowUnsandboxedExecution = allowUnsandboxedExecution
   }
 }

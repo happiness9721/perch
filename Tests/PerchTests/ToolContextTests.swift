@@ -32,4 +32,40 @@ struct ToolContextTests {
     let context = try ToolContext(workspaceURL: tempDir)
     #expect(context.workspaceURL.path == tempDir.standardizedFileURL.resolvingSymlinksInPath().path)
   }
+
+  @Test(
+    "❌ M1: 阻擋將 $HOME 之祖先目錄 (/Users, /home) 或敏感子目錄 (~/.ssh, ~/Library) 與共享系統目錄 (/tmp, /Volumes) 設為 Workspace"
+  )
+  func testBlockDangerousAncestorsAndSensitiveSubtrees() {
+    let home = FileManager.default.homeDirectoryForCurrentUser
+      .standardizedFileURL.resolvingSymlinksInPath()
+
+    let dangerousPaths: [URL] = [
+      home.deletingLastPathComponent(),  // /Users or /home
+      URL(fileURLWithPath: "/Users"),
+      URL(fileURLWithPath: "/Volumes"),
+      URL(fileURLWithPath: "/Library"),
+      URL(fileURLWithPath: "/Applications"),
+      URL(fileURLWithPath: "/opt"),
+      URL(fileURLWithPath: "/tmp"),
+      URL(fileURLWithPath: "/private/tmp"),
+      URL(fileURLWithPath: "/var/tmp"),
+      home.appendingPathComponent(".ssh"),
+      home.appendingPathComponent(".aws"),
+      home.appendingPathComponent(".gnupg"),
+      home.appendingPathComponent(".kube"),
+      home.appendingPathComponent(".config"),
+      home.appendingPathComponent("Library"),
+      home.appendingPathComponent("Library/LaunchAgents"),
+    ]
+
+    for url in dangerousPaths {
+      #expect(
+        throws: SecurityError.self,
+        "Expected '\(url.path)' to be rejected as dangerous workspace root"
+      ) {
+        _ = try ToolContext(workspaceURL: url)
+      }
+    }
+  }
 }

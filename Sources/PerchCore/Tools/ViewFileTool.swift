@@ -3,47 +3,34 @@ import Foundation
 public struct ViewFileTool: AgentTool {
   public let name = "view_file"
   public let description = "檢視指定檔案內容（支援行號範圍或完整讀取）"
+  public let maxFileBytes: Int
 
-  public var parametersSchema: [String: Any]? {
-    [
-      "type": "object",
-      "properties": [
-        "path": [
-          "type": "string",
-          "description": "要檢視的檔案相對路徑",
-        ],
-        "start_line": [
-          "type": "integer",
-          "description": "起始行號（從 1 開始）",
-        ],
-        "end_line": [
-          "type": "integer",
-          "description": "結束行號",
-        ],
-      ],
-      "required": ["path"],
-    ]
+  public init(maxFileBytes: Int = 10 * 1024 * 1024) {
+    self.maxFileBytes = maxFileBytes
   }
-
-  public init() {}
 
   public func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {
     guard let path = arguments["path"] as? String else {
       return .failure("Missing required argument: 'path'")
     }
 
-    let fileURL = try context.pathResolver.resolve(path: path)
+    // C1, C2, H8, M5, M6: 先驗證讀取安全規則，並使用 O_NOFOLLOW + fstat 安全讀取一般檔案
+    let fileURL = try context.pathResolver.resolveForRead(path: path)
     guard FileManager.default.fileExists(atPath: fileURL.path) else {
       return .failure("File not found: '\(path)'")
     }
 
-    let fileData = try Data(contentsOf: fileURL)
-    guard let text = String(data: fileData, encoding: .utf8) else {
+    let fileData = try context.pathResolver.readRegularFileSafely(
+      path: path,
+      maxBytes: maxFileBytes
+    )
+    guard let rawText = String(data: fileData, encoding: .utf8) else {
       return .failure("Unable to decode file content as UTF-8: '\(path)'")
     }
+    let text = TerminalOutputSanitizer.sanitize(rawText)
 
-    let startLine = (arguments["start_line"] as? Int) ?? (arguments["startLine"] as? Int)
-    let endLine = (arguments["end_line"] as? Int) ?? (arguments["endLine"] as? Int)
+    let startLine = arguments["start_line"] as? Int
+    let endLine = arguments["end_line"] as? Int
 
     if startLine == nil && endLine == nil {
       return .success(text)
