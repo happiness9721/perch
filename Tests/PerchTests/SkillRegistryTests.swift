@@ -80,4 +80,24 @@ struct SkillRegistryTests {
     #expect(output.contains("Demonstration skill"))
     #expect(output.contains("[project]"))
   }
+
+  @Test("✅ Skill 僅從 .agent/skills 載入，不讀取 .perch/skills")
+  func testSkillsOnlyLoadedFromAgentDir() throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let agentSkillDir = tempDir.appendingPathComponent(".agent/skills/valid-skill")
+    let perchSkillDir = tempDir.appendingPathComponent(".perch/skills/ignored-skill")
+    try FileManager.default.createDirectory(at: agentSkillDir, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: perchSkillDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    try "name: valid\n---\nvalid".write(
+      to: agentSkillDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+    try "name: ignored\n---\nignored".write(
+      to: perchSkillDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+
+    let registry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
+    let loaded = registry.loadedSkills
+    #expect(loaded.contains { $0.name == "valid-skill" || $0.name == "valid" })
+    #expect(!loaded.contains { $0.name == "ignored-skill" || $0.name == "ignored" })
+  }
 }
