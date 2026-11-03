@@ -1,0 +1,168 @@
+# AGENTS.md — Perch 開發與協同規範
+
+> **專案代號**：`perch`
+> **核心定位**：極簡、無多餘依賴、以安全邊界為核心的 Swift Agent Harness CLI 工具。
+
+---
+
+## 1. 專案願景與定位 (Vision & Purpose)
+
+在自主 Agent（Autonomous Agents）與 LLM 執行環境中，給予 Agent 過度寬鬆或無防護的本機權限是嚴重的安全隱患。`perch` 的核心使命是提供一個**極致輕量、可預測且受嚴格安全隔離**的工具執行 Harness（Tool Execution Harness）。
+
+### 核心原則
+1. **極簡設計（Minimalism）**：只保留最核心的 4 種基礎能力，拒絕過度設計與肥大抽象。
+2. **零信任路徑防禦（Zero-Trust Path Defense）**：將 Agent 的一切操作死鎖在指定的工作目錄（Workspace）內。
+3. **無多餘依賴（Minimal Dependencies）**：最大化依賴 Swift 標準庫與 Foundation，減少供應鏈攻擊面與建置複雜度。
+
+### 支援的 4 大核心工具
+| 工具名稱 | 用途說明 | 安全限制 |
+| :--- | :--- | :--- |
+| `view_file` | 檢視指定檔案內容（支援行號範圍或完整讀取） | 嚴禁讀取 Workspace 外部檔案 |
+| `write_file`| 寫入或覆寫檔案內容（支援自動建立父目錄） | 嚴禁寫入 Workspace 外部路徑 |
+| `list_dir`  | 列出目錄結構與檔案清單 | 嚴禁列出或遍歷 Workspace 外部目錄 |
+| `bash`      | 執行 Shell 指令並捕獲 stdout / stderr / exit code | 工作目錄強制鎖定在 Workspace，防範路徑逃逸 |
+
+---
+
+## 2. 技術選型與依賴策略 (Tech Stack & Dependencies)
+
+### 2.1 技術選型
+- **開發語言**：Swift 6.0+（嚴格遵循現代 Swift 並發與型別安全規範）
+- **套件管理**：Swift Package Manager (SPM)
+- **測試框架**：優先採用現代 **Swift Testing** (`import Testing`, `@Test`, `#expect`)，搭配必要時的 `XCTest`
+
+### 2.2 依賴控管準則（Phase 1 政策）
+- **唯一允許的外部依賴**：[`apple/swift-argument-parser`](https://github.com/apple/swift-argument-parser) 用於建構型別安全的 CLI 命令列介面。
+- **標準庫優先**：所有檔案 I/O、進程執行（Process / Pipe）、正規化路徑運算，一律使用 Swift 標準庫及 `Foundation`。
+- **嚴禁引入額外第三方庫**：Phase 1 階段禁止引入第三方檔案監視、Shell 包裝、JSON 解析或網路套件。
+
+---
+
+## 3. 安全防禦準則（核心安全紅線）
+
+所有工具執行時，**安全檢查必須先於任何 I/O 操作與 Process 呼叫**。任何試圖突破 Workspace 邊界的行為都必須立即中斷並回傳明確的安全性錯誤。
+
+```
+                    [ Agent Tool Request ]
+                               │
+                               ▼
+               ┌───────────────────────────────┐
+               │    Safety / Sandbox Barrier   │
+               │  - Canonicalize Path          │
+               │  - Resolve Symlinks (realpath)│
+               │  - Subpath / Prefix Check     │
+               │  - Sensitive Target Shield    │
+               └───────────────┬───────────────┘
+                               │
+                      Pass? ───┴─── Fail?
+                        │            │
+                        ▼            ▼
+               [ Execute Tool ]   [ Security Error ]
+```
+
+### 3.1 目錄遍歷（Path Traversal）防禦
+- 禁止透過包含 `..`、多重斜線或相對路徑跳脫 Workspace。
+- 所有路徑必須在標準化（Canonicalization）後，確認其絕對路徑之字首嚴格符合 `Workspace.standardizedFileURL.path`。
+
+### 3.2 符號連結攻擊（Symlink Attack）防禦
+- 在讀取、寫入或遍歷路徑前，必須解析符號連結（`resolvingSymlinksInPath` / `realpath`）。
+- 若符號連結的最終目標（Target）位於 Workspace 外部，**必須直接拒絕並拋出安全違規**。
+- 寫入檔案時，若目標路徑已存在且為指向外部的符號連結，一律禁止寫入。
+
+### 3.3 敏感目錄硬性防護（Sensitive Directory Shield）
+- 即使因使用者誤設將 `$HOME` 或 `/` 當作 Workspace，以下敏感目標一律加入安全黑名單，禁止存取：
+  - `~/.ssh`
+  - `~/.kube`
+  - `~/.aws`
+  - `~/.gnupg`
+  - 系統關鍵路徑（如 `/etc`, `/var`, `/private`, `/System`, `/usr`）
+
+### 3.4 Bash Process 隔離約束
+- `Process` 的 `currentDirectoryURL` 必須強制鎖定為當前 Workspace。
+- 執行 Shell 指令時，輸出大小需有防護上限（防止記憶體被超大輸出撐爆）。
+- 清除或最小化危險環境變數，防止敏感 Token 經由環境變數意外洩漏。
+
+---
+
+## 4. 架構分層概念 (Architecture)
+
+專案結構應清晰拆分為四大層級，職責單一：
+
+```
+Sources/Perch/ (或各專屬 Targets)
+├── Core/
+│   ├── Tool.swift             # Tool Protocol 與標準輸出介面
+│   ├── ToolResult.swift       # 執行結果封裝（success, failure, output）
+│   └── ToolContext.swift      # 執行環境上下文（包含 Workspace 路徑等）
+├── Safety/
+│   ├── PathSandbox.swift      # 路徑檢查器、正規化與符號連結驗證
+│   └── SecurityError.swift    # 安全違規錯誤定義（Traversal, SymlinkEscape 等）
+├── Tools/
+│   ├── ViewFileTool.swift     # 檢視檔案
+│   ├── WriteFileTool.swift    # 寫入檔案
+│   ├── ListDirTool.swift      # 列出目錄
+│   └── BashTool.swift         # 執行受限命令
+└── CLI/
+    └── PerchCommand.swift     # ArgumentParser CLI 入口點與子命令解析
+```
+
+### 核心介面概念設計
+```swift
+public protocol Tool: Sendable {
+    var name: String { get }
+    var description: String { get }
+    func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult
+}
+```
+
+---
+
+## 5. 開發與 TDD 工作流規範 (TDD Workflow)
+
+專案開發**嚴格執行測試驅動開發（Test-Driven Development, TDD）**，確保每項安全防護與工具邏輯都有防禦性測試覆蓋。
+
+### 5.1 Red-Green-Refactor 循環
+1. **Red（紅燈）**：
+   - 針對新功能或安全邊界撰寫測試案例。
+   - 執行 `swift test`，確認**測試必須如期失敗**（確保測試並非偽陽性）。
+2. **Green（綠燈）**：
+   - 撰寫最少且足夠的業務邏輯程式碼，使測試通過。
+   - 再次執行 `swift test` 確保綠燈。
+3. **Refactor（重構）**：
+   - 在測試保護下清理程式碼、去除重複、優化架構與命名。
+   - 保持所有測試持續通過。
+
+### 5.2 測試撰寫核心原則
+- **安全邊界先於正常流程**：先測試 `../` 越界、符號連結逃逸、黑名單路徑，再測試正常檔案操作。
+- **獨立暫存測試環境**：每個測試案例必須使用獨立的臨時目錄（`FileManager.default.temporaryDirectory`），測試結束後自動清理，不可互相干擾。
+
+### 5.3 常用開發與建置指令
+
+```bash
+# 1. 抓取依賴與解析 Package
+swift package resolve
+
+# 2. 建置除錯版本 (Debug Build)
+swift build
+
+# 3. 執行所有測試案例
+swift test
+
+# 4. 執行特定測試套件或測試方法 (Swift Testing / XCTest)
+swift test --filter PathSandboxTests
+swift test --filter PathSandboxTests/testSymlinkEscapeRejected
+
+# 5. 建置正式發布版本 (Release Build)
+swift build -c release
+
+# 6. 程式碼格式與靜態檢查 (若有安裝 swift-format)
+swift-format lint --recursive Sources Tests
+```
+
+---
+
+## 6. 錯誤處理與輸出規範
+
+- 工具執行失敗時，區分「工具正常執行但發生操作錯誤」（如檔案不存在）與「安全性阻斷」（如試圖逃逸 Workspace）。
+- 嚴禁靜默忽略任何 I/O 錯誤或路徑驗證失敗。
+- CLI 必須輸出結構化、對 LLM 友善的錯誤訊息，清晰指出失敗原因與違反的安全邊界。
