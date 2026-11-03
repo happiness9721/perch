@@ -30,6 +30,7 @@
 - **開發語言**：Swift 6.0+（嚴格遵循現代 Swift 並發與型別安全規範）
 - **套件管理**：Swift Package Manager (SPM)
 - **測試框架**：優先採用現代 **Swift Testing** (`import Testing`, `@Test`, `#expect`)，搭配必要時的 `XCTest`
+- **程式碼風格規範**：統一遵循根目錄 [`.swift-format`](.swift-format)（縮排 2 空格、行寬限制 100 字元、自動排序 Import 等），使用 Swift 內建 `swift format` 進行格式化與檢查。
 
 ### 2.2 依賴控管準則（Phase 1 政策）
 - **唯一允許的外部依賴**：[`apple/swift-argument-parser`](https://github.com/apple/swift-argument-parser) 用於建構型別安全的 CLI 命令列介面。
@@ -130,6 +131,7 @@ public protocol Tool: Sendable {
    - 再次執行 `swift test` 確保綠燈。
 3. **Refactor（重構）**：
    - 在測試保護下清理程式碼、去除重複、優化架構與命名。
+   - 執行 `swift format format --in-place --recursive Sources Tests` 確保排版完全符合規範。
    - 保持所有測試持續通過。
 
 ### 5.2 測試撰寫核心原則
@@ -149,14 +151,15 @@ swift build
 swift test
 
 # 4. 執行特定測試套件或測試方法 (Swift Testing / XCTest)
-swift test --filter PathSandboxTests
-swift test --filter PathSandboxTests/testSymlinkEscapeRejected
+swift test --filter SafePathResolverTests
+swift test --filter SafePathResolverTests/testBlockSymlinkEscape
 
 # 5. 建置正式發布版本 (Release Build)
 swift build -c release
 
-# 6. 程式碼格式與靜態檢查 (若有安裝 swift-format)
-swift-format lint --recursive Sources Tests
+# 6. 程式碼格式化與靜態風格檢查
+swift format format --in-place --recursive Sources Tests
+swift format lint --recursive Sources Tests
 ```
 
 ---
