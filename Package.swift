@@ -31,6 +31,7 @@ let package = Package(
       name: "PerchTests",
       dependencies: [
         "PerchCore",
+        "PerchCLI",
       ]
     ),
   ]

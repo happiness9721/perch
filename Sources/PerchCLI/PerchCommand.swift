@@ -6,7 +6,9 @@ import PerchCore
 struct PerchCommand: AsyncParsableCommand {
   static let configuration = CommandConfiguration(
     commandName: "perch",
-    abstract: "Minimalist sandboxed AI coding agent harness CLI.",
+    abstract:
+      "Perch - Minimalist Sandboxed AI Coding Agent Harness (Swift Standard Library & Zero-Trust Defense)",
+    version: "0.1.0",
     subcommands: [
       RunCommand.self,
       InteractiveCommand.self,
@@ -15,18 +17,29 @@ struct PerchCommand: AsyncParsableCommand {
   )
 }
 
+// MARK: - Common Options
+
 struct CommonOptions: ParsableArguments {
-  @Option(name: [.short, .long], help: "Workspace directory path (default: current directory)")
+  @Option(
+    name: [.short, .customLong("workspace")],
+    help: "Workspace directory path (sandbox strictly confines all actions inside)."
+  )
   var workspace: String = FileManager.default.currentDirectoryPath
 
-  @Option(name: [.short, .long], help: "Model to use (default: mock-local)")
+  @Option(
+    name: [.customLong("model")],
+    help: "Active model to use (default: 'mock-local' for testing)."
+  )
   var model: String = "mock-local"
 
-  @Option(name: [.customShort("r"), .long], help: "Reasoning level / tier (default: standard)")
+  @Option(
+    name: [.customLong("reasoning")],
+    help: "Reasoning tier (e.g. low, standard, high)."
+  )
   var reasoning: String = "standard"
 }
 
-// MARK: - Single-shot Command
+// MARK: - Single-Turn Run Command
 
 struct RunCommand: AsyncParsableCommand {
   static let configuration = CommandConfiguration(
@@ -40,7 +53,8 @@ struct RunCommand: AsyncParsableCommand {
   var prompt: [String]
 
   func run() async throws {
-    let promptString = prompt.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    let promptString = prompt.joined(separator: " ").trimmingCharacters(
+      in: .whitespacesAndNewlines)
     guard !promptString.isEmpty else {
       PerchTheme.printError("Please provide a prompt.")
       return
@@ -49,9 +63,8 @@ struct RunCommand: AsyncParsableCommand {
     let workspaceURL = URL(fileURLWithPath: common.workspace)
       .standardizedFileURL.resolvingSymlinksInPath()
     let context = try ToolContext(workspaceURL: workspaceURL)
+    let client = createModel(named: common.model)
     let registry = ToolRegistry.createDefault()
-    let client: any LLMClient = createModel(named: common.model)
-
     let loop = AgentLoop(context: context, registry: registry, client: client)
 
     _ = try await loop.runTurn(prompt: promptString) { event in
@@ -68,6 +81,8 @@ final class InteractiveSession: @unchecked Sendable {
   var reasoningTier: String
   let context: ToolContext
   let isInteractive: Bool
+  var textInput = TextInputState()
+  var commandMenu = CommandMenuState()
   private let lock = NSLock()
 
   init(context: ToolContext, model: String, reasoning: String, isInteractive: Bool) {
@@ -91,12 +106,23 @@ final class InteractiveSession: @unchecked Sendable {
     render()
   }
 
+  func clearHistory() {
+    lock.lock()
+    history.removeAll()
+    lock.unlock()
+    render()
+  }
+
   func render() {
     guard isInteractive else { return }
     lock.lock()
     let currentHistory = history
     let model = currentModelName
     let tier = reasoningTier
+    let inputLines = textInput.lines
+    let cursorLine = textInput.cursorLine
+    let cursorCol = textInput.cursorCol
+    let menu = commandMenu
     lock.unlock()
 
     PerchTheme.renderFullScreen(
@@ -104,7 +130,11 @@ final class InteractiveSession: @unchecked Sendable {
       sandboxName: context.sandboxProvider.name,
       modelName: model,
       reasoningTier: tier,
-      history: currentHistory
+      history: currentHistory,
+      inputLines: inputLines,
+      cursorLine: cursorLine,
+      cursorCol: cursorCol,
+      commandMenu: menu
     )
   }
 }
@@ -160,24 +190,155 @@ struct InteractiveCommand: AsyncParsableCommand {
       session.render()
     }
 
-    while true {
-      if !isInteractive {
+    let rawMode = TerminalRawMode()
+    if isInteractive {
+      rawMode.enable()
+    }
+    defer {
+      if isInteractive {
+        rawMode.disable()
+      }
+    }
+
+    replLoop: while true {
+      let rawSubmission: String
+
+      if isInteractive {
+        innerKeyLoop: while true {
+          let key = TerminalKeyReader.readKey()
+          switch key {
+          case .char(let ch):
+            session.textInput.insertCharacter(ch)
+            session.commandMenu.update(query: session.textInput.currentLine)
+            session.render()
+
+          case .newline:
+            // Option+Enter, Shift+Enter, Ctrl+J inserts a newline (input box expands upwards)
+            session.textInput.insertNewline()
+            session.commandMenu.update(query: session.textInput.currentLine)
+            session.render()
+
+          case .backspace:
+            session.textInput.deleteBackward()
+            session.commandMenu.update(query: session.textInput.currentLine)
+            session.render()
+
+          case .tab:
+            // Tab autocompletes selected command from popup menu
+            if session.commandMenu.isVisible, let selected = session.commandMenu.selectedCommand {
+              session.textInput.setLine(selected.insertText)
+              session.commandMenu.update(query: session.textInput.currentLine)
+              session.render()
+            }
+
+          case .up:
+            if session.commandMenu.isVisible {
+              session.commandMenu.selectPrevious()
+              session.render()
+            } else {
+              session.textInput.moveCursorUp()
+              session.render()
+            }
+
+          case .down:
+            if session.commandMenu.isVisible {
+              session.commandMenu.selectNext()
+              session.render()
+            } else {
+              session.textInput.moveCursorDown()
+              session.render()
+            }
+
+          case .left:
+            session.textInput.moveCursorLeft()
+            session.render()
+
+          case .right:
+            session.textInput.moveCursorRight()
+            session.render()
+
+          case .home:
+            session.textInput.moveCursorHome()
+            session.render()
+
+          case .end:
+            session.textInput.moveCursorEnd()
+            session.render()
+
+          case .escape:
+            if session.commandMenu.isVisible {
+              session.commandMenu.hide()
+              session.render()
+            }
+
+          case .ctrlC:
+            if !session.textInput.isEmpty {
+              session.textInput.clear()
+              session.commandMenu.hide()
+              session.render()
+            } else {
+              break replLoop
+            }
+
+          case .ctrlD:
+            if session.textInput.isEmpty {
+              break replLoop
+            }
+
+          case .enter:
+            // Trailing backslash acts as line continuation
+            if session.textInput.currentLine.hasSuffix("\\") {
+              session.textInput.deleteBackward()
+              session.textInput.insertNewline()
+              session.commandMenu.update(query: session.textInput.currentLine)
+              session.render()
+              continue
+            }
+
+            let submitted = session.textInput.fullText.trimmingCharacters(
+              in: .whitespacesAndNewlines)
+            session.textInput.clear()
+            session.commandMenu.hide()
+            rawSubmission = submitted
+            break innerKeyLoop
+
+          case .unknown:
+            break
+          }
+        }
+      } else {
         print(PerchTheme.prompt, terminator: "")
         fflush(stdout)
+        guard let line = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+          break replLoop
+        }
+        rawSubmission = line
       }
 
-      guard let line = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines) else {
-        break
-      }
-      if line.isEmpty { continue }
-
-      if line == "exit" || line == "quit" || line == "/exit" || line == "/quit" {
-        break
+      if rawSubmission.isEmpty {
+        if isInteractive { session.render() }
+        continue
       }
 
-      session.appendHistory(PerchTheme.prompt + line)
+      if rawSubmission == "exit" || rawSubmission == "quit" || rawSubmission == "/exit"
+        || rawSubmission == "/quit"
+      {
+        break replLoop
+      }
 
-      if line == "/model" {
+      if rawSubmission == "/clear" || rawSubmission == "clear" {
+        session.clearHistory()
+        continue
+      }
+
+      // Add user input to history (handling multiline visually)
+      let inputLines = rawSubmission.components(separatedBy: "\n")
+      for (idx, inLine) in inputLines.enumerated() {
+        let prefix = idx == 0 ? PerchTheme.prompt : "  "
+        session.appendHistory(prefix + inLine)
+      }
+
+      if rawSubmission == "/model" {
         session.appendHistoryLines([
           "  Current Model: \(session.currentModelName)",
           "  Available Models: mock-local (testing)",
@@ -185,8 +346,8 @@ struct InteractiveCommand: AsyncParsableCommand {
         continue
       }
 
-      if line.hasPrefix("/model ") {
-        let newModel = String(line.dropFirst(7)).trimmingCharacters(in: .whitespaces)
+      if rawSubmission.hasPrefix("/model ") {
+        let newModel = String(rawSubmission.dropFirst(7)).trimmingCharacters(in: .whitespaces)
         session.currentModelName = newModel
         client = createModel(named: newModel)
         loop = AgentLoop(context: context, registry: registry, client: client)
@@ -194,15 +355,16 @@ struct InteractiveCommand: AsyncParsableCommand {
         continue
       }
 
-      if line.hasPrefix("/reasoning ") || line.hasPrefix("/tier ") {
-        let prefixLen = line.hasPrefix("/reasoning ") ? 11 : 6
-        let newTier = String(line.dropFirst(prefixLen)).trimmingCharacters(in: .whitespaces)
+      if rawSubmission.hasPrefix("/reasoning ") || rawSubmission.hasPrefix("/tier ") {
+        let prefixLen = rawSubmission.hasPrefix("/reasoning ") ? 11 : 6
+        let newTier = String(rawSubmission.dropFirst(prefixLen)).trimmingCharacters(
+          in: .whitespaces)
         session.reasoningTier = newTier
         session.appendHistory("✔ Updated reasoning tier: \(newTier)")
         continue
       }
 
-      if line == "help" || line == "/help" {
+      if rawSubmission == "help" || rawSubmission == "/help" {
         session.appendHistoryLines([
           "  Perch AI Agent Harness:",
           "    Type tasks in natural language. The agent will call sandboxed tools.",
@@ -217,6 +379,7 @@ struct InteractiveCommand: AsyncParsableCommand {
           "  Commands:",
           "    /model [name]           - View or switch active model",
           "    /reasoning [tier]       - Switch reasoning tier (e.g. low, high)",
+          "    /clear                  - Clear conversation history",
           "    /help                   - Show this help",
           "    exit                    - Exit interactive mode",
         ])
@@ -224,7 +387,7 @@ struct InteractiveCommand: AsyncParsableCommand {
       }
 
       do {
-        _ = try await loop.runTurn(prompt: line) { event in
+        _ = try await loop.runTurn(prompt: rawSubmission) { event in
           switch event {
           case .toolCallStarted(let name, let summary):
             let s = PerchTheme.toolInvocationString(name: name, argumentSummary: summary)

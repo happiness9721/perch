@@ -67,6 +67,16 @@ public enum TerminalColor {
   public static func magenta(_ text: String) -> String { wrap(text, code: "35") }
   public static func cyan(_ text: String) -> String { wrap(text, code: "36") }
   public static func gray(_ text: String) -> String { wrap(text, code: "90") }
+  public static func white(_ text: String) -> String { wrap(text, code: "97") }
+  public static func black(_ text: String) -> String { wrap(text, code: "30") }
+  public static func bgCyan(_ text: String) -> String { wrap(text, code: "46") }
+  public static func bgBlue(_ text: String) -> String { wrap(text, code: "44") }
+
+  /// Swift Orange Badge with bold white foreground text
+  public static func bgSwiftOrange(_ text: String) -> String {
+    guard isTTY else { return text }
+    return "\u{001B}[48;2;234;88;12m\u{001B}[97m\u{001B}[1m\(text)\u{001B}[0m"
+  }
 }
 
 extension String {
@@ -78,4 +88,172 @@ extension String {
   var magenta: String { TerminalColor.magenta(self) }
   var cyan: String { TerminalColor.cyan(self) }
   var gray: String { TerminalColor.gray(self) }
+  var white: String { TerminalColor.white(self) }
+  var black: String { TerminalColor.black(self) }
+  var bgSwiftOrange: String { TerminalColor.bgSwiftOrange(self) }
+}
+
+// MARK: - Terminal Raw Mode & Key Reader
+
+public final class TerminalRawMode: @unchecked Sendable {
+  private var originalTermios = termios()
+  private var isRaw = false
+
+  public init() {}
+
+  public func enable() {
+    guard TerminalWindow.isTTY, !isRaw else { return }
+    guard tcgetattr(STDIN_FILENO, &originalTermios) == 0 else { return }
+
+    var raw = originalTermios
+    raw.c_lflag &= ~tcflag_t(ICANON | ECHO | IEXTEN)
+    raw.c_iflag &= ~tcflag_t(IXON | ICRNL)
+
+    #if canImport(Darwin)
+      let vminIdx = Int(VMIN)
+      let vtimeIdx = Int(VTIME)
+    #elseif canImport(Glibc)
+      let vminIdx = Int(VMIN)
+      let vtimeIdx = Int(VTIME)
+    #endif
+
+    withUnsafeMutablePointer(to: &raw.c_cc) { ptr in
+      let bytePtr = UnsafeMutableRawPointer(ptr).assumingMemoryBound(to: UInt8.self)
+      bytePtr[vminIdx] = 1
+      bytePtr[vtimeIdx] = 0
+    }
+
+    if tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) == 0 {
+      isRaw = true
+    }
+  }
+
+  public func disable() {
+    guard isRaw else { return }
+    tcsetattr(STDIN_FILENO, TCSAFLUSH, &originalTermios)
+    isRaw = false
+  }
+
+  deinit {
+    disable()
+  }
+}
+
+public enum TerminalKey: Equatable, Sendable {
+  case char(Character)
+  case enter
+  case newline
+  case tab
+  case backspace
+  case escape
+  case up
+  case down
+  case left
+  case right
+  case home
+  case end
+  case ctrlC
+  case ctrlD
+  case unknown
+}
+
+public struct TerminalKeyReader {
+  public static func readKey() -> TerminalKey {
+    var firstByte: UInt8 = 0
+    let n = read(STDIN_FILENO, &firstByte, 1)
+    guard n == 1 else { return .unknown }
+
+    switch firstByte {
+    case 3:
+      return .ctrlC
+    case 4:
+      return .ctrlD
+    case 9:
+      return .tab
+    case 10:
+      return .newline
+    case 13:
+      return .enter
+    case 127, 8:
+      return .backspace
+    case 27:
+      var pfd = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+      if poll(&pfd, 1, 25) <= 0 {
+        return .escape
+      }
+
+      var seqByte1: UInt8 = 0
+      guard read(STDIN_FILENO, &seqByte1, 1) == 1 else { return .escape }
+
+      if seqByte1 == 13 || seqByte1 == 10 {
+        return .newline
+      }
+
+      if seqByte1 == UInt8(ascii: "[") || seqByte1 == UInt8(ascii: "O") {
+        if poll(&pfd, 1, 25) <= 0 {
+          return .unknown
+        }
+        var seqByte2: UInt8 = 0
+        guard read(STDIN_FILENO, &seqByte2, 1) == 1 else { return .unknown }
+
+        switch seqByte2 {
+        case UInt8(ascii: "A"): return .up
+        case UInt8(ascii: "B"): return .down
+        case UInt8(ascii: "C"): return .right
+        case UInt8(ascii: "D"): return .left
+        case UInt8(ascii: "H"): return .home
+        case UInt8(ascii: "F"): return .end
+        case UInt8(ascii: "Z"): return .tab
+        default:
+          var tail: [UInt8] = [seqByte2]
+          while poll(&pfd, 1, 15) > 0 {
+            var b: UInt8 = 0
+            if read(STDIN_FILENO, &b, 1) == 1 {
+              tail.append(b)
+              if b == UInt8(ascii: "~") || b == UInt8(ascii: "u") {
+                break
+              }
+            }
+          }
+          let tailStr = String(decoding: tail, as: UTF8.self)
+          if tailStr == "3~" {
+            return .backspace
+          }
+          if tailStr.contains("13;2") || tailStr.contains("27;2") {
+            return .newline
+          }
+          return .unknown
+        }
+      }
+      return .unknown
+
+    default:
+      let expectedBytes: Int
+      if firstByte & 0x80 == 0 {
+        expectedBytes = 1
+      } else if firstByte & 0xE0 == 0xC0 {
+        expectedBytes = 2
+      } else if firstByte & 0xF0 == 0xE0 {
+        expectedBytes = 3
+      } else if firstByte & 0xF8 == 0xF0 {
+        expectedBytes = 4
+      } else {
+        expectedBytes = 1
+      }
+
+      var bytes = [firstByte]
+      if expectedBytes > 1 {
+        for _ in 1..<expectedBytes {
+          var b: UInt8 = 0
+          if read(STDIN_FILENO, &b, 1) == 1 {
+            bytes.append(b)
+          }
+        }
+      }
+      if let str = String(bytes: bytes, encoding: .utf8), let char = str.first {
+        return .char(char)
+      }
+      return .unknown
+    }
+  }
 }

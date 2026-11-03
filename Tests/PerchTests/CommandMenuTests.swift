@@ -1,0 +1,79 @@
+import Foundation
+import PerchCLI
+import Testing
+
+@Suite("指令選單與自動補完測試 (CommandMenu)")
+struct CommandMenuTests {
+
+  @Test("✅ 輸入 '/' 觸發選單並列出所有可用指令")
+  func testMenuActivationOnSlash() {
+    var menu = CommandMenuState()
+    #expect(!menu.isVisible)
+
+    menu.update(query: "/")
+    #expect(menu.isVisible)
+    #expect(menu.filteredCommands.count == menu.allCommands.count)
+    #expect(menu.selectedIndex == 0)
+    #expect(menu.selectedCommand?.name == "/model")
+  }
+
+  @Test("✅ 輸入 '/m' 正確過濾至相符指令 (如 /model)")
+  func testMenuFiltering() {
+    var menu = CommandMenuState()
+    menu.update(query: "/m")
+    #expect(menu.isVisible)
+    #expect(menu.filteredCommands.count == 1)
+    #expect(menu.selectedCommand?.name == "/model")
+  }
+
+  @Test("✅ 方向鍵循環選取指令 (selectNext, selectPrevious)")
+  func testMenuNavigation() {
+    var menu = CommandMenuState()
+    menu.update(query: "/")
+    #expect(menu.selectedIndex == 0)
+
+    menu.selectNext()
+    #expect(menu.selectedIndex == 1)
+    #expect(menu.selectedCommand?.name == "/reasoning")
+
+    menu.selectPrevious()
+    #expect(menu.selectedIndex == 0)
+    #expect(menu.selectedCommand?.name == "/model")
+
+    // 向上循環到最後一個
+    menu.selectPrevious()
+    #expect(menu.selectedIndex == menu.filteredCommands.count - 1)
+  }
+
+  @Test("✅ Tab 補完提供相應的插入字串 (insertText)")
+  func testTabCompletion() {
+    var menu = CommandMenuState()
+    menu.update(query: "/mod")
+    #expect(menu.isVisible)
+    let selected = menu.selectedCommand
+    #expect(selected != nil)
+    #expect(selected?.insertText == "/model ")
+  }
+
+  @Test("✅ 一般文字不顯示選單")
+  func testMenuHiddenForNormalText() {
+    var menu = CommandMenuState()
+    menu.update(query: "hello agent")
+    #expect(!menu.isVisible)
+    #expect(menu.filteredCommands.isEmpty)
+    #expect(menu.selectedCommand == nil)
+  }
+
+  @Test("✅ 選單渲染產生邊框與選取指標")
+  func testMenuRendering() {
+    var menu = CommandMenuState()
+    menu.update(query: "/")
+    let rendered = PerchTheme.renderCommandMenu(menu: menu, maxCols: 60)
+    #expect(!rendered.isEmpty)
+    // 應包含頂部邊框、底部邊框與選取游標 ❯
+    let allText = rendered.joined(separator: "\n")
+    #expect(allText.contains("Commands"))
+    #expect(allText.contains("❯"))
+    #expect(allText.contains("/model"))
+  }
+}
