@@ -27,17 +27,28 @@ public enum AgentEvent: Sendable {
 }
 
 public actor AgentLoop {
-  public let context: ToolContext
-  public let registry: ToolRegistry
-  public let client: any LLMClient
+  public nonisolated let context: ToolContext
+  public nonisolated let registry: ToolRegistry
+  public nonisolated let client: any LLMClient
+  public nonisolated let maxSteps: Int
   public private(set) var messages: [ChatMessage] = []
   public private(set) var latestTurnUsage: TokenUsage?
   public private(set) var cumulativeUsage: TokenUsage = TokenUsage()
 
-  public init(context: ToolContext, registry: ToolRegistry, client: any LLMClient) {
+  public init(
+    context: ToolContext,
+    registry: ToolRegistry,
+    client: any LLMClient,
+    maxSteps: Int = 100,
+    systemPrompt: String? = nil
+  ) {
     self.context = context
     self.registry = registry
     self.client = client
+    self.maxSteps = maxSteps
+    if let sys = systemPrompt, !sys.isEmpty {
+      self.messages.append(ChatMessage(role: .system, content: sys))
+    }
   }
 
   public func runTurn(
@@ -53,7 +64,6 @@ public actor AgentLoop {
 
     messages.append(ChatMessage(role: .user, content: effectivePrompt))
 
-    let maxSteps = 10
     var step = 0
     let clock = ContinuousClock()
 

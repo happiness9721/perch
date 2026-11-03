@@ -2,6 +2,7 @@ import Foundation
 
 public struct ChatMessage: Sendable, Equatable {
   public enum Role: String, Sendable, Equatable {
+    case system
     case user
     case assistant
     case tool

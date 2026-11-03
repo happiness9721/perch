@@ -93,7 +93,24 @@ struct RunCommand: AsyncParsableCommand {
 
     let client = ModelRegistry.shared.createClient(named: common.model, traceHandler: traceHandler)
     let registry = ToolRegistry.createDefault()
-    let loop = AgentLoop(context: context, registry: registry, client: client)
+
+    let agentsLoader = AgentsContextLoader(workspaceURL: workspaceURL)
+    let agentsContext = agentsLoader.loadContext()
+    let skillRegistry = SkillRegistry(workspaceURL: workspaceURL)
+
+    var systemPrompts: [String] = []
+    if let ag = agentsContext { systemPrompts.append(ag) }
+    if !skillRegistry.systemPromptSummary.isEmpty {
+      systemPrompts.append(skillRegistry.systemPromptSummary)
+    }
+    let combinedSystemPrompt = systemPrompts.isEmpty ? nil : systemPrompts.joined(separator: "\n\n")
+
+    let loop = AgentLoop(
+      context: context,
+      registry: registry,
+      client: client,
+      systemPrompt: combinedSystemPrompt
+    )
 
     var isReadOnly = false
     var actualPrompt = promptString
@@ -254,14 +271,59 @@ struct InteractiveCommand: AsyncParsableCommand {
     }
     session.commandMenu.addCommands(modelItems)
 
+    // Load AGENTS.md and Skills
+    let agentsLoader = AgentsContextLoader(workspaceURL: workspaceURL)
+    let agentsContext = agentsLoader.loadContext()
+    let skillRegistry = SkillRegistry(workspaceURL: workspaceURL)
+
+    var systemPrompts: [String] = []
+    if let ag = agentsContext { systemPrompts.append(ag) }
+    if !skillRegistry.systemPromptSummary.isEmpty {
+      systemPrompts.append(skillRegistry.systemPromptSummary)
+    }
+    let combinedSystemPrompt = systemPrompts.isEmpty ? nil : systemPrompts.joined(separator: "\n\n")
+
+    var skillItems: [PerchCommandItem] = []
+    for skill in skillRegistry.loadedSkills {
+      skillItems.append(
+        PerchCommandItem(
+          name: "/skill \(skill.name)",
+          description: skill.description,
+          insertText: "/skill \(skill.name)"
+        ))
+    }
+    session.commandMenu.addCommands(skillItems)
+
     let registry = ToolRegistry.createDefault()
     var activeClient: any LLMClient = client
-    var loop = AgentLoop(context: context, registry: registry, client: activeClient)
+    var loop = AgentLoop(
+      context: context,
+      registry: registry,
+      client: activeClient,
+      systemPrompt: combinedSystemPrompt
+    )
 
     PerchTheme.printHeader(
       workspacePath: context.workspaceURL.path,
       sandboxName: context.sandboxProvider.name
     )
+    if agentsContext != nil {
+      print("  [Loaded AGENTS.md project instructions]".bold.green)
+    }
+    if !skillRegistry.loadedSkills.isEmpty {
+      print("  [Loaded \(skillRegistry.loadedSkills.count) skills]".bold.cyan)
+    }
+
+    if isInteractive {
+      let (rows, _) = TerminalWindow.size()
+      var headerRows = 5
+      if agentsContext != nil { headerRows += 1 }
+      if !skillRegistry.loadedSkills.isEmpty { headerRows += 1 }
+      let initialPadding = max(0, rows - headerRows - 4)
+      for _ in 0..<initialPadding {
+        print()
+      }
+    }
 
     let rawMode = TerminalRawMode()
     if isInteractive {
@@ -449,6 +511,41 @@ struct InteractiveCommand: AsyncParsableCommand {
           workspacePath: context.workspaceURL.path,
           sandboxName: context.sandboxProvider.name
         )
+        if agentsContext != nil {
+          print("  [Loaded AGENTS.md project instructions]".bold.green)
+        }
+        if !skillRegistry.loadedSkills.isEmpty {
+          print("  [Loaded \(skillRegistry.loadedSkills.count) skills]".bold.cyan)
+        }
+        if isInteractive {
+          let (rows, _) = TerminalWindow.size()
+          var headerRows = 5
+          if agentsContext != nil { headerRows += 1 }
+          if !skillRegistry.loadedSkills.isEmpty { headerRows += 1 }
+          let initialPadding = max(0, rows - headerRows - 4)
+          for _ in 0..<initialPadding {
+            print()
+          }
+          session.renderPrompt()
+        }
+        continue
+      }
+
+      if rawSubmission == "/skills" || rawSubmission == "/skills list" {
+        print(SkillRegistry.formatSkillsList(skillRegistry.loadedSkills))
+        if isInteractive { session.renderPrompt() }
+        continue
+      }
+
+      if rawSubmission.hasPrefix("/skill ") {
+        let skillName = String(rawSubmission.dropFirst(7)).trimmingCharacters(in: .whitespaces)
+        if let match = skillRegistry.loadedSkills.first(where: { $0.name == skillName }) {
+          let scope = match.isProjectScope ? "project" : "global"
+          print("── Skill: \(match.name) [\(scope)] ──".bold.cyan)
+          print(MarkdownRenderer.render(match.content))
+        } else {
+          print("  Skill '\(skillName)' not found. Use /skills to view loaded skills.".red)
+        }
         if isInteractive { session.renderPrompt() }
         continue
       }
@@ -531,7 +628,12 @@ struct InteractiveCommand: AsyncParsableCommand {
             }
           })
         session.currentContextWindow = activeClient.contextWindow
-        loop = AgentLoop(context: context, registry: registry, client: activeClient)
+        loop = AgentLoop(
+          context: context,
+          registry: registry,
+          client: activeClient,
+          systemPrompt: combinedSystemPrompt
+        )
         print(
           "✔ Switched to model: \(newModel) (\(activeClient.contextWindow.formatTokenCount) ctx)")
         if isInteractive { session.renderPrompt() }
@@ -557,6 +659,8 @@ struct InteractiveCommand: AsyncParsableCommand {
               /ask <question>         - Ask about codebase in read-only mode (no file edits)
               /model [name]           - View or switch active model
               /reasoning [tier]       - Switch reasoning tier (e.g. low, standard, high)
+              /skills                 - List all loaded project and global skills
+              /skill <name>           - Inspect instructions of a specific skill
               /tokens [on/off]        - Inspect and toggle token usage statistics
               /tracing [on/off]       - Inspect harness <-> model communication
               /clear                  - Clear terminal screen

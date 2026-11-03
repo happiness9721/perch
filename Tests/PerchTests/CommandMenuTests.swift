@@ -77,4 +77,12 @@ struct CommandMenuTests {
     #expect(allText.contains("❯"))
     #expect(allText.contains("/model"))
   }
+
+  @Test("✅ 指令選單包含 /skills 技能查詢指令")
+  func testMenuContainsSkillsCommand() {
+    var menu = CommandMenuState()
+    menu.update(query: "/sk")
+    #expect(menu.isVisible)
+    #expect(menu.filteredCommands.contains { $0.name == "/skills" })
+  }
 }

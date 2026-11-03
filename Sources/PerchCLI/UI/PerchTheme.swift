@@ -94,36 +94,43 @@ public enum PerchTheme {
 
     let (_, cols) = TerminalWindow.size()
 
-    // 1. If previously rendered, move cursor up to the top of prompt area and clear
-    if state.previousHeight > 0 {
-      let linesUp = state.previousMenuHeight + 1 + state.previousCursorLine
-      TerminalWindow.moveCursorUp(linesUp)
-      TerminalWindow.moveCursorToColumn(1)
-      TerminalWindow.clearFromCursorToEnd()
-    }
-
-    // 2. Format Menu
+    // 1. Format Menu
     let menuLines = commandMenu.map { renderCommandMenu(menu: $0, maxCols: cols) } ?? []
     let menuHeight = menuLines.count
 
+    // 2. If previously rendered, move cursor up to the top of menu/prompt area
+    if state.previousHeight > 0 {
+      let topMenuHeight = max(state.previousMenuHeight, menuHeight)
+      let linesUp = topMenuHeight + 1 + state.previousCursorLine
+      TerminalWindow.moveCursorUp(linesUp)
+      TerminalWindow.moveCursorToColumn(1)
+
+      // Clear any lines above new menu that were previously occupied
+      if topMenuHeight > menuHeight {
+        for _ in 0..<(topMenuHeight - menuHeight) {
+          print("\u{001B}[2K")
+        }
+      }
+    }
+
     // 3. Print Menu
     for mLine in menuLines {
-      print(mLine)
+      print("\u{001B}[2K" + mLine)
     }
 
     // 4. Upper Separator
     let hr = String(repeating: "─", count: max(10, cols)).gray
-    print(hr)
+    print("\u{001B}[2K" + hr)
 
     // 5. Input Lines
     for (idx, inLine) in inputLines.enumerated() {
       let isFirst = idx == 0
       let prefix = isFirst ? prompt : "  "
-      print(prefix + inLine)
+      print("\u{001B}[2K" + prefix + inLine)
     }
 
     // 6. Lower Separator
-    print(hr)
+    print("\u{001B}[2K" + hr)
 
     // 7. Status Bar (with Context Usage & Percentage)
     let ctxPct =
@@ -133,7 +140,7 @@ public enum PerchTheme {
       "ctx: ".dim + "\(contextUsedTokens.formatTokenCount)/\(contextWindow.formatTokenCount)".cyan
       + " (\(pctStr)%)".yellow
     let tracingStatus = isTracing ? "  •  tracing: ".dim + "ON".bold.magenta : ""
-    let leftStatus = " /model to switch  •  /help for guide".dim
+    let leftStatus = " /model to switch  •  /skills for skills  •  /help for guide".dim
     let rightStatus =
       ctxStatus + "  •  " + "model: ".dim + modelName.bold.cyan + "  •  " + "reasoning: ".dim
       + reasoningTier.bold.yellow
@@ -142,12 +149,12 @@ public enum PerchTheme {
     let plainTracing = isTracing ? "  •  tracing: ON" : ""
     let plainCtx =
       "ctx: \(contextUsedTokens.formatTokenCount)/\(contextWindow.formatTokenCount) (\(pctStr)%)"
-    let plainLeft = " /model to switch  •  /help for guide"
+    let plainLeft = " /model to switch  •  /skills for skills  •  /help for guide"
     let plainRight =
       "\(plainCtx)  •  model: \(modelName)  •  reasoning: \(reasoningTier)\(plainTracing) "
     let spaceCount = max(1, cols - plainLeft.count - plainRight.count)
     let statusBar = leftStatus + String(repeating: " ", count: spaceCount) + rightStatus
-    print(statusBar, terminator: "")
+    print("\u{001B}[2K" + statusBar, terminator: "")
     fflush(stdout)
 
     // 8. Move cursor back up to active input line

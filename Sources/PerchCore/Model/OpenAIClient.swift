@@ -67,6 +67,11 @@ public struct OpenAIClient: LLMClient {
 
     for msg in messages {
       switch msg.role {
+      case .system:
+        serializedMessages.append([
+          "role": "system",
+          "content": msg.content,
+        ])
       case .user:
         serializedMessages.append([
           "role": "user",

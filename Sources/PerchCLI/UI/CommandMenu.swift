@@ -65,6 +65,11 @@ public struct CommandMenuState: Sendable, Equatable {
       insertText: "/tracing off"
     ),
     PerchCommandItem(
+      name: "/skills",
+      description: "List loaded skills and instructions",
+      insertText: "/skills"
+    ),
+    PerchCommandItem(
       name: "/help",
       description: "Show harness help guide",
       insertText: "/help"

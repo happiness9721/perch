@@ -63,4 +63,17 @@ struct AgentLoopTests {
     #expect(
       finalAnswer.contains("攔截") || finalAnswer.contains("阻擋") || finalAnswer.contains("Error"))
   }
+
+  @Test("✅ 參照 Pi 設定預設 maxSteps 為 100 確保長時間自主執行不被中斷")
+  func testDefaultMaxStepsIs100() throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    let loop = AgentLoop(
+      context: context,
+      registry: ToolRegistry.createDefault(),
+      client: MockLocalModel()
+    )
+    #expect(loop.maxSteps == 100)
+  }
 }
