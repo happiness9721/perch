@@ -1,5 +1,51 @@
 import Foundation
 
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  import Glibc
+#endif
+
+public struct TerminalWindow {
+  public static var isTTY: Bool {
+    isatty(STDOUT_FILENO) != 0 && isatty(STDIN_FILENO) != 0
+  }
+
+  public static func size() -> (rows: Int, cols: Int) {
+    #if canImport(Darwin) || canImport(Glibc)
+      var ws = winsize()
+      if ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0, ws.ws_row > 0, ws.ws_col > 0 {
+        return (Int(ws.ws_row), Int(ws.ws_col))
+      }
+    #endif
+    return (24, 80)
+  }
+
+  public static func enterAlternateScreen() {
+    guard isTTY else { return }
+    print("\u{001B}[?1049h\u{001B}[2J\u{001B}[H", terminator: "")
+    fflush(stdout)
+  }
+
+  public static func exitAlternateScreen() {
+    guard isTTY else { return }
+    print("\u{001B}[?1049l", terminator: "")
+    fflush(stdout)
+  }
+
+  public static func clearAndHome() {
+    guard isTTY else { return }
+    print("\u{001B}[2J\u{001B}[H", terminator: "")
+    fflush(stdout)
+  }
+
+  public static func moveCursor(row: Int, col: Int) {
+    guard isTTY else { return }
+    print("\u{001B}[\(row);\(col)H", terminator: "")
+    fflush(stdout)
+  }
+}
+
 public enum TerminalColor {
   private static let isTTY: Bool = {
     guard isatty(STDOUT_FILENO) != 0 else { return false }
