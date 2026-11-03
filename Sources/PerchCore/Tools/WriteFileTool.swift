@@ -4,6 +4,27 @@ public struct WriteFileTool: AgentTool {
   public let name = "write_file"
   public let description = "寫入或覆寫檔案內容（支援自動建立父目錄）"
 
+  public var parametersSchema: [String: Any]? {
+    [
+      "type": "object",
+      "properties": [
+        "path": [
+          "type": "string",
+          "description": "要寫入的檔案相對路徑",
+        ],
+        "content": [
+          "type": "string",
+          "description": "要寫入的完整文字內容",
+        ],
+        "append": [
+          "type": "boolean",
+          "description": "是否以附加模式寫入（預設為 false，即覆寫）",
+        ],
+      ],
+      "required": ["path", "content"],
+    ]
+  }
+
   public init() {}
 
   public func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {
@@ -17,7 +38,6 @@ public struct WriteFileTool: AgentTool {
     let fileURL = try context.pathResolver.resolve(path: path)
     let parentURL = fileURL.deletingLastPathComponent()
 
-    // 確保父目錄路徑也在 Workspace 內
     _ = try context.pathResolver.resolve(path: parentURL.path)
     try FileManager.default.createDirectory(at: parentURL, withIntermediateDirectories: true)
 

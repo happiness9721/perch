@@ -4,6 +4,19 @@ public struct BashTool: AgentTool {
   public let name = "bash"
   public let description = "執行 Shell 指令並捕獲 stdout / stderr / exit code"
 
+  public var parametersSchema: [String: Any]? {
+    [
+      "type": "object",
+      "properties": [
+        "command": [
+          "type": "string",
+          "description": "要於沙盒環境內執行的 Bash Shell 指令",
+        ]
+      ],
+      "required": ["command"],
+    ]
+  }
+
   public init() {}
 
   public func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {

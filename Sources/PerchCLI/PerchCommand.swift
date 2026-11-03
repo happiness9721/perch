@@ -28,7 +28,7 @@ struct CommonOptions: ParsableArguments {
 
   @Option(
     name: [.customLong("model")],
-    help: "Active model to use (default: 'mock-local' for testing)."
+    help: "Active model to use (default: 'mock-local' for testing, or models from models.json)."
   )
   var model: String = "mock-local"
 
@@ -63,7 +63,7 @@ struct RunCommand: AsyncParsableCommand {
     let workspaceURL = URL(fileURLWithPath: common.workspace)
       .standardizedFileURL.resolvingSymlinksInPath()
     let context = try ToolContext(workspaceURL: workspaceURL)
-    let client = createModel(named: common.model)
+    let client = ModelRegistry.shared.createClient(named: common.model)
     let registry = ToolRegistry.createDefault()
     let loop = AgentLoop(context: context, registry: registry, client: client)
 
@@ -77,6 +77,8 @@ struct RunCommand: AsyncParsableCommand {
 
 final class InteractiveSession: @unchecked Sendable {
   private(set) var history: [String] = []
+  var inputHistory = SessionInputHistory()
+
   var currentModelName: String
   var reasoningTier: String
   let context: ToolContext
@@ -111,6 +113,24 @@ final class InteractiveSession: @unchecked Sendable {
     history.removeAll()
     lock.unlock()
     render()
+  }
+
+  func recordInput(_ text: String) {
+    lock.lock()
+    inputHistory.recordInput(text)
+    lock.unlock()
+  }
+
+  func historyPrevious(currentDraft: String) -> String? {
+    lock.lock()
+    defer { lock.unlock() }
+    return inputHistory.historyPrevious(currentDraft: currentDraft)
+  }
+
+  func historyNext() -> String? {
+    lock.lock()
+    defer { lock.unlock() }
+    return inputHistory.historyNext()
   }
 
   func render() {
@@ -168,6 +188,18 @@ struct InteractiveCommand: AsyncParsableCommand {
       isInteractive: isInteractive
     )
 
+    // Populate dynamic model autocomplete items
+    var modelItems: [PerchCommandItem] = []
+    for summary in ModelRegistry.shared.availableModelSummaries {
+      modelItems.append(
+        PerchCommandItem(
+          name: "/model \(summary.id)",
+          description: summary.name,
+          insertText: "/model \(summary.id)"
+        ))
+    }
+    session.commandMenu.addCommands(modelItems)
+
     if isInteractive {
       TerminalWindow.enterAlternateScreen()
     }
@@ -177,7 +209,7 @@ struct InteractiveCommand: AsyncParsableCommand {
       }
     }
 
-    var client: any LLMClient = createModel(named: session.currentModelName)
+    var client: any LLMClient = ModelRegistry.shared.createClient(named: session.currentModelName)
     let registry = ToolRegistry.createDefault()
     var loop = AgentLoop(context: context, registry: registry, client: client)
 
@@ -235,6 +267,14 @@ struct InteractiveCommand: AsyncParsableCommand {
             if session.commandMenu.isVisible {
               session.commandMenu.selectPrevious()
               session.render()
+            } else if session.textInput.cursorLine == 0 {
+              if let prevCommand = session.historyPrevious(
+                currentDraft: session.textInput.fullText)
+              {
+                session.textInput.setLine(prevCommand)
+                session.commandMenu.update(query: session.textInput.currentLine)
+                session.render()
+              }
             } else {
               session.textInput.moveCursorUp()
               session.render()
@@ -244,6 +284,12 @@ struct InteractiveCommand: AsyncParsableCommand {
             if session.commandMenu.isVisible {
               session.commandMenu.selectNext()
               session.render()
+            } else if session.textInput.cursorLine == session.textInput.lineCount - 1 {
+              if let nextCommand = session.historyNext() {
+                session.textInput.setLine(nextCommand)
+                session.commandMenu.update(query: session.textInput.currentLine)
+                session.render()
+              }
             } else {
               session.textInput.moveCursorDown()
               session.render()
@@ -297,6 +343,7 @@ struct InteractiveCommand: AsyncParsableCommand {
 
             let submitted = session.textInput.fullText.trimmingCharacters(
               in: .whitespacesAndNewlines)
+            session.recordInput(submitted)
             session.textInput.clear()
             session.commandMenu.hide()
             rawSubmission = submitted
@@ -339,17 +386,22 @@ struct InteractiveCommand: AsyncParsableCommand {
       }
 
       if rawSubmission == "/model" {
-        session.appendHistoryLines([
+        var lines: [String] = [
           "  Current Model: \(session.currentModelName)",
-          "  Available Models: mock-local (testing)",
-        ])
+          "  Available Models:",
+        ]
+        for m in ModelRegistry.shared.availableModelSummaries {
+          let marker = (m.id == session.currentModelName) ? "● " : "  "
+          lines.append("    \(marker)\(m.id) (\(m.name))")
+        }
+        session.appendHistoryLines(lines)
         continue
       }
 
       if rawSubmission.hasPrefix("/model ") {
         let newModel = String(rawSubmission.dropFirst(7)).trimmingCharacters(in: .whitespaces)
         session.currentModelName = newModel
-        client = createModel(named: newModel)
+        client = ModelRegistry.shared.createClient(named: newModel)
         loop = AgentLoop(context: context, registry: registry, client: client)
         session.appendHistory("✔ Switched to model: \(newModel)")
         continue
@@ -447,15 +499,6 @@ struct InteractiveCommand: AsyncParsableCommand {
 }
 
 // MARK: - Helpers
-
-private func createModel(named name: String) -> any LLMClient {
-  switch name {
-  case "mock-local", "mock":
-    return MockLocalModel()
-  default:
-    return MockLocalModel()
-  }
-}
 
 private func handleAgentEvent(_ event: AgentEvent) {
   switch event {

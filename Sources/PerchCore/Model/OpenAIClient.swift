@@ -1,0 +1,183 @@
+import Foundation
+
+public struct OpenAIClient: LLMClient {
+  public let name: String
+  public let modelId: String
+  public let baseUrl: String
+  public let apiKey: String
+  public let customHeaders: [String: String]
+  public let session: URLSession
+
+  public init(
+    name: String? = nil,
+    modelId: String,
+    baseUrl: String,
+    apiKey: String,
+    customHeaders: [String: String] = [:],
+    session: URLSession = .shared
+  ) {
+    self.name = name ?? modelId
+    self.modelId = modelId
+    self.baseUrl = baseUrl.hasSuffix("/") ? String(baseUrl.dropLast()) : baseUrl
+    self.apiKey = apiKey
+    self.customHeaders = customHeaders
+    self.session = session
+  }
+
+  public func generateResponse(
+    messages: [ChatMessage],
+    tools: [any AgentTool]
+  ) async throws -> ModelResponse {
+    guard let endpoint = URL(string: "\(baseUrl)/chat/completions") else {
+      throw PerchAPIError.invalidResponse("Invalid base URL: '\(baseUrl)'")
+    }
+
+    var request = URLRequest(url: endpoint)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    if !apiKey.isEmpty {
+      request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+    }
+    for (k, v) in customHeaders {
+      request.setValue(v, forHTTPHeaderField: k)
+    }
+
+    var serializedMessages: [[String: Any]] = []
+
+    serializedMessages.append([
+      "role": "system",
+      "content":
+        "You are Perch, an expert AI coding assistant. You are operating strictly inside the user's workspace. Always use the provided tools (view_file, write_file, list_dir, bash) to explore and modify the workspace as instructed. Be concise and precise.",
+    ])
+
+    for msg in messages {
+      switch msg.role {
+      case .user:
+        serializedMessages.append([
+          "role": "user",
+          "content": msg.content,
+        ])
+      case .assistant:
+        if let toolCalls = msg.toolCalls, !toolCalls.isEmpty {
+          var callsPayload: [[String: Any]] = []
+          for call in toolCalls {
+            let argsData =
+              (try? JSONSerialization.data(withJSONObject: call.arguments)) ?? Data("{}".utf8)
+            let argsStr = String(data: argsData, encoding: .utf8) ?? "{}"
+            callsPayload.append([
+              "id": call.id,
+              "type": "function",
+              "function": [
+                "name": call.name,
+                "arguments": argsStr,
+              ],
+            ])
+          }
+          var entry: [String: Any] = [
+            "role": "assistant",
+            "tool_calls": callsPayload,
+          ]
+          if !msg.content.isEmpty {
+            entry["content"] = msg.content
+          }
+          serializedMessages.append(entry)
+        } else {
+          serializedMessages.append([
+            "role": "assistant",
+            "content": msg.content,
+          ])
+        }
+      case .tool:
+        serializedMessages.append([
+          "role": "tool",
+          "tool_call_id": msg.toolCallId ?? "",
+          "content": msg.content,
+        ])
+      }
+    }
+
+    var toolsPayload: [[String: Any]] = []
+    for tool in tools {
+      var functionDict: [String: Any] = [
+        "name": tool.name,
+        "description": tool.description,
+      ]
+      if let schema = tool.parametersSchema {
+        functionDict["parameters"] = schema
+      } else {
+        functionDict["parameters"] = [
+          "type": "object",
+          "properties": [:] as [String: Any],
+        ]
+      }
+      toolsPayload.append([
+        "type": "function",
+        "function": functionDict,
+      ])
+    }
+
+    var body: [String: Any] = [
+      "model": modelId,
+      "messages": serializedMessages,
+    ]
+    if !toolsPayload.isEmpty {
+      body["tools"] = toolsPayload
+    }
+
+    request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+    let (data, response) = try await session.data(for: request)
+    guard let httpResponse = response as? HTTPURLResponse else {
+      throw PerchAPIError.invalidResponse("Not an HTTP response")
+    }
+
+    guard (200...299).contains(httpResponse.statusCode) else {
+      let errorBody = String(data: data, encoding: .utf8) ?? ""
+      throw PerchAPIError.httpError(statusCode: httpResponse.statusCode, body: errorBody)
+    }
+
+    guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let choices = json["choices"] as? [[String: Any]],
+      let firstChoice = choices.first,
+      let message = firstChoice["message"] as? [String: Any]
+    else {
+      throw PerchAPIError.invalidResponse("Missing choices or message in response JSON")
+    }
+
+    if let toolCalls = message["tool_calls"] as? [[String: Any]], !toolCalls.isEmpty {
+      var parsedCalls: [ToolCall] = []
+      for call in toolCalls {
+        guard let id = call["id"] as? String,
+          let function = call["function"] as? [String: Any],
+          let name = function["name"] as? String
+        else {
+          continue
+        }
+        let argsStr = (function["arguments"] as? String) ?? "{}"
+        let argsObj =
+          (try? JSONSerialization.jsonObject(with: Data(argsStr.utf8))) as? [String: Any] ?? [:]
+        parsedCalls.append(ToolCall(id: id, name: name, arguments: argsObj))
+      }
+      if !parsedCalls.isEmpty {
+        return .toolCalls(parsedCalls)
+      }
+    }
+
+    let content = (message["content"] as? String) ?? ""
+    return .message(content)
+  }
+}
+
+public enum PerchAPIError: Error, LocalizedError, Sendable {
+  case httpError(statusCode: Int, body: String)
+  case invalidResponse(String)
+
+  public var errorDescription: String? {
+    switch self {
+    case .httpError(let code, let body):
+      return "API returned HTTP \(code): \(body)"
+    case .invalidResponse(let msg):
+      return "Invalid API response: \(msg)"
+    }
+  }
+}

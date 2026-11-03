@@ -13,7 +13,7 @@ public struct PerchCommandItem: Sendable, Equatable {
 }
 
 public struct CommandMenuState: Sendable, Equatable {
-  public let allCommands: [PerchCommandItem]
+  public var allCommands: [PerchCommandItem]
   public private(set) var filteredCommands: [PerchCommandItem]
   public private(set) var selectedIndex: Int
   public private(set) var isVisible: Bool
@@ -68,6 +68,15 @@ public struct CommandMenuState: Sendable, Equatable {
     self.isVisible = false
   }
 
+  public mutating func addCommands(_ commands: [PerchCommandItem]) {
+    for cmd in commands {
+      if !allCommands.contains(where: { $0.name == cmd.name }) {
+        allCommands.append(cmd)
+      }
+    }
+    filteredCommands = allCommands
+  }
+
   public mutating func update(query: String) {
     let trimmed = query.trimmingCharacters(in: .whitespaces)
     guard trimmed.hasPrefix("/") else {
@@ -78,7 +87,13 @@ public struct CommandMenuState: Sendable, Equatable {
     }
 
     if trimmed == "/" {
-      filteredCommands = allCommands
+      // Only show top-level commands without sub-arguments
+      filteredCommands = allCommands.filter { !$0.name.contains(" ") }
+    } else if trimmed.hasPrefix("/model ") {
+      let subQuery = trimmed.lowercased()
+      filteredCommands = allCommands.filter { item in
+        item.name.lowercased().hasPrefix(subQuery) && item.name != "/model"
+      }
     } else {
       let lowerQuery = trimmed.lowercased()
       filteredCommands = allCommands.filter { item in
