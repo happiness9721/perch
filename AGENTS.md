@@ -90,29 +90,30 @@
 專案結構應清晰拆分為四大層級，職責單一：
 
 ```
-Sources/Perch/ (或各專屬 Targets)
-├── Core/
-│   ├── Tool.swift             # Tool Protocol 與標準輸出介面
-│   ├── ToolResult.swift       # 執行結果封裝（success, failure, output）
-│   └── ToolContext.swift      # 執行環境上下文（包含 Workspace 路徑等）
-├── Safety/
-│   ├── PathSandbox.swift      # 路徑檢查器、正規化與符號連結驗證
-│   └── SecurityError.swift    # 安全違規錯誤定義（Traversal, SymlinkEscape 等）
-├── Tools/
-│   ├── ViewFileTool.swift     # 檢視檔案
-│   ├── WriteFileTool.swift    # 寫入檔案
-│   ├── ListDirTool.swift      # 列出目錄
-│   └── BashTool.swift         # 執行受限命令
-└── CLI/
-    └── PerchCommand.swift     # ArgumentParser CLI 入口點與子命令解析
+Sources/
+├── PerchCLI/                 # CLI 執行檔入口 Target (產出二進位檔名: perch)
+│   └── PerchCommand.swift    # ArgumentParser CLI 入口點與子命令解析
+└── PerchCore/                # 核心領域邏輯與工具庫 Target
+    ├── Core/
+    │   ├── AgentTool.swift       # Tool Protocol 與標準介面
+    │   ├── ToolResult.swift      # 執行結果封裝（success, failure, output）
+    │   └── ToolContext.swift     # 執行環境上下文（包含 Workspace 路徑等）
+    ├── Safety/
+    │   ├── SafePathResolver.swift# 路徑檢查器、正規化與符號連結驗證
+    │   └── SecurityError.swift   # 安全違規錯誤定義（Traversal, SymlinkEscape 等）
+    └── Tools/
+        ├── ViewFileTool.swift    # 檢視檔案
+        ├── WriteFileTool.swift   # 寫入檔案
+        ├── ListDirTool.swift     # 列出目錄
+        └── BashTool.swift        # 執行受限命令
 ```
 
 ### 核心介面概念設計
 ```swift
-public protocol Tool: Sendable {
-    var name: String { get }
-    var description: String { get }
-    func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult
+public protocol AgentTool: Sendable {
+  var name: String { get }
+  var description: String { get }
+  func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult
 }
 ```
 

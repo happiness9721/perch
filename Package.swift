@@ -4,24 +4,24 @@ import PackageDescription
 let package = Package(
   name: "perch",
   platforms: [
-    .macOS(.v13)
+    .macOS(.v13),
   ],
   products: [
-    .executable(name: "perch", targets: ["perch"]),
+    .executable(name: "perch", targets: ["PerchCLI"]),
     .library(name: "PerchCore", targets: ["PerchCore"]),
   ],
   dependencies: [
-    .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0")
+    .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0"),
   ],
   targets: [
     .target(
       name: "PerchCore",
       dependencies: [
-        .product(name: "ArgumentParser", package: "swift-argument-parser")
+        .product(name: "ArgumentParser", package: "swift-argument-parser"),
       ]
     ),
     .executableTarget(
-      name: "perch",
+      name: "PerchCLI",
       dependencies: [
         "PerchCore",
         .product(name: "ArgumentParser", package: "swift-argument-parser"),
@@ -30,7 +30,7 @@ let package = Package(
     .testTarget(
       name: "PerchTests",
       dependencies: [
-        "PerchCore"
+        "PerchCore",
       ]
     ),
   ]
