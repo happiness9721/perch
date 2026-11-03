@@ -1,7 +1,7 @@
 import Foundation
 
 public enum PerchTheme {
-  public static let prompt: String = "perch".bold.cyan + " ❯ ".cyan
+  public static let prompt: String = "> ".cyan.bold
 
   public static let nestLogo: [String] = [
     "  ╭──╮  ".bold.cyan,
@@ -98,19 +98,19 @@ public enum PerchTheme {
     print("\n" + hr)
 
     // 7. Bottom Status Bar (Model & Reasoning Tier on the right)
-    let leftStatus = " [perch] /model to switch  •  /help for guide".dim
+    let leftStatus = " /model to switch  •  /help for guide".dim
     let rightStatus =
       "model: ".dim + modelName.bold.cyan + "  •  " + "reasoning: ".dim + reasoningTier.bold.yellow
       + " "
 
-    let plainLeft = " [perch] /model to switch  •  /help for guide"
+    let plainLeft = " /model to switch  •  /help for guide"
     let plainRight = "model: \(modelName)  •  reasoning: \(reasoningTier) "
     let spaceCount = max(1, cols - plainLeft.count - plainRight.count)
     let statusBar = leftStatus + String(repeating: " ", count: spaceCount) + rightStatus
     print(statusBar, terminator: "")
 
-    // Move cursor to Input Line (row: rows - 2, col: 11)
-    TerminalWindow.moveCursor(row: rows - 2, col: 11)
+    // Move cursor to Input Line (row: rows - 2, col: 3)
+    TerminalWindow.moveCursor(row: rows - 2, col: 3)
   }
 
   public static func toolInvocationString(name: String, argumentSummary: String) -> String {
