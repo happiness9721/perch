@@ -16,14 +16,33 @@ public struct LinuxBubblewrapSandboxProvider: SandboxProvider {
 
   public func wrapCommand(_ command: String, workspaceURL: URL) throws -> SandboxedCommand {
     let canonicalWorkspace = workspaceURL.standardizedFileURL.resolvingSymlinksInPath().path
+    let homePath = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+
     let executableURL = URL(fileURLWithPath: "/usr/bin/bwrap")
-    let arguments = [
+    var arguments = [
       "--ro-bind",
       "/",
       "/",
-      "--bind",
-      canonicalWorkspace,
-      canonicalWorkspace,
+    ]
+
+    // 如果 Workspace 位於使用者 Home 目錄下，透過 tmpfs 遮蔽其餘非 Workspace 的 Home 檔案
+    if canonicalWorkspace.hasPrefix(homePath) {
+      arguments += [
+        "--tmpfs",
+        homePath,
+        "--bind",
+        canonicalWorkspace,
+        canonicalWorkspace,
+      ]
+    } else {
+      arguments += [
+        "--bind",
+        canonicalWorkspace,
+        canonicalWorkspace,
+      ]
+    }
+
+    arguments += [
       "--dev",
       "/dev",
       "--proc",
@@ -32,6 +51,7 @@ public struct LinuxBubblewrapSandboxProvider: SandboxProvider {
       "-c",
       command,
     ]
+
     return SandboxedCommand(executableURL: executableURL, arguments: arguments)
   }
 }

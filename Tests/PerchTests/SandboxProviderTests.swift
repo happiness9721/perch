@@ -28,7 +28,7 @@ struct SandboxProviderTests {
 
       // 測試寫入內部允許、寫入外部遭拒
       let insideFile = workspace.appendingPathComponent("allowed.txt").path
-      let outsideFile = FileManager.default.temporaryDirectory
+      let outsideFile = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("outside_\(UUID().uuidString).txt").path
       defer { try? FileManager.default.removeItem(atPath: outsideFile) }
 
@@ -51,6 +51,36 @@ struct SandboxProviderTests {
       #expect(process.terminationStatus != 0)
       #expect(FileManager.default.fileExists(atPath: insideFile))
       #expect(!FileManager.default.fileExists(atPath: outsideFile))
+    }
+
+    @Test("❌ macOS Seatbelt 阻擋存取使用者家目錄外的敏感檔案 (如 ~/.bashrc)")
+    func testMacOSSeatbeltDeniesReadingHomeFiles() throws {
+      let workspace = try createTempWorkspace()
+      defer { cleanup(at: workspace) }
+
+      let provider = MacOSSeatbeltSandboxProvider()
+      let home = FileManager.default.homeDirectoryForCurrentUser.path
+      let testSensitive = "\(home)/.bashrc"
+
+      let command = "cat \(testSensitive)"
+      let sandboxed = try provider.wrapCommand(command, workspaceURL: workspace)
+
+      let process = Process()
+      process.executableURL = sandboxed.executableURL
+      process.arguments = sandboxed.arguments
+      process.currentDirectoryURL = workspace
+      let pipe = Pipe()
+      process.standardError = pipe
+      try process.run()
+      process.waitUntilExit()
+
+      let errData = pipe.fileHandleForReading.readDataToEndOfFile()
+      let errStr = String(data: errData, encoding: .utf8) ?? ""
+
+      #expect(process.terminationStatus != 0)
+      if FileManager.default.fileExists(atPath: testSensitive) {
+        #expect(errStr.contains("Operation not permitted"))
+      }
     }
   #endif
 
