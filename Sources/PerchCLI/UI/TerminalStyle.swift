@@ -44,6 +44,30 @@ public struct TerminalWindow {
     print("\u{001B}[\(row);\(col)H", terminator: "")
     fflush(stdout)
   }
+
+  public static func moveCursorUp(_ lines: Int) {
+    guard isTTY, lines > 0 else { return }
+    print("\u{001B}[\(lines)A", terminator: "")
+    fflush(stdout)
+  }
+
+  public static func moveCursorDown(_ lines: Int) {
+    guard isTTY, lines > 0 else { return }
+    print("\u{001B}[\(lines)B", terminator: "")
+    fflush(stdout)
+  }
+
+  public static func moveCursorToColumn(_ col: Int) {
+    guard isTTY else { return }
+    print("\u{001B}[\(col)G", terminator: "")
+    fflush(stdout)
+  }
+
+  public static func clearFromCursorToEnd() {
+    guard isTTY else { return }
+    print("\u{001B}[J", terminator: "")
+    fflush(stdout)
+  }
 }
 
 public enum TerminalColor {
@@ -91,6 +115,56 @@ extension String {
   var white: String { TerminalColor.white(self) }
   var black: String { TerminalColor.black(self) }
   var bgSwiftOrange: String { TerminalColor.bgSwiftOrange(self) }
+}
+
+// MARK: - Character and String Display Width (East Asian Wide & wcwidth)
+
+private let _localeInit: Void = {
+  #if canImport(Darwin) || canImport(Glibc)
+    setlocale(LC_ALL, "")
+  #endif
+}()
+
+extension Character {
+  public var displayWidth: Int {
+    _ = _localeInit
+    guard let scalar = unicodeScalars.first else { return 0 }
+    let val = Int32(scalar.value)
+    #if canImport(Darwin) || canImport(Glibc)
+      let w = wcwidth(val)
+      if w >= 0 {
+        return Int(w)
+      }
+    #endif
+
+    let code = scalar.value
+    if (code >= 0x1100 && code <= 0x115F)
+      || (code >= 0x2E80 && code <= 0xA4CF && code != 0x303F)
+      || (code >= 0xAC00 && code <= 0xD7A3)
+      || (code >= 0xF900 && code <= 0xFAFF)
+      || (code >= 0xFE10 && code <= 0xFE19)
+      || (code >= 0xFE30 && code <= 0xFE6F)
+      || (code >= 0xFF00 && code <= 0xFF60)
+      || (code >= 0xFFE0 && code <= 0xFFE6)
+      || (code >= 0x1F000 && code <= 0x1FFFF)
+      || (code >= 0x20000 && code <= 0x2FFFD)
+      || (code >= 0x30000 && code <= 0x3FFFD)
+    {
+      return 2
+    }
+    return 1
+  }
+}
+
+extension String {
+  public var displayWidth: Int {
+    reduce(0) { $0 + $1.displayWidth }
+  }
+
+  public func displayPrefixWidth(upTo characterCount: Int) -> Int {
+    let bounded = max(0, min(characterCount, count))
+    return prefix(bounded).reduce(0) { $0 + $1.displayWidth }
+  }
 }
 
 // MARK: - Terminal Raw Mode & Key Reader

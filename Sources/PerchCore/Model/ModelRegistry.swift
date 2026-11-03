@@ -53,7 +53,10 @@ public final class ModelRegistry: @unchecked Sendable {
     self.loadedModels = Self.loadModels(fromHomeURL: homeURL)
   }
 
-  public func createClient(named name: String) -> any LLMClient {
+  public func createClient(
+    named name: String,
+    traceHandler: (@Sendable (String, String) -> Void)? = nil
+  ) -> any LLMClient {
     lock.lock()
     let models = loadedModels
     lock.unlock()
@@ -69,7 +72,8 @@ public final class ModelRegistry: @unchecked Sendable {
           modelId: info.id,
           baseUrl: info.baseUrl,
           apiKey: info.apiKey,
-          customHeaders: info.headers
+          customHeaders: info.headers,
+          traceHandler: traceHandler
         )
       }
     }

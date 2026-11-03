@@ -30,6 +30,21 @@ public struct CommandMenuState: Sendable, Equatable {
       insertText: "/reasoning "
     ),
     PerchCommandItem(
+      name: "/tracing",
+      description: "Toggle model request/response inspection",
+      insertText: "/tracing "
+    ),
+    PerchCommandItem(
+      name: "/tracing on",
+      description: "Enable verbose model request/response tracing",
+      insertText: "/tracing on"
+    ),
+    PerchCommandItem(
+      name: "/tracing off",
+      description: "Disable model request/response tracing",
+      insertText: "/tracing off"
+    ),
+    PerchCommandItem(
       name: "/help",
       description: "Show harness help guide",
       insertText: "/help"
@@ -93,6 +108,11 @@ public struct CommandMenuState: Sendable, Equatable {
       let subQuery = trimmed.lowercased()
       filteredCommands = allCommands.filter { item in
         item.name.lowercased().hasPrefix(subQuery) && item.name != "/model"
+      }
+    } else if trimmed.hasPrefix("/tracing ") {
+      let subQuery = trimmed.lowercased()
+      filteredCommands = allCommands.filter { item in
+        item.name.lowercased().hasPrefix(subQuery) && item.name != "/tracing"
       }
     } else {
       let lowerQuery = trimmed.lowercased()

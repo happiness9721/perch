@@ -12,7 +12,8 @@ struct CommandMenuTests {
 
     menu.update(query: "/")
     #expect(menu.isVisible)
-    #expect(menu.filteredCommands.count == menu.allCommands.count)
+    let expectedCount = menu.allCommands.filter { !$0.name.contains(" ") }.count
+    #expect(menu.filteredCommands.count == expectedCount)
     #expect(menu.selectedIndex == 0)
     #expect(menu.selectedCommand?.name == "/model")
   }

@@ -7,6 +7,7 @@ public struct OpenAIClient: LLMClient {
   public let apiKey: String
   public let customHeaders: [String: String]
   public let session: URLSession
+  public var traceHandler: (@Sendable (String, String) -> Void)?
 
   public init(
     name: String? = nil,
@@ -14,7 +15,8 @@ public struct OpenAIClient: LLMClient {
     baseUrl: String,
     apiKey: String,
     customHeaders: [String: String] = [:],
-    session: URLSession = .shared
+    session: URLSession = .shared,
+    traceHandler: (@Sendable (String, String) -> Void)? = nil
   ) {
     self.name = name ?? modelId
     self.modelId = modelId
@@ -22,6 +24,7 @@ public struct OpenAIClient: LLMClient {
     self.apiKey = apiKey
     self.customHeaders = customHeaders
     self.session = session
+    self.traceHandler = traceHandler
   }
 
   public func generateResponse(
@@ -124,11 +127,27 @@ public struct OpenAIClient: LLMClient {
       body["tools"] = toolsPayload
     }
 
-    request.httpBody = try JSONSerialization.data(withJSONObject: body)
+    let requestData = try JSONSerialization.data(
+      withJSONObject: body, options: [.prettyPrinted, .sortedKeys])
+    request.httpBody = requestData
+
+    if let trace = traceHandler {
+      let bodyString = String(data: requestData, encoding: .utf8) ?? ""
+      trace("TRACE → MODEL: \(modelId)", bodyString)
+    }
 
     let (data, response) = try await session.data(for: request)
     guard let httpResponse = response as? HTTPURLResponse else {
       throw PerchAPIError.invalidResponse("Not an HTTP response")
+    }
+
+    if let trace = traceHandler {
+      let prettyData =
+        (try? JSONSerialization.jsonObject(with: data)).flatMap {
+          try? JSONSerialization.data(withJSONObject: $0, options: [.prettyPrinted, .sortedKeys])
+        } ?? data
+      let responseString = String(data: prettyData, encoding: .utf8) ?? ""
+      trace("TRACE ← MODEL: \(modelId) [HTTP \(httpResponse.statusCode)]", responseString)
     }
 
     guard (200...299).contains(httpResponse.statusCode) else {

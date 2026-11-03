@@ -1,5 +1,17 @@
 import Foundation
 
+public struct PromptRenderState: Sendable {
+  public var previousHeight: Int = 0
+  public var previousMenuHeight: Int = 0
+  public var previousCursorLine: Int = 0
+
+  public init(previousHeight: Int = 0, previousMenuHeight: Int = 0, previousCursorLine: Int = 0) {
+    self.previousHeight = previousHeight
+    self.previousMenuHeight = previousMenuHeight
+    self.previousCursorLine = previousCursorLine
+  }
+}
+
 public enum PerchTheme {
   public static let prompt: String = "> ".cyan.bold
 
@@ -63,6 +75,113 @@ public enum PerchTheme {
     return result
   }
 
+  // MARK: - Scrolling Terminal Prompt Renderer (Antigravity-CLI Style)
+
+  public static func renderPrompt(
+    inputLines: [String],
+    cursorLine: Int,
+    cursorCol: Int,
+    modelName: String,
+    reasoningTier: String,
+    isTracing: Bool,
+    commandMenu: CommandMenuState?,
+    state: inout PromptRenderState
+  ) {
+    guard TerminalWindow.isTTY else { return }
+
+    let (_, cols) = TerminalWindow.size()
+
+    // 1. If previously rendered, move cursor up to the top of prompt area and clear
+    if state.previousHeight > 0 {
+      let linesUp = state.previousMenuHeight + 1 + state.previousCursorLine
+      TerminalWindow.moveCursorUp(linesUp)
+      TerminalWindow.moveCursorToColumn(1)
+      TerminalWindow.clearFromCursorToEnd()
+    }
+
+    // 2. Format Menu
+    let menuLines = commandMenu.map { renderCommandMenu(menu: $0, maxCols: cols) } ?? []
+    let menuHeight = menuLines.count
+
+    // 3. Print Menu
+    for mLine in menuLines {
+      print(mLine)
+    }
+
+    // 4. Upper Separator
+    let hr = String(repeating: "─", count: max(10, cols)).gray
+    print(hr)
+
+    // 5. Input Lines
+    for (idx, inLine) in inputLines.enumerated() {
+      let isFirst = idx == 0
+      let prefix = isFirst ? prompt : "  "
+      print(prefix + inLine)
+    }
+
+    // 6. Lower Separator
+    print(hr)
+
+    // 7. Status Bar
+    let tracingStatus = isTracing ? "  •  tracing: ".dim + "ON".bold.magenta : ""
+    let leftStatus = " /model to switch  •  /tracing to toggle  •  /help for guide".dim
+    let rightStatus =
+      "model: ".dim + modelName.bold.cyan + "  •  " + "reasoning: ".dim + reasoningTier.bold.yellow
+      + tracingStatus + " "
+
+    let plainTracing = isTracing ? "  •  tracing: ON" : ""
+    let plainLeft = " /model to switch  •  /tracing to toggle  •  /help for guide"
+    let plainRight = "model: \(modelName)  •  reasoning: \(reasoningTier)\(plainTracing) "
+    let spaceCount = max(1, cols - plainLeft.count - plainRight.count)
+    let statusBar = leftStatus + String(repeating: " ", count: spaceCount) + rightStatus
+    print(statusBar, terminator: "")
+    fflush(stdout)
+
+    // 8. Move cursor back up to active input line
+    let linesFromBottom = 2 + (inputLines.count - 1 - cursorLine)
+    TerminalWindow.moveCursorUp(linesFromBottom)
+
+    // 9. Calculate cursor column using East Asian display width!
+    let activeLine = (cursorLine < inputLines.count) ? inputLines[cursorLine] : ""
+    let prefixWidth = activeLine.displayPrefixWidth(upTo: cursorCol)
+    let cursorColumn = 1 + 2 + prefixWidth
+    TerminalWindow.moveCursorToColumn(cursorColumn)
+
+    // 10. Update state
+    state.previousHeight = menuHeight + inputLines.count + 3
+    state.previousMenuHeight = menuHeight
+    state.previousCursorLine = cursorLine
+  }
+
+  public static func clearPrompt(state: inout PromptRenderState) {
+    guard TerminalWindow.isTTY, state.previousHeight > 0 else { return }
+    let linesUp = state.previousMenuHeight + 1 + state.previousCursorLine
+    TerminalWindow.moveCursorUp(linesUp)
+    TerminalWindow.moveCursorToColumn(1)
+    TerminalWindow.clearFromCursorToEnd()
+    state.previousHeight = 0
+    state.previousMenuHeight = 0
+    state.previousCursorLine = 0
+  }
+
+  // MARK: - Tracing Box Formatter
+
+  public static func formatTraceBox(title: String, content: String, maxCols: Int = 80) -> String {
+    let header =
+      "┌── [\(title)] ".bold.magenta
+      + String(repeating: "─", count: max(0, maxCols - title.count - 8)).magenta
+    let lines = content.components(separatedBy: "\n")
+    var formatted: [String] = [header]
+    for line in lines {
+      formatted.append("│ ".magenta + line)
+    }
+    let footer = "└".magenta + String(repeating: "─", count: max(0, maxCols - 2)).magenta
+    formatted.append(footer)
+    return formatted.joined(separator: "\n")
+  }
+
+  // MARK: - Legacy Fullscreen (retained for backward compatibility)
+
   public static func renderFullScreen(
     workspacePath: String,
     sandboxName: String,
@@ -87,7 +206,6 @@ public enum PerchTheme {
 
     TerminalWindow.clearAndHome()
 
-    // 1. Header (4 lines)
     let line1 =
       nestLogo[0] + "  " + "perch".bold.cyan + " " + "0.1.0".gray + "  " + displayPath.dim + "  "
       + "[\(sandboxName)]".gray
@@ -102,18 +220,13 @@ public enum PerchTheme {
     print(line3)
     print(line4)
 
-    // 2. Top Header Separator
     let hr = String(repeating: "─", count: max(10, cols)).gray
     print(hr)
 
-    // 3. Command Menu lines
     let menuLines = commandMenu.map { renderCommandMenu(menu: $0, maxCols: cols) } ?? []
     let menuHeight = menuLines.count
-
-    // 4. Input Area Height
     let inputHeight = max(1, min(inputLines.count, 8))
 
-    // 5. Middle Area (History)
     let contentHeight = max(1, rows - 8 - menuHeight - inputHeight)
     let visibleLines: [String]
     if history.count > contentHeight {
@@ -133,15 +246,12 @@ public enum PerchTheme {
       }
     }
 
-    // 6. Command Menu (rendered right above upper separator)
     for mLine in menuLines {
       print(mLine)
     }
 
-    // 7. Upper Input Separator (hr moves up as inputHeight increases)
     print(hr)
 
-    // 8. Input Lines
     let displayInputLines = Array(inputLines.suffix(inputHeight))
     for (idx, inLine) in displayInputLines.enumerated() {
       let isFirst = idx == 0 && (inputLines.count <= inputHeight)
@@ -149,10 +259,8 @@ public enum PerchTheme {
       print(prefix + inLine)
     }
 
-    // 9. Lower Input Separator
     print(hr)
 
-    // 10. Bottom Status Bar (Model & Reasoning Tier on the right)
     let leftStatus = " /model to switch  •  /help for guide".dim
     let rightStatus =
       "model: ".dim + modelName.bold.cyan + "  •  " + "reasoning: ".dim + reasoningTier.bold.yellow
@@ -164,10 +272,12 @@ public enum PerchTheme {
     let statusBar = leftStatus + String(repeating: " ", count: spaceCount) + rightStatus
     print(statusBar, terminator: "")
 
-    // 11. Move cursor to active line in the input box
     let activeCursorLine = min(cursorLine, inputHeight - 1)
     let cursorRow = rows - 1 - (inputHeight - activeCursorLine)
-    let cursorColumn = 3 + cursorCol
+
+    let activeLine = (cursorLine < inputLines.count) ? inputLines[cursorLine] : ""
+    let prefixWidth = activeLine.displayPrefixWidth(upTo: cursorCol)
+    let cursorColumn = 1 + 2 + prefixWidth
     TerminalWindow.moveCursor(row: cursorRow, col: cursorColumn)
   }
 
