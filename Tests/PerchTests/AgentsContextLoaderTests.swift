@@ -27,6 +27,30 @@ struct AgentsContextLoaderTests {
     #expect(context?.contains("AGENTS.md") == true)
   }
 
+  @Test("✅ 專案目錄下 .agent/AGENTS.md 時自動載入並格式化")
+  func testLoadProjectAgentsMarkdownInAgentDir() throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let agentDir = tempDir.appendingPathComponent(".agent")
+    try FileManager.default.createDirectory(at: agentDir, withIntermediateDirectories: true)
+    let agentsFile = agentDir.appendingPathComponent("AGENTS.md")
+    let rawContent = """
+      # Project Rules from .agent
+      - Swift 6 only
+      - Zero dependencies
+      """
+    try rawContent.write(to: agentsFile, atomically: true, encoding: .utf8)
+
+    let loader = AgentsContextLoader(workspaceURL: tempDir, globalSearchPaths: [])
+    let context = loader.loadContext()
+
+    #expect(context != nil)
+    #expect(context?.contains("Swift 6 only") == true)
+    #expect(context?.contains("AGENTS.md") == true)
+  }
+
   @Test("✅ 專案未提供 AGENTS.md 時優雅回傳 nil")
   func testLoadMissingAgentsMarkdown() throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -12,9 +12,10 @@ public struct AgentsContextLoader: Sendable {
   public func locateAgentsFile() -> URL? {
     let fm = FileManager.default
 
-    // 1. Workspace root AGENTS.md or .perch/AGENTS.md
+    // 1. Workspace root AGENTS.md, .agent/AGENTS.md, or .perch/AGENTS.md
     let candidates = [
       workspaceURL.appendingPathComponent("AGENTS.md"),
+      workspaceURL.appendingPathComponent(".agent/AGENTS.md"),
       workspaceURL.appendingPathComponent(".perch/AGENTS.md"),
     ]
     for candidate in candidates {
@@ -30,6 +31,7 @@ public struct AgentsContextLoader: Sendable {
     } else {
       let home = fm.homeDirectoryForCurrentUser
       globalCandidates = [
+        home.appendingPathComponent(".agent/AGENTS.md"),
         home.appendingPathComponent(".perch/agent/AGENTS.md"),
         home.appendingPathComponent(".perch/AGENTS.md"),
       ]

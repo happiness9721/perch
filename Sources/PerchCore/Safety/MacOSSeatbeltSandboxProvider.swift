@@ -128,11 +128,11 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
       "(allow file-read-metadata (literal \"\(Self.escapeSBPLString($0))\"))"
     }.joined(separator: "\n")
 
-    // I2: 保護 Workspace 內的延遲執行與設定檔 (.git, .vscode, .idea, .github, .husky, .envrc, AGENTS.md, CLAUDE.md)
+    // I2: 保護 Workspace 內的延遲執行與設定檔 (.git, .vscode, .idea, .github, .husky, .envrc, .perch, .agent, AGENTS.md, CLAUDE.md)
     let protectedWriteClauses = workspacePaths.map { ws -> String in
       let esc = Self.escapeSBPLRegex(ws)
       return
-        "(deny file-write* (regex #\"^\(esc)/(.*/)?(\\.git|\\.vscode|\\.idea|\\.github|\\.husky|\\.envrc|\\.perch|AGENTS\\.md|CLAUDE\\.md)(/.*)?$\"))"
+        "(deny file-write* (regex #\"^\(esc)/(.*/)?(\\.git|\\.vscode|\\.idea|\\.github|\\.husky|\\.envrc|\\.perch|\\.agent|AGENTS\\.md|CLAUDE\\.md)(/.*)?$\"))"
     }.joined(separator: "\n")
 
     // H8: 阻擋讀取或寫入 Workspace 內的 .env 機密檔（放行 .env.example 等範本）与私鑰

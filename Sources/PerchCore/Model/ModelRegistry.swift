@@ -103,6 +103,7 @@ public final class ModelRegistry: @unchecked Sendable {
 
     // Locate models.json
     let candidateModelsURLs = [
+      homeURL.appendingPathComponent(".agent/models.json"),
       homeURL.appendingPathComponent(".perch/agent/models.json"),
       homeURL.appendingPathComponent(".perch/agent.models.json"),
       homeURL.appendingPathComponent(".perch/models.json"),
@@ -169,6 +170,7 @@ public final class ModelRegistry: @unchecked Sendable {
 
   private static func loadAuth(fromHomeURL homeURL: URL) -> [String: String] {
     let candidateAuthURLs = [
+      homeURL.appendingPathComponent(".agent/auth.json"),
       homeURL.appendingPathComponent(".perch/agent/auth.json"),
       homeURL.appendingPathComponent(".perch/agent.auth.json"),
       homeURL.appendingPathComponent(".perch/auth.json"),

@@ -42,7 +42,7 @@ struct SkillRegistryTests {
   @Test("✅ 掃描專案目錄並成功載入專案層級 Skills")
   func testScanProjectSkills() throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let skillsDir = tempDir.appendingPathComponent(".perch/skills/code-review")
+    let skillsDir = tempDir.appendingPathComponent(".agent/skills/code-review")
     try FileManager.default.createDirectory(at: skillsDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
@@ -72,7 +72,7 @@ struct SkillRegistryTests {
       name: "demo-skill",
       description: "Demonstration skill",
       content: "instructions",
-      sourcePath: ".perch/skills/demo-skill/SKILL.md",
+      sourcePath: ".agent/skills/demo-skill/SKILL.md",
       isProjectScope: true
     )
     let output = SkillRegistry.formatSkillsList([skill])

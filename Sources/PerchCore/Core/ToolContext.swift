@@ -89,6 +89,7 @@ public struct ToolContext: Sendable {
       homePath + "/.config",
       homePath + "/.docker",
       homePath + "/.perch",
+      homePath + "/.agent",
       homePath + "/Library",
     ]
     for sensitive in sensitiveHomeSubtrees {
