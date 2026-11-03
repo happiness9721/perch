@@ -70,18 +70,16 @@
 - 若符號連結的最終目標（Target）位於 Workspace 外部，**必須直接拒絕並拋出安全違規**。
 - 寫入檔案時，若目標路徑已存在且為指向外部的符號連結，一律禁止寫入。
 
-### 3.3 敏感目錄硬性防護（Sensitive Directory Shield）
-- 即使因使用者誤設將 `$HOME` 或 `/` 當作 Workspace，以下敏感目標一律加入安全黑名單，禁止存取：
-  - `~/.ssh`
-  - `~/.kube`
-  - `~/.aws`
-  - `~/.gnupg`
-  - 系統關鍵路徑（如 `/etc`, `/var`, `/private`, `/System`, `/usr`）
+### 3.3 危險根目錄防禦（Dangerous Root Shield）
+- 嚴禁使用者將系統根目錄（`/`、`/etc`、`/var`、`/private`、`/System`、`/usr`）或使用者家目錄（`$HOME`）直接設為 Workspace。
+- 只要 Workspace 鎖定在專案子目錄中，敏感憑證（如 `~/.ssh`、`~/.kube`）本來即位於 Workspace 外部，完全由零信任路徑邊界（Boundary Containment）自然阻擋，免去脆弱的字串黑名單維護。
 
-### 3.4 Bash Process 隔離約束
-- `Process` 的 `currentDirectoryURL` 必須強制鎖定為當前 Workspace。
-- 執行 Shell 指令時，輸出大小需有防護上限（防止記憶體被超大輸出撐爆）。
-- 清除或最小化危險環境變數，防止敏感 Token 經由環境變數意外洩漏。
+### 3.4 跨平台 OS 級 Process 沙箱（SandboxProvider）
+- 執行 Shell 指令時，優先採用作業系統原生無特權沙箱包裝：
+  - **macOS**：利用內建 `/usr/bin/sandbox-exec`（Seatbelt Profile）動態將寫入權限鎖定在 Workspace，其餘系統目錄皆為唯讀。
+  - **Linux**：利用 `bwrap`（Bubblewrap）無特權容器技術，將根目錄設為 `--ro-bind` 唯讀，僅將 Workspace 掛載為讀寫。
+  - **Fallback**：環境不支援時回退為基礎進程約束（鎖定 `currentDirectoryURL`、淨化環境變數）。
+- 設定執行逾時（Timeout）與輸出 Buffer 上限防 DoS。
 
 ---
 
@@ -99,8 +97,13 @@ Sources/
     │   ├── ToolResult.swift      # 執行結果封裝（success, failure, output）
     │   └── ToolContext.swift     # 執行環境上下文（包含 Workspace 路徑等）
     ├── Safety/
-    │   ├── SafePathResolver.swift# 路徑檢查器、正規化與符號連結驗證
-    │   └── SecurityError.swift   # 安全違規錯誤定義（Traversal, SymlinkEscape 等）
+    │   ├── SafePathResolver.swift          # 路徑檢查器、正規化與符號連結驗證
+    │   ├── SecurityError.swift             # 安全違規錯誤定義（Traversal, Escape, Root 等）
+    │   ├── SandboxProvider.swift           # 跨平台沙盒協定與 Factory
+    │   ├── SandboxedCommand.swift          # 沙盒指令封裝
+    │   ├── MacOSSeatbeltSandboxProvider.swift # macOS Seatbelt (sandbox-exec)
+    │   ├── LinuxBubblewrapSandboxProvider.swift # Linux Bubblewrap (bwrap)
+    │   └── PassthroughSandboxProvider.swift# 基礎回退沙盒
     └── Tools/
         ├── ViewFileTool.swift    # 檢視檔案
         ├── WriteFileTool.swift   # 寫入檔案

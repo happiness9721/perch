@@ -41,14 +41,6 @@ public struct SafePathResolver: Sendable {
       }
     }
 
-    // 敏感目錄硬性防護
-    let sensitiveNames: Set<String> = [".ssh", ".kube", ".aws", ".gnupg"]
-    for component in resolvedURL.pathComponents {
-      if sensitiveNames.contains(component) {
-        throw SecurityError.outsideWorkspace(path: path)
-      }
-    }
-
     return resolvedURL
   }
 }

@@ -4,6 +4,7 @@ public enum SecurityError: Error, Equatable, Sendable {
   case outsideWorkspace(path: String)
   case pathTraversal(path: String)
   case symlinkEscape(path: String, destination: String)
+  case dangerousWorkspaceRoot(path: String)
 }
 
 extension SecurityError: CustomStringConvertible {
@@ -15,6 +16,9 @@ extension SecurityError: CustomStringConvertible {
       return "Access denied: Path traversal detected in '\(path)'."
     case .symlinkEscape(let path, let destination):
       return "Access denied: Symlink '\(path)' points outside the workspace to '\(destination)'."
+    case .dangerousWorkspaceRoot(let path):
+      return
+        "Access denied: Refusing to use dangerous system or home directory as workspace: '\(path)'."
     }
   }
 }
