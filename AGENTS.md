@@ -90,12 +90,24 @@
 ```
 Sources/
 ├── PerchCLI/                 # CLI 執行檔入口 Target (產出二進位檔名: perch)
-│   └── PerchCommand.swift    # ArgumentParser CLI 入口點與子命令解析
+│   ├── UI/                   # 終端機樣式與風格排版組件
+│   │   ├── TerminalStyle.swift
+│   │   └── PerchTheme.swift
+│   └── PerchCommand.swift    # AI Agent 互動入口 (支援自然語言、/model、/help)
 └── PerchCore/                # 核心領域邏輯與工具庫 Target
     ├── Core/
     │   ├── AgentTool.swift       # Tool Protocol 與標準介面
     │   ├── ToolResult.swift      # 執行結果封裝（success, failure, output）
-    │   └── ToolContext.swift     # 執行環境上下文（包含 Workspace 路徑等）
+    │   ├── ToolContext.swift     # 執行環境上下文（包含 Workspace 路徑等）
+    │   └── ToolRegistry.swift    # 工具註冊與調度中樞
+    ├── Model/
+    │   ├── ToolCall.swift        # Model 產生的 Tool Call 結構
+    │   ├── ChatMessage.swift     # 對話歷程訊息結構
+    │   ├── ModelResponse.swift   # 模型回應型別 (message / toolCalls)
+    │   ├── LLMClient.swift       # LLM Client 協議
+    │   └── MockLocalModel.swift  # 本地測試模型 (支援意圖映射與安全邊界測試)
+    ├── Agent/
+    │   └── AgentLoop.swift       # Agent 對話與 Tool Calling 執行迴圈
     ├── Safety/
     │   ├── SafePathResolver.swift          # 路徑檢查器、正規化與符號連結驗證
     │   ├── SecurityError.swift             # 安全違規錯誤定義（Traversal, Escape, Root 等）
