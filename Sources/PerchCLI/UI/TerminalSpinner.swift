@@ -22,12 +22,14 @@ public final class TerminalSpinner: @unchecked Sendable {
       return
     }
     isRunning = true
-    let currentMsg = self.message
     lock.unlock()
 
-    task = Task { [frames] in
+    task = Task { [weak self, frames] in
       var index = 0
       while !Task.isCancelled {
+        guard let self else { break }
+        let currentMsg = self.lock.withLock { self.message }
+
         let frame = frames[index % frames.count]
         index += 1
         print("\r\u{001B}[2K" + frame.bold.cyan + " " + currentMsg.dim, terminator: "")

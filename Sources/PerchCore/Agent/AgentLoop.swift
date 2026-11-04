@@ -7,6 +7,7 @@ public enum AgentEvent: Sendable {
   case modelThinkingStarted
   case modelThinkingFinished
   case usageRecorded(TokenUsage)
+  case modelRetry(attempt: Int, maxRetries: Int, reason: String)
 
   public var description: String {
     switch self {
@@ -22,6 +23,8 @@ public enum AgentEvent: Sendable {
       return "ModelThinkingFinished"
     case .usageRecorded(let u):
       return "UsageRecorded(\(u.summaryString))"
+    case .modelRetry(let a, let m, let r):
+      return "ModelRetry(\(a)/\(m), \(r))"
     }
   }
 }
@@ -31,6 +34,8 @@ public actor AgentLoop {
   public nonisolated let registry: ToolRegistry
   public nonisolated let client: any LLMClient
   public nonisolated let maxSteps: Int
+  public nonisolated let maxConsecutiveTimeouts: Int
+  public nonisolated let retryDelayNanoseconds: UInt64
   public private(set) var messages: [ChatMessage] = []
   public private(set) var latestTurnUsage: TokenUsage?
   public private(set) var cumulativeUsage: TokenUsage = TokenUsage()
@@ -40,12 +45,16 @@ public actor AgentLoop {
     registry: ToolRegistry,
     client: any LLMClient,
     maxSteps: Int = 100,
+    maxConsecutiveTimeouts: Int = 3,
+    retryDelayNanoseconds: UInt64 = 1_000_000_000,
     systemPrompt: String? = nil
   ) {
     self.context = context
     self.registry = registry
     self.client = client
     self.maxSteps = maxSteps
+    self.maxConsecutiveTimeouts = maxConsecutiveTimeouts
+    self.retryDelayNanoseconds = retryDelayNanoseconds
     if let sys = systemPrompt, !sys.isEmpty {
       self.messages.append(ChatMessage(role: .system, content: sys))
     }
@@ -73,17 +82,46 @@ public actor AgentLoop {
       ? registry.tools.filter { $0.name == "view_file" || $0.name == "list_dir" }
       : registry.tools
 
+    var consecutiveTimeouts = 0
+
     while step < maxSteps {
       step += 1
       onEvent(.modelThinkingStarted)
-      let response: ModelResponse
-      do {
-        response = try await client.generateResponse(messages: messages, tools: availableTools)
-      } catch {
-        onEvent(.modelThinkingFinished)
-        throw error
+      var response: ModelResponse?
+
+      while true {
+        do {
+          response = try await client.generateResponse(messages: messages, tools: availableTools)
+          consecutiveTimeouts = 0
+          break
+        } catch {
+          if error.isTimeout {
+            consecutiveTimeouts += 1
+            if consecutiveTimeouts < maxConsecutiveTimeouts {
+              onEvent(
+                .modelRetry(
+                  attempt: consecutiveTimeouts,
+                  maxRetries: maxConsecutiveTimeouts,
+                  reason: "連線請求逾時"
+                ))
+              if retryDelayNanoseconds > 0 {
+                try? await Task.sleep(nanoseconds: retryDelayNanoseconds)
+              }
+              continue
+            } else {
+              onEvent(.modelThinkingFinished)
+              let target = (client as? OpenAIClient)?.baseUrl ?? client.name
+              throw PerchAPIError.requestTimeout(url: target, attempts: consecutiveTimeouts)
+            }
+          } else {
+            onEvent(.modelThinkingFinished)
+            throw error
+          }
+        }
       }
+
       onEvent(.modelThinkingFinished)
+      guard let response else { break }
 
       if let usage = client.latestUsage {
         latestTurnUsage = usage

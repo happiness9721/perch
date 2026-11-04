@@ -12,6 +12,7 @@ public struct OpenAIClient: LLMClient {
   public let customHeaders: [String: String]
   public let session: URLSession
   public let contextWindow: Int
+  public let timeoutInterval: TimeInterval
   public var traceHandler: (@Sendable (String, String) -> Void)?
   private let usageBox = UsageBox()
 
@@ -27,6 +28,7 @@ public struct OpenAIClient: LLMClient {
     customHeaders: [String: String] = [:],
     session: URLSession = .shared,
     contextWindow: Int = 128_000,
+    timeoutInterval: TimeInterval = 60.0,
     traceHandler: (@Sendable (String, String) -> Void)? = nil
   ) {
     self.name = name ?? modelId
@@ -36,6 +38,7 @@ public struct OpenAIClient: LLMClient {
     self.customHeaders = customHeaders
     self.session = session
     self.contextWindow = contextWindow
+    self.timeoutInterval = timeoutInterval
     self.traceHandler = traceHandler
   }
 
@@ -49,6 +52,7 @@ public struct OpenAIClient: LLMClient {
 
     var request = URLRequest(url: endpoint)
     request.httpMethod = "POST"
+    request.timeoutInterval = timeoutInterval
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     if !apiKey.isEmpty {
       request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -153,7 +157,17 @@ public struct OpenAIClient: LLMClient {
       trace("TRACE → MODEL: \(modelId)", bodyString)
     }
 
-    let (data, response) = try await session.data(for: request)
+    let data: Data
+    let response: URLResponse
+    do {
+      (data, response) = try await session.data(for: request)
+    } catch {
+      if error.isTimeout {
+        throw PerchAPIError.requestTimeout(url: baseUrl, attempts: 1)
+      }
+      throw error
+    }
+
     guard let httpResponse = response as? HTTPURLResponse else {
       throw PerchAPIError.invalidResponse("Not an HTTP response")
     }
@@ -226,6 +240,8 @@ public struct OpenAIClient: LLMClient {
 public enum PerchAPIError: Error, LocalizedError, Sendable {
   case httpError(statusCode: Int, body: String)
   case invalidResponse(String)
+  case requestTimeout(url: String, attempts: Int)
+  case networkUnavailable(String)
 
   public var errorDescription: String? {
     switch self {
@@ -233,6 +249,10 @@ public enum PerchAPIError: Error, LocalizedError, Sendable {
       return "API returned HTTP \(code): \(body)"
     case .invalidResponse(let msg):
       return "Invalid API response: \(msg)"
+    case .requestTimeout(let url, let attempts):
+      return "Request timed out after \(attempts) attempts (\(url))"
+    case .networkUnavailable(let msg):
+      return "Network unavailable: \(msg)"
     }
   }
 }

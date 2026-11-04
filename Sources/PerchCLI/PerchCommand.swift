@@ -119,8 +119,13 @@ struct RunCommand: AsyncParsableCommand {
       actualPrompt = String(actualPrompt.dropFirst(5)).trimmingCharacters(in: .whitespaces)
     }
 
-    _ = try await loop.runTurn(prompt: actualPrompt, isReadOnly: isReadOnly) { event in
-      handleAgentEvent(event, isTokensEnabled: common.tokens)
+    do {
+      _ = try await loop.runTurn(prompt: actualPrompt, isReadOnly: isReadOnly) { event in
+        handleAgentEvent(event, isTokensEnabled: common.tokens)
+      }
+    } catch {
+      let friendly = FriendlyErrorFormatter.format(error)
+      PerchTheme.printError(friendly)
     }
   }
 }
@@ -715,11 +720,22 @@ struct InteractiveCommand: AsyncParsableCommand {
             spinner.stop()
             let rendered = MarkdownRenderer.render(message)
             print("\n" + rendered)
+
+          case .modelRetry(let attempt, let maxRetries, let reason):
+            if session.isTracingEnabled {
+              print("\n[TRACE] \(reason) - Retrying attempt \(attempt)/\(maxRetries)...".yellow)
+            }
+            if TerminalWindow.isTTY {
+              spinner.updateMessage("\(reason)，正在重試 (第 \(attempt)/\(maxRetries) 次)...")
+            } else {
+              print("  [Perch] \(reason)，正在重試 (第 \(attempt)/\(maxRetries) 次)...".yellow)
+            }
           }
         }
       } catch {
         spinner.stop()
-        print(PerchTheme.errorString("\(error)"))
+        let friendly = FriendlyErrorFormatter.format(error)
+        PerchTheme.printError(friendly)
       }
 
       if isInteractive {
@@ -760,5 +776,8 @@ private func handleAgentEvent(_ event: AgentEvent, isTokensEnabled: Bool = false
   case .assistantMessage(let message):
     let rendered = MarkdownRenderer.render(message)
     print("\n" + rendered)
+
+  case .modelRetry(let attempt, let maxRetries, let reason):
+    print("  [Perch] \(reason)，正在重試 (第 \(attempt)/\(maxRetries) 次)...".yellow)
   }
 }
