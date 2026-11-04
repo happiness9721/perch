@@ -11,6 +11,7 @@ public struct PerchModelInfo: Sendable, Equatable {
   public let reasoning: Bool
   public let contextWindow: Int
   public let maxTokens: Int
+  public let timeoutSeconds: TimeInterval?
 
   public init(
     id: String,
@@ -22,7 +23,8 @@ public struct PerchModelInfo: Sendable, Equatable {
     headers: [String: String] = [:],
     reasoning: Bool = false,
     contextWindow: Int = 128_000,
-    maxTokens: Int = 4096
+    maxTokens: Int = 4096,
+    timeoutSeconds: TimeInterval? = nil
   ) {
     self.id = id
     self.name = name
@@ -34,6 +36,7 @@ public struct PerchModelInfo: Sendable, Equatable {
     self.reasoning = reasoning
     self.contextWindow = contextWindow
     self.maxTokens = maxTokens
+    self.timeoutSeconds = timeoutSeconds
   }
 }
 
@@ -67,6 +70,7 @@ public final class ModelRegistry: @unchecked Sendable {
 
     if let info = models.first(where: { $0.id == name || $0.name == name }) {
       if info.api == "openai-completions" || info.api.contains("openai") {
+        let timeout = info.timeoutSeconds ?? (info.reasoning ? 300.0 : 120.0)
         return OpenAIClient(
           name: info.name,
           modelId: info.id,
@@ -74,6 +78,7 @@ public final class ModelRegistry: @unchecked Sendable {
           apiKey: info.apiKey,
           customHeaders: info.headers,
           contextWindow: info.contextWindow,
+          timeoutInterval: timeout,
           traceHandler: traceHandler
         )
       }
@@ -141,6 +146,12 @@ public final class ModelRegistry: @unchecked Sendable {
         let reasoning = (modelDict["reasoning"] as? Bool) ?? false
         let contextWindow = (modelDict["contextWindow"] as? Int) ?? 128_000
         let maxTokens = (modelDict["maxTokens"] as? Int) ?? 4096
+        let customTimeout =
+          (modelDict["timeout"] as? Double)
+          ?? (modelDict["timeoutSeconds"] as? Double)
+          ?? (modelDict["timeout_seconds"] as? Double)
+          ?? (modelDict["timeout"] as? Int).map(Double.init)
+          ?? (modelDict["timeoutSeconds"] as? Int).map(Double.init)
 
         var combinedHeaders = providerHeaders
         if let modelHeaders = modelDict["headers"] as? [String: String] {
@@ -158,7 +169,8 @@ public final class ModelRegistry: @unchecked Sendable {
             headers: combinedHeaders,
             reasoning: reasoning,
             contextWindow: contextWindow,
-            maxTokens: maxTokens
+            maxTokens: maxTokens,
+            timeoutSeconds: customTimeout
           )
         )
       }

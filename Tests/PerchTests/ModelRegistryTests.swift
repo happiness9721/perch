@@ -83,4 +83,62 @@ struct ModelRegistryTests {
     #expect(client.name == "mock-local")
     #expect(client is MockLocalModel)
   }
+
+  @Test("✅ 正確讀取 models.json 自訂 timeout，且對大型 Reasoning 模型預設 300 秒連線逾時")
+  func testModelTimeoutConfiguration() throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "perch_test_timeout_\(UUID().uuidString)")
+    let agentDir = tempDir.appendingPathComponent(".perch/agent")
+    try FileManager.default.createDirectory(at: agentDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let modelsJSON = """
+      {
+        "providers": {
+          "custom-p": {
+            "api": "openai-completions",
+            "baseUrl": "https://api.test.com/v1",
+            "models": [
+              {
+                "id": "model-with-custom-timeout",
+                "name": "Custom Timeout Model",
+                "timeout": 180,
+                "reasoning": false
+              },
+              {
+                "id": "reasoning-model-default-timeout",
+                "name": "Reasoning Model",
+                "reasoning": true
+              },
+              {
+                "id": "standard-model-default-timeout",
+                "name": "Standard Model",
+                "reasoning": false
+              }
+            ]
+          }
+        }
+      }
+      """
+    try modelsJSON.write(
+      to: agentDir.appendingPathComponent("models.json"), atomically: true, encoding: .utf8)
+
+    let registry = ModelRegistry(customHomeURL: tempDir)
+
+    // 1. 自訂 timeout (180s)
+    let clientCustom = registry.createClient(named: "model-with-custom-timeout") as? OpenAIClient
+    #expect(clientCustom != nil)
+    #expect(clientCustom?.timeoutInterval == 180.0)
+
+    // 2. Reasoning 模型 (預設放寬至 300s，避免如 Nemotron 550B 遭遇 60s 逾時)
+    let clientReasoning =
+      registry.createClient(named: "reasoning-model-default-timeout") as? OpenAIClient
+    #expect(clientReasoning != nil)
+    #expect(clientReasoning?.timeoutInterval == 300.0)
+
+    // 3. 一般模型 (預設 120s)
+    let clientStd = registry.createClient(named: "standard-model-default-timeout") as? OpenAIClient
+    #expect(clientStd != nil)
+    #expect(clientStd?.timeoutInterval == 120.0)
+  }
 }

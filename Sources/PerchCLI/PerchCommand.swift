@@ -455,8 +455,94 @@ struct InteractiveCommand: AsyncParsableCommand {
               continue
             }
 
-            let submitted = session.textInput.fullText.trimmingCharacters(
+            var submitted = session.textInput.fullText.trimmingCharacters(
               in: .whitespacesAndNewlines)
+
+            // 若目前選單正在顯示且選中了某項指令，直接以選中的指令內容作為輸入
+            if session.commandMenu.isVisible, let selected = session.commandMenu.selectedCommand {
+              if submitted == "/" || submitted == "/model" || submitted == "/tracing"
+                || submitted == "/tokens" || submitted == "/reasoning"
+                || submitted.hasPrefix("/model ")
+              {
+                submitted = selected.insertText.trimmingCharacters(in: .whitespacesAndNewlines)
+              }
+            }
+
+            // 針對單純切換設定且不需要滾動畫面的 Command（如 /model <name>, /reasoning <tier>, /tracing on/off, /tokens on/off）：
+            // 原地更新狀態與 Status Bar，不清除整個終端機提示區塊，避免輸入框向上跳行！
+            if submitted.hasPrefix("/model ") {
+              let newModel = String(submitted.dropFirst(7)).trimmingCharacters(in: .whitespaces)
+              if !newModel.isEmpty {
+                session.currentModelName = newModel
+                activeClient = ModelRegistry.shared.createClient(
+                  named: newModel,
+                  traceHandler: session.traceLogger.makeTraceHandler()
+                )
+                session.currentContextWindow = activeClient.contextWindow
+                loop = AgentLoop(
+                  context: context,
+                  registry: registry,
+                  client: activeClient,
+                  systemPrompt: combinedSystemPrompt
+                )
+                session.recordInput(submitted)
+                session.textInput.clear()
+                session.commandMenu.hide()
+                session.renderPrompt()
+                continue
+              }
+            }
+
+            if submitted.hasPrefix("/reasoning ") || submitted.hasPrefix("/tier ") {
+              let prefixLen = submitted.hasPrefix("/reasoning ") ? 11 : 6
+              let newTier = String(submitted.dropFirst(prefixLen)).trimmingCharacters(
+                in: .whitespaces)
+              if !newTier.isEmpty {
+                session.reasoningTier = newTier
+                session.recordInput(submitted)
+                session.textInput.clear()
+                session.commandMenu.hide()
+                session.renderPrompt()
+                continue
+              }
+            }
+
+            if submitted == "/tracing on" || submitted == "/trace on" {
+              session.isTracingEnabled = true
+              session.recordInput(submitted)
+              session.textInput.clear()
+              session.commandMenu.hide()
+              session.renderPrompt()
+              continue
+            }
+
+            if submitted == "/tracing off" || submitted == "/trace off" {
+              session.isTracingEnabled = false
+              session.recordInput(submitted)
+              session.textInput.clear()
+              session.commandMenu.hide()
+              session.renderPrompt()
+              continue
+            }
+
+            if submitted == "/tokens on" || submitted == "/usage on" {
+              session.isTokensEnabled = true
+              session.recordInput(submitted)
+              session.textInput.clear()
+              session.commandMenu.hide()
+              session.renderPrompt()
+              continue
+            }
+
+            if submitted == "/tokens off" || submitted == "/usage off" {
+              session.isTokensEnabled = false
+              session.recordInput(submitted)
+              session.textInput.clear()
+              session.commandMenu.hide()
+              session.renderPrompt()
+              continue
+            }
+
             session.recordInput(submitted)
             session.textInput.clear()
             session.commandMenu.hide()
@@ -488,11 +574,13 @@ struct InteractiveCommand: AsyncParsableCommand {
         break replLoop
       }
 
-      // Print user prompt
-      let inputLines = rawSubmission.components(separatedBy: "\n")
-      for (idx, inLine) in inputLines.enumerated() {
-        let prefix = idx == 0 ? PerchTheme.prompt : "  "
-        print(prefix + inLine)
+      // Print user prompt (僅在提交實際任務或 /ask 模式時回顯，Slash 命令不在歷史輸出中重複印出)
+      if !rawSubmission.hasPrefix("/") || rawSubmission.hasPrefix("/ask") {
+        let inputLines = rawSubmission.components(separatedBy: "\n")
+        for (idx, inLine) in inputLines.enumerated() {
+          let prefix = idx == 0 ? PerchTheme.prompt : "  "
+          print(prefix + inLine)
+        }
       }
 
       // Check for /ask mode
