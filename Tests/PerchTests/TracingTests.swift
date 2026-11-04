@@ -101,4 +101,107 @@ struct TracingTests {
     #expect(names.contains("/tracing on"))
     #expect(names.contains("/tracing off"))
   }
+
+  @Test("✅ TraceLogger 正確輸出結構化 JSONL 檔案至 .perch/logs/latest.jsonl")
+  func testTraceLoggerWritesStructuredJSONL() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_trace_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: true)
+    let handler = logger.makeTraceHandler()
+
+    // 1. 記錄發送請求
+    handler(
+      "TRACE → MODEL: gpt-4o",
+      "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"analyze timeout\"}]}"
+    )
+
+    // 2. 記錄逾時錯誤
+    handler(
+      "TRACE ✖ ERROR: gpt-4o [duration: 60005ms]",
+      "The request timed out."
+    )
+
+    // 3. 記錄重試事件
+    logger.logRetry(model: "gpt-4o", attempt: 1, maxRetries: 3, reason: "連線請求逾時")
+
+    // 4. 記錄模型成功回應
+    handler(
+      "TRACE ← MODEL: gpt-4o [HTTP 200, duration: 1250ms]",
+      "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"analysis complete\"}}]}"
+    )
+
+    #expect(logger.entryCount == 4)
+    #expect(FileManager.default.fileExists(atPath: logger.latestLogURL.path))
+    #expect(FileManager.default.fileExists(atPath: logger.sessionLogURL.path))
+
+    let latestContent = try String(contentsOf: logger.latestLogURL, encoding: .utf8)
+    let lines = latestContent.components(separatedBy: "\n").filter { !$0.isEmpty }
+    #expect(lines.count == 4)
+
+    // 驗證第 1 行 Request
+    let line1 = try JSONSerialization.jsonObject(with: Data(lines[0].utf8)) as? [String: Any]
+    #expect(line1?["event"] as? String == "request")
+    #expect(line1?["model"] as? String == "gpt-4o")
+    #expect(line1?["direction"] as? String == "outgoing")
+
+    // 驗證第 2 行 Error (Timeout)
+    let line2 = try JSONSerialization.jsonObject(with: Data(lines[1].utf8)) as? [String: Any]
+    #expect(line2?["event"] as? String == "error")
+    #expect(line2?["error_type"] as? String == "timeout")
+    #expect(line2?["duration_ms"] as? Int == 60005)
+    #expect((line2?["error"] as? String)?.contains("timed out") == true)
+
+    // 驗證第 3 行 Retry
+    let line3 = try JSONSerialization.jsonObject(with: Data(lines[2].utf8)) as? [String: Any]
+    #expect(line3?["event"] as? String == "retry")
+    #expect(line3?["attempt"] as? Int == 1)
+    #expect(line3?["max_retries"] as? Int == 3)
+    #expect(line3?["reason"] as? String == "連線請求逾時")
+
+    // 驗證第 4 行 Response
+    let line4 = try JSONSerialization.jsonObject(with: Data(lines[3].utf8)) as? [String: Any]
+    #expect(line4?["event"] as? String == "response")
+    #expect(line4?["status_code"] as? Int == 200)
+    #expect(line4?["duration_ms"] as? Int == 1250)
+    #expect(line4?["direction"] as? String == "incoming")
+  }
+
+  @Test("🛡️ TraceLogger 自動遮蔽機密 API Keys 與 Authorization 標頭")
+  func testTraceLoggerMasksCredentials() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_trace_sec_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: true)
+    let rawPayload = """
+      {
+        "api_key": "sk-real-super-secret-host-token-12345",
+        "authorization": "Bearer sk-real-super-secret-host-token-12345",
+        "model": "nvidia/llama-3.1-70b-instruct"
+      }
+      """
+    logger.log(title: "TRACE → MODEL: nvidia", content: rawPayload)
+
+    let latestContent = try String(contentsOf: logger.latestLogURL, encoding: .utf8)
+    #expect(!latestContent.contains("sk-real-super-secret-host-token-12345"))
+    #expect(latestContent.contains("***"))
+  }
+
+  @Test("✅ TraceLogger 停用 (isEnabled = false) 時不寫入任何日誌")
+  func testTraceLoggerDisabled() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_trace_off_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: false)
+    logger.log(title: "TRACE → MODEL: gpt-4o", content: "{\"msg\":\"should not log\"}")
+
+    #expect(logger.entryCount == 0)
+    #expect(!FileManager.default.fileExists(atPath: logger.latestLogURL.path))
+  }
 }

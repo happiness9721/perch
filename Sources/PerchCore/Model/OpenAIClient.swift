@@ -152,6 +152,7 @@ public struct OpenAIClient: LLMClient {
       withJSONObject: body, options: [.prettyPrinted, .sortedKeys])
     request.httpBody = requestData
 
+    let startTime = ContinuousClock().now
     if let trace = traceHandler {
       let bodyString = String(data: requestData, encoding: .utf8) ?? ""
       trace("TRACE → MODEL: \(modelId)", bodyString)
@@ -162,11 +163,23 @@ public struct OpenAIClient: LLMClient {
     do {
       (data, response) = try await session.data(for: request)
     } catch {
+      let elapsed = ContinuousClock().now - startTime
+      let elapsedMs = Int(
+        elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
+      if let trace = traceHandler {
+        trace(
+          "TRACE ✖ ERROR: \(modelId) [duration: \(elapsedMs)ms]",
+          "\((error as NSError).localizedDescription)")
+      }
       if error.isTimeout {
         throw PerchAPIError.requestTimeout(url: baseUrl, attempts: 1)
       }
       throw error
     }
+
+    let elapsed = ContinuousClock().now - startTime
+    let elapsedMs = Int(
+      elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
 
     guard let httpResponse = response as? HTTPURLResponse else {
       throw PerchAPIError.invalidResponse("Not an HTTP response")
@@ -178,7 +191,9 @@ public struct OpenAIClient: LLMClient {
           try? JSONSerialization.data(withJSONObject: $0, options: [.prettyPrinted, .sortedKeys])
         } ?? data
       let responseString = String(data: prettyData, encoding: .utf8) ?? ""
-      trace("TRACE ← MODEL: \(modelId) [HTTP \(httpResponse.statusCode)]", responseString)
+      trace(
+        "TRACE ← MODEL: \(modelId) [HTTP \(httpResponse.statusCode), duration: \(elapsedMs)ms]",
+        responseString)
     }
 
     guard (200...299).contains(httpResponse.statusCode) else {

@@ -84,14 +84,13 @@ struct RunCommand: AsyncParsableCommand {
       .standardizedFileURL.resolvingSymlinksInPath()
     let context = try ToolContext(workspaceURL: workspaceURL)
 
-    let traceHandler: (@Sendable (String, String) -> Void)? =
-      common.tracing
-      ? { @Sendable (title: String, content: String) in
-        print(PerchTheme.formatTraceBox(title: title, content: content))
-      }
-      : nil
+    let traceLogger = TraceLogger(workspaceURL: workspaceURL, isEnabled: common.tracing)
+    if common.tracing {
+      print("✔ Tracing enabled: \(traceLogger.relativeLatestLogPath)")
+    }
 
-    let client = ModelRegistry.shared.createClient(named: common.model, traceHandler: traceHandler)
+    let client = ModelRegistry.shared.createClient(
+      named: common.model, traceHandler: traceLogger.makeTraceHandler())
     let registry = ToolRegistry.createDefault()
 
     let agentsLoader = AgentsContextLoader(workspaceURL: workspaceURL)
@@ -136,11 +135,16 @@ final class InteractiveSession: @unchecked Sendable {
   var inputHistory = SessionInputHistory()
   var currentModelName: String
   var reasoningTier: String
-  var isTracingEnabled: Bool
+  var isTracingEnabled: Bool {
+    didSet {
+      traceLogger.isEnabled = isTracingEnabled
+    }
+  }
   var isTokensEnabled: Bool
   var currentContextTokens: Int = 0
   var currentContextWindow: Int = 128_000
   var cumulativeTokens: TokenUsage = TokenUsage()
+  let traceLogger: TraceLogger
 
   let context: ToolContext
   let isInteractive: Bool
@@ -165,6 +169,7 @@ final class InteractiveSession: @unchecked Sendable {
     self.isTokensEnabled = tokens
     self.currentContextWindow = contextWindow
     self.isInteractive = isInteractive
+    self.traceLogger = TraceLogger(workspaceURL: context.workspaceURL, isEnabled: tracing)
   }
 
   func recordInput(_ text: String) {
@@ -256,11 +261,7 @@ struct InteractiveCommand: AsyncParsableCommand {
 
     let client = ModelRegistry.shared.createClient(
       named: common.model,
-      traceHandler: { @Sendable (title: String, content: String) in
-        if session.isTracingEnabled {
-          print(PerchTheme.formatTraceBox(title: title, content: content))
-        }
-      }
+      traceHandler: session.traceLogger.makeTraceHandler()
     )
     session.currentContextWindow = client.contextWindow
 
@@ -587,17 +588,21 @@ struct InteractiveCommand: AsyncParsableCommand {
       }
 
       if rawSubmission == "/tracing" || rawSubmission == "/trace" {
-        print(
-          "  Tracing is currently: "
-            + (session.isTracingEnabled ? "ON".bold.green : "OFF".bold.red)
-            + ". Use '/tracing on' or '/tracing off' to toggle.")
+        let status = session.isTracingEnabled ? "ON".bold.green : "OFF".bold.red
+        print("  Tracing:        \(status)")
+        print("  Log File:       \(session.traceLogger.relativeLatestLogPath.bold.cyan)")
+        print("  Session Log:    \(session.traceLogger.sessionLogURL.lastPathComponent.dim)")
+        print("  Logged Events:  \(session.traceLogger.entryCount)")
+        print("  Use '/tracing on' or '/tracing off' to toggle.")
         if isInteractive { session.renderPrompt() }
         continue
       }
 
       if rawSubmission == "/tracing on" || rawSubmission == "/trace on" {
         session.isTracingEnabled = true
-        print("✔ Tracing enabled. Model requests & responses will be displayed.")
+        print(
+          "✔ Tracing enabled. Logging model interactions to \(session.traceLogger.relativeLatestLogPath)"
+        )
         if isInteractive { session.renderPrompt() }
         continue
       }
@@ -627,11 +632,8 @@ struct InteractiveCommand: AsyncParsableCommand {
         session.currentModelName = newModel
         activeClient = ModelRegistry.shared.createClient(
           named: newModel,
-          traceHandler: { @Sendable (title: String, content: String) in
-            if session.isTracingEnabled {
-              print(PerchTheme.formatTraceBox(title: title, content: content))
-            }
-          })
+          traceHandler: session.traceLogger.makeTraceHandler()
+        )
         session.currentContextWindow = activeClient.contextWindow
         loop = AgentLoop(
           context: context,
@@ -722,9 +724,12 @@ struct InteractiveCommand: AsyncParsableCommand {
             print("\n" + rendered)
 
           case .modelRetry(let attempt, let maxRetries, let reason):
-            if session.isTracingEnabled {
-              print("\n[TRACE] \(reason) - Retrying attempt \(attempt)/\(maxRetries)...".yellow)
-            }
+            session.traceLogger.logRetry(
+              model: session.currentModelName,
+              attempt: attempt,
+              maxRetries: maxRetries,
+              reason: reason
+            )
             if TerminalWindow.isTTY {
               spinner.updateMessage("\(reason)，正在重試 (第 \(attempt)/\(maxRetries) 次)...")
             } else {

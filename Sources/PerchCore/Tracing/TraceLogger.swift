@@ -1,0 +1,263 @@
+import Foundation
+
+public final class TraceLogger: @unchecked Sendable {
+  public let workspaceURL: URL
+  public let logsDirectoryURL: URL
+  public let sessionLogURL: URL
+  public let latestLogURL: URL
+
+  private let lock = NSLock()
+  private var _isEnabled: Bool
+  private var _entryCount: Int = 0
+  private var sessionFileHandle: FileHandle?
+  private var latestFileHandle: FileHandle?
+  private let isoFormatter: ISO8601DateFormatter
+
+  public var isEnabled: Bool {
+    get { lock.withLock { _isEnabled } }
+    set { lock.withLock { _isEnabled = newValue } }
+  }
+
+  public var entryCount: Int {
+    lock.withLock { _entryCount }
+  }
+
+  public var relativeLatestLogPath: String {
+    ".perch/logs/latest.jsonl"
+  }
+
+  public init(
+    workspaceURL: URL,
+    isEnabled: Bool = true,
+    sessionDate: Date = Date()
+  ) {
+    self.workspaceURL = workspaceURL
+    self._isEnabled = isEnabled
+    self.logsDirectoryURL = workspaceURL.appendingPathComponent(".perch/logs")
+
+    let formatter = DateFormatter()
+    formatter.dateFormat = "yyyyMMdd_HHmmss"
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    let timestampStr = formatter.string(from: sessionDate)
+
+    self.sessionLogURL = logsDirectoryURL.appendingPathComponent("trace_\(timestampStr).jsonl")
+    self.latestLogURL = logsDirectoryURL.appendingPathComponent("latest.jsonl")
+
+    let iso = ISO8601DateFormatter()
+    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    self.isoFormatter = iso
+  }
+
+  deinit {
+    try? sessionFileHandle?.close()
+    try? latestFileHandle?.close()
+  }
+
+  /// 產生標準的 Trace 回呼函式，供 LLMClient / ModelRegistry 使用
+  public func makeTraceHandler() -> @Sendable (String, String) -> Void {
+    return { [weak self] title, content in
+      self?.log(title: title, content: content)
+    }
+  }
+
+  /// 記錄底層 Tool / Model 傳來的 Trace 訊息，並轉為結構化 JSONL 寫入日誌檔
+  public func log(title: String, content: String) {
+    guard isEnabled else { return }
+
+    var entry: [String: Any] = [
+      "timestamp": isoFormatter.string(from: Date()),
+      "title": title,
+    ]
+
+    if title.contains("TRACE → MODEL") {
+      entry["event"] = "request"
+      entry["direction"] = "outgoing"
+      if let model = extractField(from: title, prefix: "TRACE → MODEL: ") {
+        entry["model"] = model
+      }
+      entry["payload"] = parsePayload(content)
+    } else if title.contains("TRACE ← MODEL") {
+      entry["event"] = "response"
+      entry["direction"] = "incoming"
+      if let model = extractField(from: title, prefix: "TRACE ← MODEL: ") {
+        entry["model"] = model
+      }
+      if let statusCode = extractStatusCode(from: title) {
+        entry["status_code"] = statusCode
+      }
+      if let durationMs = extractDurationMs(from: title) {
+        entry["duration_ms"] = durationMs
+      }
+      entry["response"] = parsePayload(content)
+    } else if title.contains("TRACE ✖") {
+      entry["event"] = "error"
+      if let model = extractField(from: title, prefix: "TRACE ✖ ERROR: ") {
+        entry["model"] = model
+      }
+      if let durationMs = extractDurationMs(from: title) {
+        entry["duration_ms"] = durationMs
+      }
+      if content.lowercased().contains("timed out") || content.lowercased().contains("timeout") {
+        entry["error_type"] = "timeout"
+      } else {
+        entry["error_type"] = "network_error"
+      }
+      entry["error"] = content
+    } else {
+      entry["event"] = "trace"
+      entry["content"] = content
+    }
+
+    writeLine(entry)
+  }
+
+  /// 記錄重試事件 (Retry Event)
+  public func logRetry(
+    model: String? = nil,
+    attempt: Int,
+    maxRetries: Int,
+    reason: String
+  ) {
+    guard isEnabled else { return }
+
+    var entry: [String: Any] = [
+      "timestamp": isoFormatter.string(from: Date()),
+      "event": "retry",
+      "attempt": attempt,
+      "max_retries": maxRetries,
+      "reason": reason,
+    ]
+    if let model {
+      entry["model"] = model
+    }
+
+    writeLine(entry)
+  }
+
+  /// 記錄自訂結構化錯誤事件
+  public func logError(
+    model: String? = nil,
+    url: String? = nil,
+    errorType: String,
+    error: String,
+    durationMs: Int? = nil,
+    attempt: Int? = nil
+  ) {
+    guard isEnabled else { return }
+
+    var entry: [String: Any] = [
+      "timestamp": isoFormatter.string(from: Date()),
+      "event": "error",
+      "error_type": errorType,
+      "error": error,
+    ]
+    if let model { entry["model"] = model }
+    if let url { entry["url"] = url }
+    if let durationMs { entry["duration_ms"] = durationMs }
+    if let attempt { entry["attempt"] = attempt }
+
+    writeLine(entry)
+  }
+
+  // MARK: - Private File I/O & Parsing Helpers
+
+  private func writeLine(_ jsonObject: [String: Any]) {
+    lock.withLock {
+      guard _isEnabled else { return }
+
+      do {
+        if !FileManager.default.fileExists(atPath: logsDirectoryURL.path) {
+          try FileManager.default.createDirectory(
+            at: logsDirectoryURL, withIntermediateDirectories: true)
+        }
+
+        let sanitizedObject = sanitizeObject(jsonObject)
+        let data = try JSONSerialization.data(
+          withJSONObject: sanitizedObject, options: [.sortedKeys])
+        guard var string = String(data: data, encoding: .utf8) else { return }
+        string.append("\n")
+        guard let lineData = string.data(using: .utf8) else { return }
+
+        // 寫入 session 專屬日誌 (如 trace_20261104_221500.jsonl)
+        if sessionFileHandle == nil {
+          if !FileManager.default.fileExists(atPath: sessionLogURL.path) {
+            FileManager.default.createFile(atPath: sessionLogURL.path, contents: nil)
+          }
+          sessionFileHandle = FileHandle(forWritingAtPath: sessionLogURL.path)
+          try sessionFileHandle?.seekToEnd()
+        }
+        try sessionFileHandle?.write(contentsOf: lineData)
+
+        // 寫入 latest.jsonl (方便 Agent 直接使用 .perch/logs/latest.jsonl 讀取最新日誌)
+        if latestFileHandle == nil {
+          if !FileManager.default.fileExists(atPath: latestLogURL.path) {
+            FileManager.default.createFile(atPath: latestLogURL.path, contents: nil)
+          }
+          latestFileHandle = FileHandle(forWritingAtPath: latestLogURL.path)
+          try latestFileHandle?.seekToEnd()
+        }
+        try latestFileHandle?.write(contentsOf: lineData)
+
+        _entryCount += 1
+      } catch {
+        // 記錄失敗不影響 Agent Harness 主流程
+      }
+    }
+  }
+
+  private func sanitizeObject(_ obj: Any) -> Any {
+    if let dict = obj as? [String: Any] {
+      var sanitized: [String: Any] = [:]
+      for (k, v) in dict {
+        if k.lowercased() == "authorization" || k.lowercased() == "api_key"
+          || k.lowercased() == "apikey"
+        {
+          if let str = v as? String, str.count > 10 {
+            sanitized[k] = str.prefix(7) + "...***"
+          } else {
+            sanitized[k] = "***"
+          }
+        } else {
+          sanitized[k] = sanitizeObject(v)
+        }
+      }
+      return sanitized
+    } else if let arr = obj as? [Any] {
+      return arr.map { sanitizeObject($0) }
+    }
+    return obj
+  }
+
+  private func parsePayload(_ raw: String) -> Any {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let data = trimmed.data(using: .utf8),
+      let json = try? JSONSerialization.jsonObject(with: data)
+    {
+      return sanitizeObject(json)
+    }
+    return trimmed
+  }
+
+  private func extractField(from title: String, prefix: String) -> String? {
+    guard let range = title.range(of: prefix) else { return nil }
+    let rest = title[range.upperBound...]
+    if let spaceOrBracket = rest.firstIndex(where: { $0 == " " || $0 == "[" }) {
+      return String(rest[..<spaceOrBracket]).trimmingCharacters(in: .whitespaces)
+    }
+    return String(rest).trimmingCharacters(in: .whitespaces)
+  }
+
+  private func extractStatusCode(from title: String) -> Int? {
+    guard let httpRange = title.range(of: "HTTP ") else { return nil }
+    let rest = title[httpRange.upperBound...]
+    let digits = rest.prefix(while: { $0.isNumber })
+    return Int(digits)
+  }
+
+  private func extractDurationMs(from title: String) -> Int? {
+    guard let durRange = title.range(of: "duration: ") else { return nil }
+    let rest = title[durRange.upperBound...]
+    let digits = rest.prefix(while: { $0.isNumber })
+    return Int(digits)
+  }
+}
