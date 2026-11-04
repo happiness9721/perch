@@ -164,7 +164,14 @@ public actor AgentLoop {
         messages.append(ChatMessage(role: .assistant, content: "", toolCalls: calls))
 
         for call in calls {
-          let summary = call.arguments.values.map { "\($0)" }.joined(separator: " ")
+          let summary: String
+          if let p = call.arguments["path"] as? String {
+            summary = p
+          } else if let cmd = call.arguments["command"] as? String {
+            summary = cmd
+          } else {
+            summary = call.arguments.values.map { "\($0)" }.joined(separator: " ")
+          }
           onEvent(.toolCallStarted(toolName: call.name, summary: summary))
 
           let start = clock.now

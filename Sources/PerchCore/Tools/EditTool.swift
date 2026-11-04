@@ -103,6 +103,84 @@ public struct EditTool: AgentTool {
       append: false
     )
 
-    return .success("Successfully replaced \(occurrences) occurrence(s) in '\(path)'.")
+    let diff = Self.generateDiff(
+      path: path,
+      originalText: text,
+      target: target,
+      replacement: replacement
+    )
+
+    let summary = "Successfully replaced \(occurrences) occurrence(s) in '\(path)'."
+    if !diff.isEmpty {
+      return .success("\(summary)\n\(diff)")
+    } else {
+      return .success(summary)
+    }
+  }
+
+  /// Generate a concise git-diff style snippet with line numbers and truncation
+  public static func generateDiff(
+    path: String,
+    originalText: String,
+    target: String,
+    replacement: String,
+    maxDiffLines: Int = 12
+  ) -> String {
+    guard let range = originalText.range(of: target) else { return "" }
+
+    let textBefore = originalText[..<range.lowerBound]
+    let startLineNumber = textBefore.components(separatedBy: "\n").count
+
+    let removedLines = target.components(separatedBy: "\n")
+    let addedLines = replacement.components(separatedBy: "\n")
+    let allOriginalLines = originalText.components(separatedBy: "\n")
+
+    var diffRows: [String] = []
+
+    // 1 line of context before
+    if startLineNumber > 1 {
+      let prevIdx = startLineNumber - 2
+      if prevIdx >= 0 && prevIdx < allOriginalLines.count {
+        let lineNum = String(format: "%4d", startLineNumber - 1)
+        diffRows.append("  \(lineNum) │ \(allOriginalLines[prevIdx])")
+      }
+    }
+
+    // Removed lines (-)
+    for (i, line) in removedLines.enumerated() {
+      let lineNum = String(format: "%4d", startLineNumber + i)
+      diffRows.append("- \(lineNum) │ \(line)")
+    }
+
+    // Added lines (+)
+    for (i, line) in addedLines.enumerated() {
+      let lineNum = String(format: "%4d", startLineNumber + i)
+      diffRows.append("+ \(lineNum) │ \(line)")
+    }
+
+    // 1 line of context after
+    let afterIdx = startLineNumber - 1 + removedLines.count
+    if afterIdx >= 0 && afterIdx < allOriginalLines.count {
+      let lineNum = String(format: "%4d", startLineNumber + addedLines.count)
+      diffRows.append("  \(lineNum) │ \(allOriginalLines[afterIdx])")
+    }
+
+    let hunkHeader =
+      "@@ -\(startLineNumber),\(removedLines.count) +\(startLineNumber),\(addedLines.count) @@"
+    var outputLines: [String] = [
+      "--- a/\(path)",
+      "+++ b/\(path)",
+      hunkHeader,
+    ]
+
+    if diffRows.count > maxDiffLines {
+      outputLines.append(contentsOf: diffRows.prefix(maxDiffLines))
+      let remaining = diffRows.count - maxDiffLines
+      outputLines.append("  ... [\(remaining) diff lines truncated]")
+    } else {
+      outputLines.append(contentsOf: diffRows)
+    }
+
+    return outputLines.joined(separator: "\n")
   }
 }

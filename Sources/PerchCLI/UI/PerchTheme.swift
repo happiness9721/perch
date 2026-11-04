@@ -109,15 +109,20 @@ public enum PerchTheme {
     contextWindow: Int = 128_000,
     commandMenu: CommandMenuState?,
     executionStatus: String? = nil,
+    expandedPanel: [String]? = nil,
+    hasLastToolOutput: Bool = false,
+    isLastOutputExpanded: Bool = false,
     state: inout PromptRenderState
   ) {
     guard TerminalWindow.isTTY else { return }
 
     let (rows, cols) = TerminalWindow.size()
 
-    // 1. Format Menu or Running Status (placed above the upper separator line)
+    // 1. Format Top Lines (Expanded Panel, Menu, or Running Status)
     let topLines: [String]
-    if let status = executionStatus {
+    if let panel = expandedPanel, !panel.isEmpty {
+      topLines = panel
+    } else if let status = executionStatus {
       topLines = [" " + status]
     } else {
       let rawMenuLines = commandMenu.map { renderCommandMenu(menu: $0, maxCols: cols) } ?? []
@@ -142,7 +147,7 @@ public enum PerchTheme {
       }
     }
 
-    // 3. Print Top Lines (Menu or Running Status)
+    // 3. Print Top Lines (Expanded Panel, Menu, or Running Status)
     for mLine in topLines {
       print("\u{001B}[2K" + mLine)
     }
@@ -169,24 +174,32 @@ public enum PerchTheme {
       "ctx: ".dim + "\(contextUsedTokens.formatTokenCount)/\(contextWindow.formatTokenCount)".cyan
       + " (\(pctStr)%)".yellow
     let tracingStatus = isTracing ? "  •  tracing: ".dim + "ON".bold.magenta : ""
+    let ctrlOStatus =
+      hasLastToolOutput
+      ? (isLastOutputExpanded ? "  •  Ctrl+O: Collapse".cyan : "  •  Ctrl+O: Output".dim)
+      : ""
+
     let leftStatus =
       (executionStatus != nil)
-      ? " [Task Running] Esc / Ctrl+C to interrupt".dim.yellow
+      ? " [Running] Pre-type your next prompt".dim.yellow
       : " /model to switch  •  /skills for skills  •  /help for guide".dim
     let rightStatus =
       ctxStatus + "  •  " + "model: ".dim + modelName.bold.cyan + "  •  " + "reasoning: ".dim
       + reasoningTier.bold.yellow
-      + tracingStatus + " "
+      + tracingStatus + ctrlOStatus + " "
 
     let plainTracing = isTracing ? "  •  tracing: ON" : ""
+    let plainCtrlO =
+      hasLastToolOutput
+      ? (isLastOutputExpanded ? "  •  Ctrl+O: Collapse" : "  •  Ctrl+O: Output") : ""
     let plainCtx =
       "ctx: \(contextUsedTokens.formatTokenCount)/\(contextWindow.formatTokenCount) (\(pctStr)%)"
     let plainLeft =
       (executionStatus != nil)
-      ? " [Task Running] Esc / Ctrl+C to interrupt"
+      ? " [Running] Pre-type your next prompt"
       : " /model to switch  •  /skills for skills  •  /help for guide"
     let plainRight =
-      "\(plainCtx)  •  model: \(modelName)  •  reasoning: \(reasoningTier)\(plainTracing) "
+      "\(plainCtx)  •  model: \(modelName)  •  reasoning: \(reasoningTier)\(plainTracing)\(plainCtrlO) "
     let spaceCount = max(1, cols - plainLeft.count - plainRight.count)
     let statusBar = leftStatus + String(repeating: " ", count: spaceCount) + rightStatus
     print("\u{001B}[2K" + statusBar, terminator: "")
@@ -196,23 +209,35 @@ public enum PerchTheme {
     let linesFromBottom = 2 + (inputLines.count - 1 - cursorLine)
     TerminalWindow.moveCursorUp(linesFromBottom)
 
-    // 9. Calculate cursor column or hide cursor when executing
-    if executionStatus != nil {
-      print("\u{001B}[?25l", terminator: "")
-      fflush(stdout)
-    } else {
-      print("\u{001B}[?25h", terminator: "")
-      let activeLine =
-        (cursorLine < inputLines.count) ? inputLines[cursorLine] : ""
-      let prefixWidth = activeLine.displayPrefixWidth(upTo: cursorCol)
-      let cursorColumn = 1 + 2 + prefixWidth
-      TerminalWindow.moveCursorToColumn(cursorColumn)
-    }
+    // 9. Position cursor at active column (always visible for typing)
+    print("\u{001B}[?25h", terminator: "")
+    let activeLine =
+      (cursorLine < inputLines.count) ? inputLines[cursorLine] : ""
+    let prefixWidth = activeLine.displayPrefixWidth(upTo: cursorCol)
+    let cursorColumn = 1 + 2 + prefixWidth
+    TerminalWindow.moveCursorToColumn(cursorColumn)
+    fflush(stdout)
 
     // 10. Update state
     state.previousHeight = menuHeight + inputLines.count + 3
     state.previousMenuHeight = menuHeight
     state.previousCursorLine = cursorLine
+  }
+
+  /// Flicker-free execution spinner update: updates ONLY the status line without touching separators
+  public static func updateSpinnerOnly(
+    status: String,
+    cursorLine: Int,
+    state: inout PromptRenderState
+  ) {
+    guard TerminalWindow.isTTY, state.previousHeight > 0 else { return }
+    let linesUp = 1 + cursorLine + 1
+    TerminalWindow.moveCursorUp(linesUp)
+    TerminalWindow.moveCursorToColumn(1)
+    print("\u{001B}[2K " + status, terminator: "")
+    TerminalWindow.moveCursorDown(linesUp - 1)
+    TerminalWindow.moveCursorToColumn(1)
+    fflush(stdout)
   }
 
   public static func clearPrompt(state: inout PromptRenderState) {

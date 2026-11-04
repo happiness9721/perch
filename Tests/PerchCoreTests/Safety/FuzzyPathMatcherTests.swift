@@ -66,7 +66,8 @@ struct FuzzyPathMatcherTests {
 
   @Test("模糊比對檔名拼寫錯誤")
   func testFuzzyMatchTypo() throws {
-    let suggestions = matcher.findSuggestions(for: "Sources/PerchCore/Tools/ReadTools.swift")  // 複數 s
+    // 複數 s
+    let suggestions = matcher.findSuggestions(for: "Sources/PerchCore/Tools/ReadTools.swift")
     #expect(suggestions.contains("Sources/PerchCore/Tools/ReadTool.swift"))
   }
 
