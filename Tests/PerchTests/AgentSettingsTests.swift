@@ -1,0 +1,104 @@
+import Foundation
+import PerchCore
+import Testing
+
+@Suite("AgentSettings 使用者偏好與預設設定測試 (AgentSettings)")
+struct AgentSettingsTests {
+  @Test("✅ 正確解析標準 settings.json 欄位")
+  func testParseStandardSettings() throws {
+    let jsonString = """
+      {
+        "defaultModel": "nvidia/nemotron-3-ultra-550b-a55b",
+        "defaultProvider": "nvidia",
+        "language": "zh-TW",
+        "reasoningTier": "high",
+        "enableTracing": true,
+        "showTokenUsage": true
+      }
+      """
+    let data = Data(jsonString.utf8)
+    let settings = AgentSettings.parse(data: data)
+
+    #expect(settings != nil)
+    #expect(settings?.defaultModel == "nvidia/nemotron-3-ultra-550b-a55b")
+    #expect(settings?.defaultProvider == "nvidia")
+    #expect(settings?.language == "zh-TW")
+    #expect(settings?.reasoningTier == "high")
+    #expect(settings?.enableTracing == true)
+    #expect(settings?.showTokenUsage == true)
+  }
+
+  @Test("✅ 支援別名解析 (model, provider, userLanguage, reasoning, tracing, tokens)")
+  func testParseAliasSettings() throws {
+    let jsonString = """
+      {
+        "model": "openai/gpt-4o",
+        "provider": "openai",
+        "userLanguage": "繁體中文",
+        "reasoning": "standard",
+        "tracing": false,
+        "tokens": false
+      }
+      """
+    let data = Data(jsonString.utf8)
+    let settings = AgentSettings.parse(data: data)
+
+    #expect(settings != nil)
+    #expect(settings?.defaultModel == "openai/gpt-4o")
+    #expect(settings?.defaultProvider == "openai")
+    #expect(settings?.language == "繁體中文")
+    #expect(settings?.reasoningTier == "standard")
+    #expect(settings?.enableTracing == false)
+    #expect(settings?.showTokenUsage == false)
+  }
+
+  @Test("✅ languageInstruction 正確生成繁體中文指令")
+  func testLanguageInstructionZhTW() {
+    let settings = AgentSettings(language: "zh-TW")
+    let instruction = settings.languageInstruction
+
+    #expect(instruction != nil)
+    #expect(instruction?.contains("Traditional Chinese (繁體中文, 台灣)") == true)
+  }
+
+  @Test("✅ languageInstruction 正確生成自訂語言指令")
+  func testLanguageInstructionCustom() {
+    let settings = AgentSettings(language: "Japanese")
+    let instruction = settings.languageInstruction
+
+    #expect(instruction != nil)
+    #expect(instruction?.contains("Japanese") == true)
+  }
+
+  @Test("✅ 當未設定 language 時 languageInstruction 回傳 nil")
+  func testLanguageInstructionNil() {
+    let settings = AgentSettings(language: nil)
+    #expect(settings.languageInstruction == nil)
+
+    let emptySettings = AgentSettings(language: "   ")
+    #expect(emptySettings.languageInstruction == nil)
+  }
+
+  @Test("✅ load 從指定 home 目錄載入 .perch/agent/settings.json")
+  func testLoadFromHomeDirectory() throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "perch_test_settings_\(UUID().uuidString)")
+    let agentDir = tempDir.appendingPathComponent(".perch/agent")
+    try FileManager.default.createDirectory(at: agentDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let settingsFile = agentDir.appendingPathComponent("settings.json")
+    let json = """
+      {
+        "defaultModel": "custom-model",
+        "language": "en"
+      }
+      """
+    try json.write(to: settingsFile, atomically: true, encoding: .utf8)
+
+    let loaded = AgentSettings.load(customHomeURL: tempDir)
+    #expect(loaded.defaultModel == "custom-model")
+    #expect(loaded.language == "en")
+    #expect(loaded.reasoningTier == nil)
+  }
+}

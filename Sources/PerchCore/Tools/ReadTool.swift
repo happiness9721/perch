@@ -2,7 +2,7 @@ import Foundation
 
 public struct ReadTool: AgentTool {
   public let name = "read"
-  public let description = "檢視指定檔案內容（支援行號範圍或完整讀取）"
+  public let description = "Read file contents (supports full read or line range)."
   public let maxFileBytes: Int
 
   public var parametersSchema: [String: Any]? {

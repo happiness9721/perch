@@ -2,7 +2,8 @@ import Foundation
 
 public struct WriteTool: AgentTool {
   public let name = "write"
-  public let description = "寫入或覆寫檔案內容（支援自動建立父目錄）"
+  public let description =
+    "Write or overwrite file contents (creates parent directories automatically)."
 
   public var parametersSchema: [String: Any]? {
     [

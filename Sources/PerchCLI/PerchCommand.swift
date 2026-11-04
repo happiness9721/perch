@@ -34,15 +34,15 @@ struct CommonOptions: ParsableArguments {
 
   @Option(
     name: [.customLong("model")],
-    help: "Active model to use (default: 'mock-local' for testing, or models from models.json)."
+    help: "Active model to use (default: loaded from settings.json or 'mock-local')."
   )
-  var model: String = "mock-local"
+  var model: String?
 
   @Option(
     name: [.customLong("reasoning")],
-    help: "Reasoning tier (e.g. low, standard, high)."
+    help: "Reasoning tier (default: loaded from settings.json or 'standard')."
   )
-  var reasoning: String = "standard"
+  var reasoning: String?
 
   @Flag(
     name: [.customLong("tracing")],
@@ -83,14 +83,19 @@ struct RunCommand: AsyncParsableCommand {
     let workspaceURL = URL(fileURLWithPath: common.workspace)
       .standardizedFileURL.resolvingSymlinksInPath()
     let context = try ToolContext(workspaceURL: workspaceURL)
+    let settings = AgentSettings.load(workspaceURL: workspaceURL)
 
-    let traceLogger = TraceLogger(workspaceURL: workspaceURL, isEnabled: common.tracing)
-    if common.tracing {
+    let isTracing = common.tracing || (settings.enableTracing == true)
+    let showTokens = common.tokens || (settings.showTokenUsage == true)
+    let activeModel = common.model ?? settings.defaultModel ?? "mock-local"
+
+    let traceLogger = TraceLogger(workspaceURL: workspaceURL, isEnabled: isTracing)
+    if isTracing {
       print("✔ Tracing enabled: \(traceLogger.relativeLatestLogPath)")
     }
 
     let client = ModelRegistry.shared.createClient(
-      named: common.model, traceHandler: traceLogger.makeTraceHandler())
+      named: activeModel, traceHandler: traceLogger.makeTraceHandler())
     let registry = ToolRegistry.createDefault()
 
     let agentsLoader = AgentsContextLoader(workspaceURL: workspaceURL)
@@ -101,6 +106,9 @@ struct RunCommand: AsyncParsableCommand {
     if let ag = agentsContext { systemPrompts.append(ag) }
     if !skillRegistry.systemPromptSummary.isEmpty {
       systemPrompts.append(skillRegistry.systemPromptSummary)
+    }
+    if let langPrompt = settings.languageInstruction {
+      systemPrompts.append(langPrompt)
     }
     let combinedSystemPrompt = systemPrompts.isEmpty ? nil : systemPrompts.joined(separator: "\n\n")
 
@@ -120,7 +128,7 @@ struct RunCommand: AsyncParsableCommand {
 
     do {
       _ = try await loop.runTurn(prompt: actualPrompt, isReadOnly: isReadOnly) { event in
-        handleAgentEvent(event, isTokensEnabled: common.tokens)
+        handleAgentEvent(event, isTokensEnabled: showTokens)
       }
     } catch {
       let friendly = FriendlyErrorFormatter.format(error)
@@ -382,19 +390,25 @@ struct InteractiveCommand: AsyncParsableCommand {
     }
 
     let isInteractive = TerminalWindow.isTTY
+    let settings = AgentSettings.load(workspaceURL: workspaceURL)
+
+    let isTracing = common.tracing || (settings.enableTracing == true)
+    let showTokens = common.tokens || (settings.showTokenUsage == true)
+    let activeModel = common.model ?? settings.defaultModel ?? "mock-local"
+    let activeReasoning = common.reasoning ?? settings.reasoningTier ?? "standard"
 
     let session = InteractiveSession(
       context: context,
-      model: common.model,
-      reasoning: common.reasoning,
-      tracing: common.tracing,
-      tokens: common.tokens,
+      model: activeModel,
+      reasoning: activeReasoning,
+      tracing: isTracing,
+      tokens: showTokens,
       contextWindow: 128_000,
       isInteractive: isInteractive
     )
 
     let client = ModelRegistry.shared.createClient(
-      named: common.model,
+      named: activeModel,
       traceHandler: session.traceLogger.makeTraceHandler()
     )
     session.currentContextWindow = client.contextWindow
@@ -411,7 +425,7 @@ struct InteractiveCommand: AsyncParsableCommand {
     }
     session.commandMenu.addCommands(modelItems)
 
-    // Load AGENTS.md and Skills
+    // Load AGENTS.md, Skills, and Settings language preference
     let agentsLoader = AgentsContextLoader(workspaceURL: workspaceURL)
     let agentsContext = agentsLoader.loadContext()
     let skillRegistry = SkillRegistry(workspaceURL: workspaceURL)
@@ -420,6 +434,9 @@ struct InteractiveCommand: AsyncParsableCommand {
     if let ag = agentsContext { systemPrompts.append(ag) }
     if !skillRegistry.systemPromptSummary.isEmpty {
       systemPrompts.append(skillRegistry.systemPromptSummary)
+    }
+    if let langPrompt = settings.languageInstruction {
+      systemPrompts.append(langPrompt)
     }
     let combinedSystemPrompt = systemPrompts.isEmpty ? nil : systemPrompts.joined(separator: "\n\n")
 
@@ -453,12 +470,16 @@ struct InteractiveCommand: AsyncParsableCommand {
     if !skillRegistry.loadedSkills.isEmpty {
       print("  [Loaded \(skillRegistry.loadedSkills.count) skills]".bold.cyan)
     }
+    if let lang = settings.language {
+      print("  [Preferred language: \(lang)]".bold.magenta)
+    }
 
     if isInteractive {
       let (rows, _) = TerminalWindow.size()
       var headerRows = 5
       if agentsContext != nil { headerRows += 1 }
       if !skillRegistry.loadedSkills.isEmpty { headerRows += 1 }
+      if settings.language != nil { headerRows += 1 }
       let initialPadding = max(0, rows - headerRows - 4)
       for _ in 0..<initialPadding {
         print()

@@ -2,7 +2,7 @@ import Foundation
 
 public struct EditTool: AgentTool {
   public let name = "edit"
-  public let description = "針對既有檔案進行文字精準搜尋與取代"
+  public let description = "Exact string search and replace inside an existing file."
   public let maxFileBytes: Int
 
   public var parametersSchema: [String: Any]? {

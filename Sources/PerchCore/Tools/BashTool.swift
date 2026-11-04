@@ -72,7 +72,7 @@ public enum TerminalOutputSanitizer {
 
 public struct BashTool: AgentTool {
   public let name = "bash"
-  public let description = "執行 Shell 指令並捕獲 stdout / stderr / exit code"
+  public let description = "Execute shell command inside workspace and capture stdout/stderr/code."
   public let timeoutSeconds: TimeInterval
   public let maxOutputBytes: Int
 
