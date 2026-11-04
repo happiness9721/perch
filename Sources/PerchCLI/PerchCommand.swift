@@ -203,17 +203,19 @@ final class InteractiveSession: @unchecked Sendable {
 
   func updateExecutionStatus(_ status: String) {
     lock.lock()
-    guard isExecuting else {
-      lock.unlock()
-      return
-    }
+    defer { lock.unlock() }
+    guard isExecuting else { return }
     executionStatus = status
     let curLine = textInput.cursorLine
-    lock.unlock()
+    let curCol = textInput.cursorCol
+    let activeLine = (curLine < textInput.lines.count) ? textInput.lines[curLine] : ""
+    let prefixWidth = activeLine.displayPrefixWidth(upTo: curCol)
+    let cursorColumn = 1 + 2 + prefixWidth
 
     PerchTheme.updateSpinnerOnly(
       status: status,
       cursorLine: curLine,
+      cursorColumn: cursorColumn,
       state: &promptState
     )
   }

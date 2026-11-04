@@ -228,15 +228,23 @@ public enum PerchTheme {
   public static func updateSpinnerOnly(
     status: String,
     cursorLine: Int,
+    cursorColumn: Int = 1,
     state: inout PromptRenderState
   ) {
-    guard TerminalWindow.isTTY, state.previousHeight > 0 else { return }
-    let linesUp = 1 + cursorLine + 1
+    guard TerminalWindow.isTTY, state.previousHeight > 0, state.previousMenuHeight == 1 else {
+      return
+    }
+    let linesUp = 1 + 1 + cursorLine
+    let (_, cols) = TerminalWindow.size()
+    let maxStatusLen = max(10, cols - 3)
+    let safeStatus =
+      (status.count > maxStatusLen) ? String(status.prefix(maxStatusLen)) : status
+
     TerminalWindow.moveCursorUp(linesUp)
     TerminalWindow.moveCursorToColumn(1)
-    print("\u{001B}[2K " + status, terminator: "")
-    TerminalWindow.moveCursorDown(linesUp - 1)
-    TerminalWindow.moveCursorToColumn(1)
+    print("\u{001B}[2K " + safeStatus, terminator: "")
+    TerminalWindow.moveCursorDown(linesUp)
+    TerminalWindow.moveCursorToColumn(cursorColumn)
     fflush(stdout)
   }
 
