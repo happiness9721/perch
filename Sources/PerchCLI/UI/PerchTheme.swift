@@ -46,8 +46,27 @@ public enum PerchTheme {
   ) -> [String] {
     guard menu.isVisible, !menu.filteredCommands.isEmpty else { return [] }
 
-    let maxItems = min(menu.filteredCommands.count, 5)
-    let visibleItems = Array(menu.filteredCommands.prefix(maxItems))
+    let maxVisibleItems = 5
+    let totalItems = menu.filteredCommands.count
+    let selectedIndex = menu.selectedIndex
+
+    // Calculate the window of items to show so selected item is always visible
+    let startIndex: Int
+    if totalItems <= maxVisibleItems {
+      startIndex = 0
+    } else if selectedIndex < maxVisibleItems / 2 {
+      // Near the top: show first items
+      startIndex = 0
+    } else if selectedIndex >= totalItems - maxVisibleItems / 2 {
+      // Near the bottom: show last items
+      startIndex = totalItems - maxVisibleItems
+    } else {
+      // In the middle: center the selected item
+      startIndex = selectedIndex - maxVisibleItems / 2
+    }
+
+    let endIndex = min(startIndex + maxVisibleItems, totalItems)
+    let visibleItems = Array(menu.filteredCommands[startIndex..<endIndex])
     let boxWidth = min(maxCols, 66)
 
     var result: [String] = []
@@ -56,8 +75,9 @@ public enum PerchTheme {
     let headerBorder = "  ╭" + title.bold.cyan + String(repeating: "─", count: borderPad) + "╮"
     result.append(headerBorder)
 
-    for (index, item) in visibleItems.enumerated() {
-      let isSelected = index == menu.selectedIndex
+    for (relativeIndex, item) in visibleItems.enumerated() {
+      let absoluteIndex = startIndex + relativeIndex
+      let isSelected = absoluteIndex == menu.selectedIndex
       let pointer = isSelected ? "❯".cyan.bold : " "
       let namePart = item.name.padding(toLength: 18, withPad: " ", startingAt: 0)
       let nameStyled = isSelected ? namePart.bold.cyan : namePart.bold
