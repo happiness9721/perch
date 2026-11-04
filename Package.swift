@@ -28,6 +28,12 @@ let package = Package(
       ]
     ),
     .testTarget(
+      name: "PerchCoreTests",
+      dependencies: [
+        "PerchCore",
+      ]
+    ),
+    .testTarget(
       name: "PerchTests",
       dependencies: [
         "PerchCore",

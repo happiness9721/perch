@@ -50,13 +50,35 @@ public struct EditTool: AgentTool {
     }
 
     // 驗證讀取與寫入安全性
-    _ = try context.pathResolver.resolveForRead(path: path)
-    _ = try context.pathResolver.resolveForWrite(path: path)
+    do {
+      _ = try context.pathResolver.resolveForRead(path: path)
+      _ = try context.pathResolver.resolveForWrite(path: path)
+    } catch let err as SecurityError {
+      throw err
+    } catch {
+      // 路徑解析失敗時，提供模糊比對建議
+      let matcher = FuzzyPathMatcher(workspaceURL: context.workspaceURL)
+      let suggestions = matcher.findSuggestions(for: path)
+      if !suggestions.isEmpty {
+        let suggestionMsg = matcher.formatSuggestions(suggestions, for: path)
+        return .failure("Path resolution failed: \(error.localizedDescription)\n\n\(suggestionMsg)")
+      }
+      return .failure("Path resolution failed: \(error.localizedDescription)")
+    }
 
-    let fileData = try context.pathResolver.readRegularFileSafely(
-      path: path,
-      maxBytes: maxFileBytes
-    )
+    let fileData: Data
+    do {
+      fileData = try context.pathResolver.readRegularFileSafely(
+        path: path,
+        maxBytes: maxFileBytes
+      )
+    } catch {
+      // 檔案不存在時，提供模糊比對建議
+      let matcher = FuzzyPathMatcher(workspaceURL: context.workspaceURL)
+      let suggestions = matcher.findSuggestions(for: path)
+      let suggestionMsg = matcher.formatSuggestions(suggestions, for: path)
+      return .failure(suggestionMsg)
+    }
 
     guard let text = String(data: fileData, encoding: .utf8) else {
       return .failure("Unable to decode file content as UTF-8: '\(path)'")

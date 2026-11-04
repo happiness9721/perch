@@ -42,11 +42,24 @@ public struct WriteTool: AgentTool {
     }
 
     // C1, C2, I2, M6: 透過 SafePathResolver 驗證受保護路徑、逐層解析不存在路徑之 Symlink，並以 O_NOFOLLOW 安全寫入
-    try context.pathResolver.writeRegularFileSafely(
-      path: path,
-      data: data,
-      append: append
-    )
+    do {
+      try context.pathResolver.writeRegularFileSafely(
+        path: path,
+        data: data,
+        append: append
+      )
+    } catch let err as SecurityError {
+      throw err
+    } catch {
+      // 寫入失敗時（如父目錄拼錯），提供模糊比對建議
+      let matcher = FuzzyPathMatcher(workspaceURL: context.workspaceURL)
+      let suggestions = matcher.findSuggestions(for: path)
+      if !suggestions.isEmpty {
+        let suggestionMsg = matcher.formatSuggestions(suggestions, for: path)
+        return .failure("Write failed: \(error.localizedDescription)\n\n\(suggestionMsg)")
+      }
+      return .failure("Write failed: \(error.localizedDescription)")
+    }
 
     if append {
       return .success("Appended to '\(path)' successfully.")

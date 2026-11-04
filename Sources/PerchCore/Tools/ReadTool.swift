@@ -46,9 +46,21 @@ public struct ReadTool: AgentTool {
     }
 
     // C1, C2, H8, M5, M6: 先驗證讀取安全規則，並使用 O_NOFOLLOW + fstat 安全讀取一般檔案
-    let fileURL = try context.pathResolver.resolveForRead(path: path)
+    let fileURL: URL
+    do {
+      fileURL = try context.pathResolver.resolveForRead(path: path)
+    } catch let err as SecurityError {
+      throw err
+    } catch {
+      return .failure("Path resolution failed: \(error.localizedDescription)")
+    }
+
     guard FileManager.default.fileExists(atPath: fileURL.path) else {
-      return .failure("File not found: '\(path)'")
+      // 檔案不存在時，提供模糊比對建議
+      let matcher = FuzzyPathMatcher(workspaceURL: context.workspaceURL)
+      let suggestions = matcher.findSuggestions(for: path)
+      let suggestionMsg = matcher.formatSuggestions(suggestions, for: path)
+      return .failure(suggestionMsg)
     }
 
     let fileData = try context.pathResolver.readRegularFileSafely(
