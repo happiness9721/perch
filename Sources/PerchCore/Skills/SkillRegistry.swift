@@ -17,7 +17,7 @@ public final class SkillRegistry: Sendable {
     let fm = FileManager.default
 
     // 1. Project skills directories
-    let projectRelativePaths = [".agent/skills", "skills", ".skills"]
+    let projectRelativePaths = [".agents/skills", "skills", ".skills"]
     for rel in projectRelativePaths {
       let dir = workspaceURL.appendingPathComponent(rel)
       let found = Self.scanDirectory(dir, isProjectScope: true, fileManager: fm)
@@ -36,7 +36,7 @@ public final class SkillRegistry: Sendable {
     } else {
       let home = fm.homeDirectoryForCurrentUser
       globalPaths = [
-        home.appendingPathComponent(".agent/skills")
+        home.appendingPathComponent(".agents/skills")
       ]
     }
 
@@ -122,7 +122,7 @@ public final class SkillRegistry: Sendable {
 
   public static func formatSkillsList(_ skills: [Skill]) -> String {
     guard !skills.isEmpty else {
-      return "  No skills loaded. Add skills to .agent/skills/ or ~/.agent/skills/."
+      return "  No skills loaded. Add skills to .agents/skills/ or ~/.agents/skills/."
     }
 
     var lines: [String] = ["Loaded Skills (\(skills.count)):"]

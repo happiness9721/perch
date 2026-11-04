@@ -53,6 +53,27 @@ struct SandboxProviderTests {
       #expect(!FileManager.default.fileExists(atPath: outsideFile))
     }
 
+    @Test("✅ macOS Seatbelt 支援執行 swift 指令與編譯器運作")
+    func testMacOSSeatbeltAllowsSwiftExecution() throws {
+      let workspace = try createTempWorkspace()
+      defer { cleanup(at: workspace) }
+
+      let provider = MacOSSeatbeltSandboxProvider()
+      let sandboxed = try provider.wrapCommand("swift --version", workspaceURL: workspace)
+
+      let process = Process()
+      process.executableURL = sandboxed.executableURL
+      process.arguments = sandboxed.arguments
+      process.currentDirectoryURL = workspace
+      let pipe = Pipe()
+      process.standardOutput = pipe
+      process.standardError = pipe
+      try process.run()
+      process.waitUntilExit()
+
+      #expect(process.terminationStatus == 0)
+    }
+
     @Test("❌ macOS Seatbelt 阻擋存取使用者家目錄外的敏感檔案 (如 ~/.bashrc)")
     func testMacOSSeatbeltDeniesReadingHomeFiles() throws {
       let workspace = try createTempWorkspace()

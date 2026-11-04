@@ -128,11 +128,47 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
       "(allow file-read-metadata (literal \"\(Self.escapeSBPLString($0))\"))"
     }.joined(separator: "\n")
 
-    // I2: 保護 Workspace 內的延遲執行與設定檔 (.git, .vscode, .idea, .github, .husky, .envrc, .perch, .agent, AGENTS.md, CLAUDE.md)
+    // 取得當前使用者專屬的 Darwin 暫存與快取路徑（供 swiftc, clang, xcrun 編譯器寫入 ModuleCache 與暫存檔）
+    var userDarwinDirs: [String] = []
+    #if canImport(Darwin)
+      var darwinBuf = [CChar](repeating: 0, count: Int(PATH_MAX))
+      let tempLen = confstr(_CS_DARWIN_USER_TEMP_DIR, &darwinBuf, darwinBuf.count)
+      if tempLen > 0 {
+        let tempPath = darwinBuf.withUnsafeBufferPointer {
+          $0.baseAddress.map { String(cString: $0) } ?? ""
+        }
+        let userDir = URL(fileURLWithPath: tempPath).deletingLastPathComponent().path
+        if !userDarwinDirs.contains(userDir) { userDarwinDirs.append(userDir) }
+        var realBuf = [CChar](repeating: 0, count: Int(PATH_MAX))
+        if realpath(userDir, &realBuf) != nil {
+          let realU = realBuf.withUnsafeBufferPointer {
+            $0.baseAddress.map { String(cString: $0) } ?? userDir
+          }
+          if !userDarwinDirs.contains(realU) { userDarwinDirs.append(realU) }
+        }
+      }
+      if let envTmp = ProcessInfo.processInfo.environment["TMPDIR"], !envTmp.isEmpty {
+        let envUserDir = URL(fileURLWithPath: envTmp).deletingLastPathComponent().path
+        if !userDarwinDirs.contains(envUserDir) { userDarwinDirs.append(envUserDir) }
+        var realBuf = [CChar](repeating: 0, count: Int(PATH_MAX))
+        if realpath(envUserDir, &realBuf) != nil {
+          let realU = realBuf.withUnsafeBufferPointer {
+            $0.baseAddress.map { String(cString: $0) } ?? envUserDir
+          }
+          if !userDarwinDirs.contains(realU) { userDarwinDirs.append(realU) }
+        }
+      }
+    #endif
+
+    let userDarwinClauses = userDarwinDirs.map {
+      "(allow file-read* file-write* (subpath \"\(Self.escapeSBPLString($0))\"))"
+    }.joined(separator: "\n")
+
+    // I2: 保護 Workspace 內的延遲執行與設定檔 (.git, .vscode, .idea, .github, .husky, .envrc, .perch, .agents, AGENTS.md, CLAUDE.md)
     let protectedWriteClauses = workspacePaths.map { ws -> String in
       let esc = Self.escapeSBPLRegex(ws)
       return
-        "(deny file-write* (regex #\"^\(esc)/(.*/)?(\\.git|\\.vscode|\\.idea|\\.github|\\.husky|\\.envrc|\\.perch|\\.agent|AGENTS\\.md|CLAUDE\\.md)(/.*)?$\"))"
+        "(deny file-write* (regex #\"^\(esc)/(.*/)?(\\.git|\\.vscode|\\.idea|\\.github|\\.husky|\\.envrc|\\.perch|\\.agents|AGENTS\\.md|CLAUDE\\.md)(/.*)?$\"))"
     }.joined(separator: "\n")
 
     // H8: 阻擋讀取或寫入 Workspace 內的 .env 機密檔（放行 .env.example 等範本）与私鑰
@@ -177,6 +213,7 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
       ;; 寫入權限防護 (I1, I4)：預設拒絕所有寫入，僅開放 Workspace 與必要虛設裝置 (移除 /tmp, /var/folders, /dev/tty)
       (deny file-write*)
       \(allowWriteClauses)
+      \(userDarwinClauses)
       (allow file-write* (literal "/dev/null"))
       (allow file-write* (literal "/dev/zero"))
       (allow file-write* (literal "/dev/dtracehelper"))
@@ -196,6 +233,7 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
         (subpath "/var/tmp")
         (subpath "/private/var/tmp"))
       \(allowReadClauses)
+      \(userDarwinClauses)
       (allow file-read* (subpath "\(Self.escapeSBPLString(homePath))/Library/Developer"))
 
       ;; 僅允許系統根路徑與 Workspace 父目錄的 literal metadata（支援 getcwd 與 stat ..，嚴禁列出目錄內容）
@@ -215,13 +253,29 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
       \(envProtectionClauses)
       """
 
+    // 若在已套用 Seatbelt 沙盒的環境下執行 swift 指令，因 macOS 核心禁止巢狀 sandbox-exec (sandbox_apply: Operation not permitted)，
+    // 自動為 swift build / swift test 加上 --disable-sandbox
+    var effectiveCommand = command
+    if effectiveCommand.contains("swift build") && !effectiveCommand.contains("--disable-sandbox") {
+      effectiveCommand = effectiveCommand.replacingOccurrences(
+        of: "swift build", with: "swift build --disable-sandbox")
+    }
+    if effectiveCommand.contains("swift test") && !effectiveCommand.contains("--disable-sandbox") {
+      effectiveCommand = effectiveCommand.replacingOccurrences(
+        of: "swift test", with: "swift test --disable-sandbox")
+    }
+    if effectiveCommand.contains("swift run") && !effectiveCommand.contains("--disable-sandbox") {
+      effectiveCommand = effectiveCommand.replacingOccurrences(
+        of: "swift run", with: "swift run --disable-sandbox")
+    }
+
     let executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
     let arguments = [
       "-p",
       profile,
       "/bin/sh",
       "-c",
-      command,
+      effectiveCommand,
     ]
 
     return SandboxedCommand(executableURL: executableURL, arguments: arguments)

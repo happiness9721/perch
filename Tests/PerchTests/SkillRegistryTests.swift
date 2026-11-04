@@ -42,7 +42,7 @@ struct SkillRegistryTests {
   @Test("✅ 掃描專案目錄並成功載入專案層級 Skills")
   func testScanProjectSkills() throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let skillsDir = tempDir.appendingPathComponent(".agent/skills/code-review")
+    let skillsDir = tempDir.appendingPathComponent(".agents/skills/code-review")
     try FileManager.default.createDirectory(at: skillsDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
@@ -72,7 +72,7 @@ struct SkillRegistryTests {
       name: "demo-skill",
       description: "Demonstration skill",
       content: "instructions",
-      sourcePath: ".agent/skills/demo-skill/SKILL.md",
+      sourcePath: ".agents/skills/demo-skill/SKILL.md",
       isProjectScope: true
     )
     let output = SkillRegistry.formatSkillsList([skill])
@@ -81,10 +81,10 @@ struct SkillRegistryTests {
     #expect(output.contains("[project]"))
   }
 
-  @Test("✅ Skill 僅從 .agent/skills 載入，不讀取 .perch/skills")
+  @Test("✅ Skill 僅從 .agents/skills 載入，不讀取 .perch/skills")
   func testSkillsOnlyLoadedFromAgentDir() throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let agentSkillDir = tempDir.appendingPathComponent(".agent/skills/valid-skill")
+    let agentSkillDir = tempDir.appendingPathComponent(".agents/skills/valid-skill")
     let perchSkillDir = tempDir.appendingPathComponent(".perch/skills/ignored-skill")
     try FileManager.default.createDirectory(at: agentSkillDir, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: perchSkillDir, withIntermediateDirectories: true)

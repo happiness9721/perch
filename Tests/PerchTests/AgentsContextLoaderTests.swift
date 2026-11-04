@@ -27,17 +27,17 @@ struct AgentsContextLoaderTests {
     #expect(context?.contains("AGENTS.md") == true)
   }
 
-  @Test("✅ 專案目錄下 .agent/AGENTS.md 時自動載入並格式化")
+  @Test("✅ 專案目錄下 .agents/AGENTS.md 時自動載入並格式化")
   func testLoadProjectAgentsMarkdownInAgentDir() throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let agentDir = tempDir.appendingPathComponent(".agent")
+    let agentDir = tempDir.appendingPathComponent(".agents")
     try FileManager.default.createDirectory(at: agentDir, withIntermediateDirectories: true)
     let agentsFile = agentDir.appendingPathComponent("AGENTS.md")
     let rawContent = """
-      # Project Rules from .agent
+      # Project Rules from .agents
       - Swift 6 only
       - Zero dependencies
       """

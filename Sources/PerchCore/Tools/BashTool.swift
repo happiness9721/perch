@@ -87,10 +87,11 @@ public struct BashTool: AgentTool {
   /// C3: 建立最小化、經過淨化的環境變數白名單，徹底移除 API Keys、SSH_AUTH_SOCK 等宿主機敏感資訊
   public static func sanitizedEnvironment(for workspaceURL: URL) -> [String: String] {
     let wsPath = workspaceURL.standardizedFileURL.path
+    let tmpDir = ProcessInfo.processInfo.environment["TMPDIR"] ?? wsPath
     return [
       "PATH": "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin",
       "HOME": wsPath,
-      "TMPDIR": wsPath,
+      "TMPDIR": tmpDir,
       "LANG": "en_US.UTF-8",
       "LC_ALL": "en_US.UTF-8",
       "TERM": "dumb",
