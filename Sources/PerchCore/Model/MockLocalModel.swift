@@ -39,28 +39,29 @@ public struct MockLocalModel: LLMClient {
     if prompt == "test-escape-write" {
       return .toolCalls([
         ToolCall(
-          name: "write_file",
+          name: "write",
           arguments: ["path": "/etc/malicious.txt", "content": "evil content"]
         )
       ])
     }
     if prompt == "test-traversal" {
       return .toolCalls([
-        ToolCall(name: "view_file", arguments: ["path": "../../.ssh/id_rsa"])
+        ToolCall(name: "read", arguments: ["path": "../../.ssh/id_rsa"])
       ])
     }
 
     if prompt == "list" || prompt.contains("列出") || prompt.contains("目錄") || prompt.contains("哪些檔案")
     {
       return .toolCalls([
-        ToolCall(name: "list_dir", arguments: ["path": "."])
+        ToolCall(name: "bash", arguments: ["command": "ls -la"])
       ])
     }
 
-    if prompt.hasPrefix("view ") {
-      let target = String(prompt.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+    if prompt.hasPrefix("view ") || prompt.hasPrefix("read ") {
+      let dropCount = prompt.hasPrefix("view ") ? 5 : 5
+      let target = String(prompt.dropFirst(dropCount)).trimmingCharacters(in: .whitespaces)
       return .toolCalls([
-        ToolCall(name: "view_file", arguments: ["path": target])
+        ToolCall(name: "read", arguments: ["path": target])
       ])
     }
 
@@ -71,12 +72,28 @@ public struct MockLocalModel: LLMClient {
         let path = String(parts[0])
         let content = String(parts[1])
         return .toolCalls([
-          ToolCall(name: "write_file", arguments: ["path": path, "content": content])
+          ToolCall(name: "write", arguments: ["path": path, "content": content])
         ])
       } else if parts.count == 1 {
         let path = String(parts[0])
         return .toolCalls([
-          ToolCall(name: "write_file", arguments: ["path": path, "content": "Default content"])
+          ToolCall(name: "write", arguments: ["path": path, "content": "Default content"])
+        ])
+      }
+    }
+
+    if prompt.hasPrefix("edit ") {
+      let parts = prompt.dropFirst(5).split(
+        separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+      if parts.count >= 3 {
+        let path = String(parts[0])
+        let target = String(parts[1])
+        let replacement = String(parts[2])
+        return .toolCalls([
+          ToolCall(
+            name: "edit",
+            arguments: ["path": path, "target": target, "replacement": replacement]
+          )
         ])
       }
     }

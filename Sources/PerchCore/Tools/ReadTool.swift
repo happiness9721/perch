@@ -1,7 +1,7 @@
 import Foundation
 
-public struct ViewFileTool: AgentTool {
-  public let name = "view_file"
+public struct ReadTool: AgentTool {
+  public let name = "read"
   public let description = "檢視指定檔案內容（支援行號範圍或完整讀取）"
   public let maxFileBytes: Int
 
@@ -49,3 +49,5 @@ public struct ViewFileTool: AgentTool {
     return .success(selectedLines.joined(separator: "\n"))
   }
 }
+
+public typealias ViewFileTool = ReadTool

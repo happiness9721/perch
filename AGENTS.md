@@ -17,10 +17,10 @@
 ### 支援的 4 大核心工具
 | 工具名稱 | 用途說明 | 安全限制 |
 | :--- | :--- | :--- |
-| `view_file` | 檢視指定檔案內容（支援行號範圍或完整讀取） | 嚴禁讀取 Workspace 外部檔案 |
-| `write_file`| 寫入或覆寫檔案內容（支援自動建立父目錄） | 嚴禁寫入 Workspace 外部路徑 |
-| `list_dir`  | 列出目錄結構與檔案清單 | 嚴禁列出或遍歷 Workspace 外部目錄 |
-| `bash`      | 執行 Shell 指令並捕獲 stdout / stderr / exit code | 工作目錄強制鎖定在 Workspace，防範路徑逃逸 |
+| `read`  | 檢視指定檔案內容（支援行號範圍或完整讀取） | 嚴禁讀取 Workspace 外部檔案 |
+| `write` | 寫入或覆寫檔案內容（支援自動建立父目錄） | 嚴禁寫入 Workspace 外部路徑 |
+| `edit`  | 針對既有檔案進行文字精確搜尋與取代 | 嚴禁修改 Workspace 外部或受保護路徑 |
+| `bash`  | 執行 Shell 指令並捕獲 stdout / stderr / exit code | 工作目錄強制鎖定在 Workspace，防範路徑逃逸 |
 
 ---
 
@@ -121,9 +121,9 @@ Sources/
     │   ├── LinuxBubblewrapSandboxProvider.swift # Linux Bubblewrap (bwrap)
     │   └── PassthroughSandboxProvider.swift# 基礎回退沙盒
     └── Tools/
-        ├── ViewFileTool.swift    # 檢視檔案
-        ├── WriteFileTool.swift   # 寫入檔案
-        ├── ListDirTool.swift     # 列出目錄
+        ├── ReadTool.swift        # 讀取檔案
+        ├── WriteTool.swift       # 寫入檔案
+        ├── EditTool.swift        # 編輯取代檔案
         └── BashTool.swift        # 執行受限命令
 ```
 

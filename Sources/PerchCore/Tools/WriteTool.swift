@@ -1,7 +1,7 @@
 import Foundation
 
-public struct WriteFileTool: AgentTool {
-  public let name = "write_file"
+public struct WriteTool: AgentTool {
+  public let name = "write"
   public let description = "寫入或覆寫檔案內容（支援自動建立父目錄）"
 
   public init() {}
@@ -33,3 +33,5 @@ public struct WriteFileTool: AgentTool {
     }
   }
 }
+
+public typealias WriteFileTool = WriteTool

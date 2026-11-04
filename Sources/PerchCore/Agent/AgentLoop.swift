@@ -67,7 +67,7 @@ public actor AgentLoop {
   ) async throws -> String {
     let effectivePrompt =
       isReadOnly
-      ? "【READ-ONLY ASK MODE: You cannot modify or create files. Use only view_file or list_dir to answer.】\n"
+      ? "【READ-ONLY ASK MODE: You cannot modify or create files. Use only read to answer.】\n"
         + prompt
       : prompt
 
@@ -79,7 +79,7 @@ public actor AgentLoop {
     // Filter available tools if in read-only mode
     let availableTools =
       isReadOnly
-      ? registry.tools.filter { $0.name == "view_file" || $0.name == "list_dir" }
+      ? registry.tools.filter { $0.name == "read" || $0.name == "view_file" }
       : registry.tools
 
     var consecutiveTimeouts = 0
@@ -144,7 +144,10 @@ public actor AgentLoop {
 
           let start = clock.now
           let result: ToolResult
-          if isReadOnly && (call.name == "write_file" || call.name == "bash") {
+          if isReadOnly
+            && (call.name == "write" || call.name == "edit" || call.name == "bash"
+              || call.name == "write_file")
+          {
             result = .failure("Tool '\(call.name)' is prohibited in /ask read-only mode.")
           } else {
             do {

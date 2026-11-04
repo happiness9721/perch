@@ -857,13 +857,8 @@ struct InteractiveCommand: AsyncParsableCommand {
             let s = PerchTheme.toolInvocationString(name: name, argumentSummary: summary)
             session.printAbovePrompt(s)
 
-          case .toolCallFinished(let name, let success, let output, let durationMs):
-            let formattedOutput: String
-            if name == "list_dir" && success {
-              formattedOutput = PerchTheme.formatListOutput(output)
-            } else {
-              formattedOutput = output
-            }
+          case .toolCallFinished(_, let success, let output, let durationMs):
+            let formattedOutput = output
 
             let statusLine =
               success
@@ -926,10 +921,8 @@ private func handleAgentEvent(_ event: AgentEvent, isTokensEnabled: Bool = false
   case .toolCallStarted(let name, let summary):
     PerchTheme.printToolInvocation(name: name, argumentSummary: summary)
 
-  case .toolCallFinished(let name, let success, let output, let durationMs):
-    if name == "list_dir" && success {
-      print(PerchTheme.formatListOutput(output))
-    } else if !output.isEmpty {
+  case .toolCallFinished(_, let success, let output, let durationMs):
+    if !output.isEmpty {
       print(output)
     }
 

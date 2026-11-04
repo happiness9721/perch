@@ -17,9 +17,9 @@ public struct ToolRegistry: Sendable {
 
   public static func createDefault() -> ToolRegistry {
     ToolRegistry(tools: [
-      ViewFileTool(),
-      WriteFileTool(),
-      ListDirTool(),
+      ReadTool(),
+      WriteTool(),
+      EditTool(),
       BashTool(),
     ])
   }

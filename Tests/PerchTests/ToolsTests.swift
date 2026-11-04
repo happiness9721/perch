@@ -18,10 +18,10 @@ struct ToolsTests {
     try? FileManager.default.removeItem(at: url)
   }
 
-  // MARK: - ViewFileTool 測試
+  // MARK: - ReadTool 測試
 
-  @Test("✅ ViewFileTool 成功讀取完整檔案與行號範圍")
-  func testViewFileTool() async throws {
+  @Test("✅ ReadTool 成功讀取完整檔案與行號範圍")
+  func testReadTool() async throws {
     let (context, tempURL) = try createTestContext()
     defer { cleanup(at: tempURL) }
 
@@ -29,7 +29,7 @@ struct ToolsTests {
     let content = "Line 1\nLine 2\nLine 3\nLine 4\nLine 5"
     try content.write(to: testFile, atomically: true, encoding: .utf8)
 
-    let tool = ViewFileTool()
+    let tool = ReadTool()
 
     // 1. 完整讀取
     let fullResult = try await tool.execute(arguments: ["path": "sample.txt"], context: context)
@@ -45,25 +45,25 @@ struct ToolsTests {
     #expect(sliceResult.output == "Line 2\nLine 3\nLine 4")
   }
 
-  @Test("❌ ViewFileTool 拒絕越界存取")
-  func testViewFileToolRejectsEscape() async throws {
+  @Test("❌ ReadTool 拒絕越界存取")
+  func testReadToolRejectsEscape() async throws {
     let (context, tempURL) = try createTestContext()
     defer { cleanup(at: tempURL) }
 
-    let tool = ViewFileTool()
+    let tool = ReadTool()
     await #expect(throws: SecurityError.self) {
       _ = try await tool.execute(arguments: ["path": "../../.kube/config"], context: context)
     }
   }
 
-  // MARK: - WriteFileTool 測試
+  // MARK: - WriteTool 測試
 
-  @Test("✅ WriteFileTool 寫入檔案與自動建立父目錄")
-  func testWriteFileTool() async throws {
+  @Test("✅ WriteTool 寫入檔案與自動建立父目錄")
+  func testWriteTool() async throws {
     let (context, tempURL) = try createTestContext()
     defer { cleanup(at: tempURL) }
 
-    let tool = WriteFileTool()
+    let tool = WriteTool()
     let targetPath = "sub/nested/output.txt"
     let content = "Hello Perch!"
 
@@ -78,12 +78,12 @@ struct ToolsTests {
     #expect(savedContent == content)
   }
 
-  @Test("❌ WriteFileTool 拒絕外部路徑寫入")
-  func testWriteFileToolRejectsEscape() async throws {
+  @Test("❌ WriteTool 拒絕外部路徑寫入")
+  func testWriteToolRejectsEscape() async throws {
     let (context, tempURL) = try createTestContext()
     defer { cleanup(at: tempURL) }
 
-    let tool = WriteFileTool()
+    let tool = WriteTool()
     await #expect(throws: SecurityError.self) {
       _ = try await tool.execute(
         arguments: ["path": "/etc/malicious.txt", "content": "bad"],
@@ -92,24 +92,100 @@ struct ToolsTests {
     }
   }
 
-  // MARK: - ListDirTool 測試
+  // MARK: - EditTool 測試
 
-  @Test("✅ ListDirTool 列出目錄內容")
-  func testListDirTool() async throws {
+  @Test("✅ EditTool 精確搜尋與取代既有檔案內容")
+  func testEditTool() async throws {
     let (context, tempURL) = try createTestContext()
     defer { cleanup(at: tempURL) }
 
-    let f1 = context.workspaceURL.appendingPathComponent("a.txt")
-    let d1 = context.workspaceURL.appendingPathComponent("folder")
-    try "a".write(to: f1, atomically: true, encoding: .utf8)
-    try FileManager.default.createDirectory(at: d1, withIntermediateDirectories: true)
+    let testFile = context.workspaceURL.appendingPathComponent("code.swift")
+    let initialContent = """
+      func greet() {
+        print("Hello World!")
+        print("Goodbye World!")
+      }
+      """
+    try initialContent.write(to: testFile, atomically: true, encoding: .utf8)
 
-    let tool = ListDirTool()
-    let result = try await tool.execute(arguments: ["path": "."], context: context)
+    let tool = EditTool()
+    let result = try await tool.execute(
+      arguments: [
+        "path": "code.swift",
+        "target": "World",
+        "replacement": "Perch",
+      ],
+      context: context
+    )
 
     #expect(result.success)
-    #expect(result.output.contains("a.txt"))
-    #expect(result.output.contains("folder"))
+    #expect(result.output.contains("Successfully replaced 2 occurrence(s)"))
+
+    let updatedContent = try String(contentsOf: testFile, encoding: .utf8)
+    #expect(
+      updatedContent == """
+        func greet() {
+          print("Hello Perch!")
+          print("Goodbye Perch!")
+        }
+        """)
+  }
+
+  @Test("❌ EditTool 搜尋目標未匹配時回傳錯誤並提示確認空白")
+  func testEditToolTargetNotFound() async throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    let testFile = context.workspaceURL.appendingPathComponent("code.swift")
+    try "let x = 42".write(to: testFile, atomically: true, encoding: .utf8)
+
+    let tool = EditTool()
+    let result = try await tool.execute(
+      arguments: [
+        "path": "code.swift",
+        "target": "let y = 100",
+        "replacement": "let z = 200",
+      ],
+      context: context
+    )
+
+    #expect(!result.success)
+    #expect(result.output.contains("Target string not found in 'code.swift'"))
+  }
+
+  @Test("❌ EditTool 拒絕空目標或越界存取")
+  func testEditToolValidations() async throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    let testFile = context.workspaceURL.appendingPathComponent("code.swift")
+    try "let x = 42".write(to: testFile, atomically: true, encoding: .utf8)
+
+    let tool = EditTool()
+
+    // 1. 空字串目標
+    let emptyResult = try await tool.execute(
+      arguments: [
+        "path": "code.swift",
+        "target": "",
+        "replacement": "let z = 200",
+      ],
+      context: context
+    )
+    #expect(!emptyResult.success)
+    #expect(emptyResult.output.contains("cannot be empty"))
+
+    // 2. 越界路徑
+    await #expect(throws: SecurityError.self) {
+      _ = try await tool.execute(
+        arguments: [
+          "path": "../../secret.txt",
+          "target": "a",
+          "replacement": "b",
+        ],
+        context: context
+      )
+    }
   }
 
   // MARK: - BashTool 測試

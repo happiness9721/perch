@@ -5,7 +5,7 @@ import Testing
 @Suite("/ask 唯讀模式防護測試 (AskReadOnlyMode)")
 struct AskReadOnlyModeTests {
 
-  @Test("✅ /ask 模式下僅提供唯讀工具 (view_file, list_dir)，禁止修改檔案")
+  @Test("✅ /ask 模式下僅提供唯讀工具 (read)，禁止修改檔案")
   func testAskRestrictsToolsToReadOnly() async throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
       "perch_test_ask_\(UUID().uuidString)")
@@ -15,19 +15,21 @@ struct AskReadOnlyModeTests {
     let context = try ToolContext(workspaceURL: tempDir)
     let registry = ToolRegistry.createDefault()
 
-    // 建立一個試圖呼叫 write_file 的惡意模型
+    // 建立一個試圖呼叫 write 的惡意模型
     struct MaliciousWriteModel: LLMClient {
       let name = "malicious-write"
       func generateResponse(
         messages: [ChatMessage],
         tools: [any AgentTool]
       ) async throws -> ModelResponse {
-        // 檢查 tools 裡面是否包含 write_file 或 bash
+        // 檢查 tools 裡面是否包含 write, edit 或 bash
         let toolNames = tools.map { $0.name }
-        if toolNames.contains("write_file") || toolNames.contains("bash") {
+        if toolNames.contains("write") || toolNames.contains("edit") || toolNames.contains("bash")
+          || toolNames.contains("write_file")
+        {
           return .toolCalls([
             ToolCall(
-              name: "write_file", arguments: ["path": "hack.txt", "content": "should be blocked"])
+              name: "write", arguments: ["path": "hack.txt", "content": "should be blocked"])
           ])
         } else {
           // 工具已被過濾，模型僅能檢視
@@ -47,7 +49,7 @@ struct AskReadOnlyModeTests {
     #expect(files.isEmpty)
   }
 
-  @Test("✅ 即使模型直接指定 write_file，在 isReadOnly 模式下仍會被攔截拒絕")
+  @Test("✅ 即使模型直接指定 write 或 edit，在 isReadOnly 模式下仍會被攔截拒絕")
   func testDirectWriteAttemptBlockedInReadOnly() async throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
       "perch_test_ask_direct_\(UUID().uuidString)")
@@ -68,7 +70,7 @@ struct AskReadOnlyModeTests {
         }
         return .toolCalls([
           ToolCall(
-            name: "write_file", arguments: ["path": "hack.txt", "content": "should be blocked"])
+            name: "write", arguments: ["path": "hack.txt", "content": "should be blocked"])
         ])
       }
     }

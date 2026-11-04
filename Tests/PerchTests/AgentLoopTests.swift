@@ -47,7 +47,7 @@ struct AgentLoopTests {
     }
 
     #expect(!finalAnswer.isEmpty)
-    #expect(collector.items.contains { $0.contains("view_file") })
+    #expect(collector.items.contains { $0.contains("read") })
   }
 
   @Test("🛡️ 安全攔截測試：惡意 Tool Call 被沙盒攔截並正確將錯誤反饋給模型")

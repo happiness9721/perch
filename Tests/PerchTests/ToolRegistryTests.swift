@@ -18,13 +18,13 @@ struct ToolRegistryTests {
     try? FileManager.default.removeItem(at: url)
   }
 
-  @Test("✅ 註冊預設 4 大工具並成功查詢")
+  @Test("✅ 註冊預設 4 大工具 (read, write, edit, bash) 並成功查詢")
   func testDefaultRegistry() {
     let registry = ToolRegistry.createDefault()
     #expect(registry.tools.count == 4)
-    #expect(registry.tool(named: "view_file") != nil)
-    #expect(registry.tool(named: "write_file") != nil)
-    #expect(registry.tool(named: "list_dir") != nil)
+    #expect(registry.tool(named: "read") != nil)
+    #expect(registry.tool(named: "write") != nil)
+    #expect(registry.tool(named: "edit") != nil)
     #expect(registry.tool(named: "bash") != nil)
   }
 
@@ -72,7 +72,7 @@ struct ToolRegistryTests {
 
     let registry = ToolRegistry.createDefault()
     let result = try await registry.execute(
-      toolName: "view_file",
+      toolName: "read",
       arguments: ["path": "big.txt"],
       context: context
     )

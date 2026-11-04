@@ -66,7 +66,7 @@ public struct OpenAIClient: LLMClient {
     serializedMessages.append([
       "role": "system",
       "content":
-        "You are Perch, an expert AI coding assistant. You are operating strictly inside the user's workspace. Always use the provided tools (view_file, write_file, list_dir, bash) to explore and modify the workspace as instructed. Be concise and precise.",
+        "You are Perch, an expert AI coding assistant. You are operating strictly inside the user's workspace. Always use the provided tools (read, write, edit, bash) to explore and modify the workspace as instructed. Be concise and precise.",
     ])
 
     for msg in messages {

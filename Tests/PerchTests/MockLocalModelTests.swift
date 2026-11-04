@@ -18,19 +18,19 @@ struct MockLocalModelTests {
     )
     if case .toolCalls(let calls) = res1 {
       #expect(calls.count == 1)
-      #expect(calls[0].name == "list_dir")
+      #expect(calls[0].name == "bash")
     } else {
       Issue.record("Expected toolCalls response")
     }
 
-    // 測試 view 意圖
+    // 測試 view / read 意圖
     let res2 = try await model.generateResponse(
-      messages: [ChatMessage(role: .user, content: "view Package.swift")],
+      messages: [ChatMessage(role: .user, content: "read Package.swift")],
       tools: tools
     )
     if case .toolCalls(let calls) = res2 {
       #expect(calls.count == 1)
-      #expect(calls[0].name == "view_file")
+      #expect(calls[0].name == "read")
       #expect(calls[0].arguments["path"] as? String == "Package.swift")
     } else {
       Issue.record("Expected toolCalls response")
@@ -65,7 +65,7 @@ struct MockLocalModelTests {
       ChatMessage(
         role: .assistant,
         content: "",
-        toolCalls: [ToolCall(id: "c1", name: "list_dir", arguments: ["path": "."])]
+        toolCalls: [ToolCall(id: "c1", name: "bash", arguments: ["command": "ls -la"])]
       ),
       ChatMessage(role: .tool, content: "[FILE] Package.swift\n[DIR] Sources", toolCallId: "c1"),
     ]

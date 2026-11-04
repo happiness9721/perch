@@ -1,0 +1,65 @@
+import Foundation
+
+public struct EditTool: AgentTool {
+  public let name = "edit"
+  public let description = "針對既有檔案進行文字精準搜尋與取代"
+  public let maxFileBytes: Int
+
+  public init(maxFileBytes: Int = 10 * 1024 * 1024) {
+    self.maxFileBytes = maxFileBytes
+  }
+
+  public func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {
+    guard let path = arguments["path"] as? String else {
+      return .failure("Missing required argument: 'path'")
+    }
+    guard let target = (arguments["target"] as? String) ?? (arguments["old_string"] as? String)
+    else {
+      return .failure("Missing required argument: 'target' (the exact text to replace)")
+    }
+    guard
+      let replacement = (arguments["replacement"] as? String)
+        ?? (arguments["new_string"] as? String)
+    else {
+      return .failure("Missing required argument: 'replacement' (the replacement text)")
+    }
+
+    if target.isEmpty {
+      return .failure("Argument 'target' cannot be empty.")
+    }
+
+    // 驗證讀取與寫入安全性
+    _ = try context.pathResolver.resolveForRead(path: path)
+    _ = try context.pathResolver.resolveForWrite(path: path)
+
+    let fileData = try context.pathResolver.readRegularFileSafely(
+      path: path,
+      maxBytes: maxFileBytes
+    )
+
+    guard let text = String(data: fileData, encoding: .utf8) else {
+      return .failure("Unable to decode file content as UTF-8: '\(path)'")
+    }
+
+    guard text.contains(target) else {
+      return .failure(
+        "Target string not found in '\(path)'. Please check the exact whitespace and content."
+      )
+    }
+
+    let occurrences = text.components(separatedBy: target).count - 1
+    let newText = text.replacingOccurrences(of: target, with: replacement)
+
+    guard let newData = newText.data(using: .utf8) else {
+      return .failure("Unable to encode modified content as UTF-8.")
+    }
+
+    try context.pathResolver.writeRegularFileSafely(
+      path: path,
+      data: newData,
+      append: false
+    )
+
+    return .success("Successfully replaced \(occurrences) occurrence(s) in '\(path)'.")
+  }
+}
