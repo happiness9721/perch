@@ -59,4 +59,26 @@ struct ToolRegistryTests {
     #expect(!result.success)
     #expect(result.output.contains("Tool 'non_existent_tool' not found"))
   }
+
+  @Test("✅ Registry 執行工具時自動對超長輸出執行裁減防護")
+  func testRegistryTruncatesLongOutput() async throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    // 建立包含 500 行的超長檔案
+    let bigFile = tempURL.appendingPathComponent("big.txt")
+    let lines = (1...500).map { "Line \($0): \(UUID().uuidString)" }.joined(separator: "\n")
+    try lines.write(to: bigFile, atomically: true, encoding: .utf8)
+
+    let registry = ToolRegistry.createDefault()
+    let result = try await registry.execute(
+      toolName: "view_file",
+      arguments: ["path": "big.txt"],
+      context: context
+    )
+
+    #expect(result.success)
+    #expect(result.output.contains("輸出已自動裁減"))
+    #expect(result.output.contains("目前僅顯示前"))
+  }
 }

@@ -151,6 +151,8 @@ final class InteractiveSession: @unchecked Sendable {
   var textInput = TextInputState()
   var commandMenu = CommandMenuState()
   var promptState = PromptRenderState()
+  var isExecuting: Bool = false
+  var executionStatus: String? = nil
   private let lock = NSLock()
 
   init(
@@ -190,6 +192,17 @@ final class InteractiveSession: @unchecked Sendable {
     return inputHistory.historyNext()
   }
 
+  func updateExecutionStatus(_ status: String) {
+    lock.lock()
+    guard isExecuting else {
+      lock.unlock()
+      return
+    }
+    executionStatus = status
+    lock.unlock()
+    renderPrompt()
+  }
+
   func renderPrompt() {
     guard isInteractive else { return }
     lock.lock()
@@ -202,6 +215,7 @@ final class InteractiveSession: @unchecked Sendable {
     let cursorLine = textInput.cursorLine
     let cursorCol = textInput.cursorCol
     let menu = commandMenu
+    let status = executionStatus
     lock.unlock()
 
     PerchTheme.renderPrompt(
@@ -214,6 +228,44 @@ final class InteractiveSession: @unchecked Sendable {
       contextUsedTokens: ctxTokens,
       contextWindow: ctxWindow,
       commandMenu: menu,
+      executionStatus: status,
+      state: &promptState
+    )
+  }
+
+  func printAbovePrompt(_ text: String) {
+    guard isInteractive else {
+      print(text)
+      return
+    }
+    lock.lock()
+    defer { lock.unlock() }
+
+    PerchTheme.clearPrompt(state: &promptState)
+    print(text)
+
+    let model = currentModelName
+    let tier = reasoningTier
+    let tracing = isTracingEnabled
+    let ctxTokens = currentContextTokens
+    let ctxWindow = currentContextWindow
+    let inputLines = textInput.lines
+    let cursorLine = textInput.cursorLine
+    let cursorCol = textInput.cursorCol
+    let menu = commandMenu
+    let status = executionStatus
+
+    PerchTheme.renderPrompt(
+      inputLines: inputLines,
+      cursorLine: cursorLine,
+      cursorCol: cursorCol,
+      modelName: model,
+      reasoningTier: tier,
+      isTracing: tracing,
+      contextUsedTokens: ctxTokens,
+      contextWindow: ctxWindow,
+      commandMenu: menu,
+      executionStatus: status,
       state: &promptState
     )
   }
@@ -345,7 +397,16 @@ struct InteractiveCommand: AsyncParsableCommand {
       session.renderPrompt()
     }
 
-    let spinner = TerminalSpinner(message: "Thinking...")
+    let onTickHandler: (@Sendable (String) -> Void)? =
+      isInteractive
+      ? { @Sendable [weak session] tickStr in
+        session?.updateExecutionStatus(tickStr)
+      } : nil
+
+    let spinner = TerminalSpinner(
+      message: "Thinking...",
+      onTick: onTickHandler
+    )
 
     replLoop: while true {
       let rawSubmission: String
@@ -546,7 +607,6 @@ struct InteractiveCommand: AsyncParsableCommand {
             session.recordInput(submitted)
             session.textInput.clear()
             session.commandMenu.hide()
-            session.clearPrompt()
             rawSubmission = submitted
             break innerKeyLoop
 
@@ -577,10 +637,12 @@ struct InteractiveCommand: AsyncParsableCommand {
       // Print user prompt (僅在提交實際任務或 /ask 模式時回顯，Slash 命令不在歷史輸出中重複印出)
       if !rawSubmission.hasPrefix("/") || rawSubmission.hasPrefix("/ask") {
         let inputLines = rawSubmission.components(separatedBy: "\n")
+        var echoedLines: [String] = []
         for (idx, inLine) in inputLines.enumerated() {
           let prefix = idx == 0 ? PerchTheme.prompt : "  "
-          print(prefix + inLine)
+          echoedLines.append(prefix + inLine)
         }
+        session.printAbovePrompt(echoedLines.joined(separator: "\n"))
       }
 
       // Check for /ask mode
@@ -767,26 +829,33 @@ struct InteractiveCommand: AsyncParsableCommand {
       }
 
       let readOnlyMode = isReadOnly
+      session.isExecuting = true
+      let initialStatus = readOnlyMode ? "Reading workspace (/ask)..." : "Thinking..."
+      session.executionStatus = initialStatus
+      session.renderPrompt()
+      spinner.start(message: initialStatus)
+
       do {
         _ = try await loop.runTurn(prompt: turnPrompt, isReadOnly: readOnlyMode) { event in
           switch event {
           case .modelThinkingStarted:
-            spinner.start(message: readOnlyMode ? "Reading workspace (/ask)..." : "Thinking...")
+            let msg = readOnlyMode ? "Reading workspace (/ask)..." : "Thinking..."
+            spinner.updateMessage(msg)
 
           case .modelThinkingFinished:
-            spinner.stop()
+            break
 
           case .usageRecorded(let usage):
             session.currentContextTokens = usage.totalTokens
             session.cumulativeTokens = session.cumulativeTokens + usage
             if session.isTokensEnabled {
-              print(PerchTheme.tokenSummaryString(usage))
+              session.printAbovePrompt(PerchTheme.tokenSummaryString(usage))
             }
 
           case .toolCallStarted(let name, let summary):
-            spinner.stop()
+            spinner.updateMessage("Running \(name)...")
             let s = PerchTheme.toolInvocationString(name: name, argumentSummary: summary)
-            print(s)
+            session.printAbovePrompt(s)
 
           case .toolCallFinished(let name, let success, let output, let durationMs):
             let formattedOutput: String
@@ -801,15 +870,18 @@ struct InteractiveCommand: AsyncParsableCommand {
               ? PerchTheme.successString(elapsedMs: durationMs)
               : PerchTheme.errorString("Blocked or failed")
 
+            let toolBlock: String
             if !formattedOutput.isEmpty {
-              print(formattedOutput)
+              toolBlock = formattedOutput + "\n" + statusLine
+            } else {
+              toolBlock = statusLine
             }
-            print(statusLine)
+            session.printAbovePrompt(toolBlock)
+            spinner.updateMessage("Thinking...")
 
           case .assistantMessage(let message):
-            spinner.stop()
             let rendered = MarkdownRenderer.render(message)
-            print("\n" + rendered)
+            session.printAbovePrompt("\n" + rendered)
 
           case .modelRetry(let attempt, let maxRetries, let reason):
             session.traceLogger.logRetry(
@@ -818,19 +890,20 @@ struct InteractiveCommand: AsyncParsableCommand {
               maxRetries: maxRetries,
               reason: reason
             )
-            if TerminalWindow.isTTY {
-              spinner.updateMessage("\(reason)，正在重試 (第 \(attempt)/\(maxRetries) 次)...")
-            } else {
-              print("  [Perch] \(reason)，正在重試 (第 \(attempt)/\(maxRetries) 次)...".yellow)
-            }
+            spinner.updateMessage("\(reason)，正在重試 (第 \(attempt)/\(maxRetries) 次)...")
           }
         }
       } catch {
         spinner.stop()
+        session.isExecuting = false
+        session.executionStatus = nil
         let friendly = FriendlyErrorFormatter.format(error)
-        PerchTheme.printError(friendly)
+        session.printAbovePrompt(PerchTheme.errorString(friendly))
       }
 
+      spinner.stop()
+      session.isExecuting = false
+      session.executionStatus = nil
       if isInteractive {
         session.renderPrompt()
       }

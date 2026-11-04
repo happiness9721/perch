@@ -5,10 +5,12 @@ public final class TerminalSpinner: @unchecked Sendable {
   private var isRunning = false
   private var task: Task<Void, Never>?
   private var message: String
+  private let onTick: (@Sendable (String) -> Void)?
   private let lock = NSLock()
 
-  public init(message: String = "Thinking...") {
+  public init(message: String = "Thinking...", onTick: (@Sendable (String) -> Void)? = nil) {
     self.message = message
+    self.onTick = onTick
   }
 
   public func start(message: String? = nil) {
@@ -24,7 +26,7 @@ public final class TerminalSpinner: @unchecked Sendable {
     isRunning = true
     lock.unlock()
 
-    task = Task { [weak self, frames] in
+    task = Task { [weak self, frames, onTick] in
       var index = 0
       while !Task.isCancelled {
         guard let self else { break }
@@ -32,8 +34,13 @@ public final class TerminalSpinner: @unchecked Sendable {
 
         let frame = frames[index % frames.count]
         index += 1
-        print("\r\u{001B}[2K" + frame.bold.cyan + " " + currentMsg.dim, terminator: "")
-        fflush(stdout)
+
+        if let onTick {
+          onTick("\(frame) \(currentMsg)")
+        } else {
+          print("\r\u{001B}[2K" + frame.bold.cyan + " " + currentMsg.dim, terminator: "")
+          fflush(stdout)
+        }
         try? await Task.sleep(nanoseconds: 80_000_000)
       }
     }
@@ -57,7 +64,9 @@ public final class TerminalSpinner: @unchecked Sendable {
 
     task?.cancel()
     task = nil
-    print("\r\u{001B}[2K", terminator: "")
-    fflush(stdout)
+    if onTick == nil {
+      print("\r\u{001B}[2K", terminator: "")
+      fflush(stdout)
+    }
   }
 }

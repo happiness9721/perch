@@ -36,6 +36,7 @@ public struct ToolRegistry: Sendable {
     guard let targetTool = tool(named: toolName) else {
       return .failure("Tool '\(toolName)' not found in registry.")
     }
-    return try await targetTool.execute(arguments: arguments, context: context)
+    let rawResult = try await targetTool.execute(arguments: arguments, context: context)
+    return rawResult.truncated()
   }
 }

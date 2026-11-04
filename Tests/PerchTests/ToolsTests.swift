@@ -327,4 +327,26 @@ struct ToolsTests {
     #expect(result.output.contains("--disable-sandbox"))
     #expect(result.output.contains("--spawn_strategy=local"))
   }
+
+  // MARK: - ToolResult 智慧長度裁減測試
+
+  @Test("✅ ToolResult 輸出過長時自動依行數與字元數裁減並附帶明確提示")
+  func testToolResultTruncation() {
+    // 1. 未超標不裁減
+    let shortResult = ToolResult.success("Line 1\nLine 2\nLine 3")
+    let notTruncated = shortResult.truncated(maxLines: 10, maxBytes: 1024)
+    #expect(notTruncated.output == "Line 1\nLine 2\nLine 3")
+
+    // 2. 超過 maxLines 進行裁減
+    let manyLines = (1...20).map { "Item \($0)" }.joined(separator: "\n")
+    let lineCapped = ToolResult.success(manyLines).truncated(maxLines: 5, maxBytes: 1024)
+    #expect(lineCapped.output.contains("Item 1\nItem 2\nItem 3\nItem 4\nItem 5"))
+    #expect(!lineCapped.output.contains("Item 6"))
+    #expect(lineCapped.output.contains("輸出已自動裁減：目前僅顯示前 5 行（共 20 行"))
+
+    // 3. 超過 maxBytes 進行裁減
+    let byteCapped = ToolResult.success(manyLines).truncated(maxLines: 20, maxBytes: 30)
+    #expect(byteCapped.output.contains("輸出已自動裁減"))
+    #expect(!byteCapped.output.contains("Item 20"))
+  }
 }
