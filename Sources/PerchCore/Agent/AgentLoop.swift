@@ -2,7 +2,13 @@ import Foundation
 
 public enum AgentEvent: Sendable {
   case toolCallStarted(toolName: String, summary: String)
-  case toolCallFinished(toolName: String, success: Bool, output: String, durationMs: Int)
+  case toolCallFinished(
+    toolName: String,
+    success: Bool,
+    output: String,
+    durationMs: Int,
+    isFullRead: Bool = false
+  )
   case assistantMessage(String)
   case modelThinkingStarted
   case modelThinkingFinished
@@ -13,7 +19,7 @@ public enum AgentEvent: Sendable {
     switch self {
     case .toolCallStarted(let name, let summary):
       return "ToolStarted(\(name), \(summary))"
-    case .toolCallFinished(let name, let success, _, let ms):
+    case .toolCallFinished(let name, let success, _, let ms, _):
       return "ToolFinished(\(name), success: \(success), \(ms)ms)"
     case .assistantMessage(let msg):
       return "AssistantMessage(\(msg))"
@@ -166,12 +172,18 @@ public actor AgentLoop {
             elapsed.components.seconds * 1000
               + elapsed.components.attoseconds / 1_000_000_000_000_000)
 
+          let isFullRead =
+            (call.name == "read" || call.name == "view_file")
+            && (call.arguments["start_line"] == nil && call.arguments["end_line"] == nil
+              && call.arguments["startLine"] == nil && call.arguments["endLine"] == nil)
+
           onEvent(
             .toolCallFinished(
               toolName: call.name,
               success: result.success,
               output: result.output,
-              durationMs: ms
+              durationMs: ms,
+              isFullRead: isFullRead
             ))
 
           messages.append(

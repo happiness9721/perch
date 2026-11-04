@@ -43,6 +43,28 @@ struct ToolsTests {
     )
     #expect(sliceResult.success)
     #expect(sliceResult.output == "Line 2\nLine 3\nLine 4")
+
+    // 3. 測試字串格式的行數 (如模型回傳字串 "2" 與 "4")
+    let strLineResult = try await tool.execute(
+      arguments: ["path": "sample.txt", "start_line": "2", "end_line": "4"],
+      context: context
+    )
+    #expect(strLineResult.success)
+    #expect(strLineResult.output == "Line 2\nLine 3\nLine 4")
+
+    // 4. 測試駝峰命名與 limit 參數
+    let camelResult = try await tool.execute(
+      arguments: ["path": "sample.txt", "startLine": 2, "limit": 2],
+      context: context
+    )
+    #expect(camelResult.success)
+    #expect(camelResult.output == "Line 2\nLine 3")
+
+    // 5. 驗證 parametersSchema 完整提供參數型別定義
+    #expect(tool.parametersSchema != nil)
+    let props = tool.parametersSchema?["properties"] as? [String: Any]
+    #expect(props?["start_line"] != nil)
+    #expect(props?["end_line"] != nil)
   }
 
   @Test("❌ ReadTool 拒絕越界存取")

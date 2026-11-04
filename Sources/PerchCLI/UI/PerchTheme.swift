@@ -115,14 +115,16 @@ public enum PerchTheme {
 
     let (rows, cols) = TerminalWindow.size()
 
-    // 1. Format Menu (only when not executing)
-    let rawMenuLines =
-      (executionStatus == nil)
-      ? (commandMenu.map { renderCommandMenu(menu: $0, maxCols: cols) } ?? [])
-      : []
-    let maxMenuLines = max(0, rows - 5)
-    let menuLines = Array(rawMenuLines.prefix(maxMenuLines))
-    let menuHeight = menuLines.count
+    // 1. Format Menu or Running Status (placed above the upper separator line)
+    let topLines: [String]
+    if let status = executionStatus {
+      topLines = [" " + status]
+    } else {
+      let rawMenuLines = commandMenu.map { renderCommandMenu(menu: $0, maxCols: cols) } ?? []
+      let maxMenuLines = max(0, rows - 5)
+      topLines = Array(rawMenuLines.prefix(maxMenuLines))
+    }
+    let menuHeight = topLines.count
 
     // 2. If previously rendered, move cursor up to the top of menu/prompt area
     if state.previousHeight > 0 {
@@ -140,8 +142,8 @@ public enum PerchTheme {
       }
     }
 
-    // 3. Print Menu
-    for mLine in menuLines {
+    // 3. Print Top Lines (Menu or Running Status)
+    for mLine in topLines {
       print("\u{001B}[2K" + mLine)
     }
 
@@ -149,21 +151,11 @@ public enum PerchTheme {
     let hr = String(repeating: "─", count: max(10, cols)).gray
     print("\u{001B}[2K" + hr)
 
-    // 5. Input Lines or Executing Status
-    let effectiveLines: [String]
-    let effectiveCursorLine: Int
-    if let status = executionStatus {
-      effectiveLines = [status]
-      effectiveCursorLine = 0
-      print("\u{001B}[2K" + prompt + status)
-    } else {
-      effectiveLines = inputLines
-      effectiveCursorLine = cursorLine
-      for (idx, inLine) in inputLines.enumerated() {
-        let isFirst = idx == 0
-        let prefix = isFirst ? prompt : "  "
-        print("\u{001B}[2K" + prefix + inLine)
-      }
+    // 5. Input Lines (remains clean inside the input box)
+    for (idx, inLine) in inputLines.enumerated() {
+      let isFirst = idx == 0
+      let prefix = isFirst ? prompt : "  "
+      print("\u{001B}[2K" + prefix + inLine)
     }
 
     // 6. Lower Separator
@@ -201,7 +193,7 @@ public enum PerchTheme {
     fflush(stdout)
 
     // 8. Move cursor back up to active input line
-    let linesFromBottom = 2 + (effectiveLines.count - 1 - effectiveCursorLine)
+    let linesFromBottom = 2 + (inputLines.count - 1 - cursorLine)
     TerminalWindow.moveCursorUp(linesFromBottom)
 
     // 9. Calculate cursor column or hide cursor when executing
@@ -211,16 +203,16 @@ public enum PerchTheme {
     } else {
       print("\u{001B}[?25h", terminator: "")
       let activeLine =
-        (effectiveCursorLine < inputLines.count) ? inputLines[effectiveCursorLine] : ""
+        (cursorLine < inputLines.count) ? inputLines[cursorLine] : ""
       let prefixWidth = activeLine.displayPrefixWidth(upTo: cursorCol)
       let cursorColumn = 1 + 2 + prefixWidth
       TerminalWindow.moveCursorToColumn(cursorColumn)
     }
 
     // 10. Update state
-    state.previousHeight = menuHeight + effectiveLines.count + 3
+    state.previousHeight = menuHeight + inputLines.count + 3
     state.previousMenuHeight = menuHeight
-    state.previousCursorLine = effectiveCursorLine
+    state.previousCursorLine = cursorLine
   }
 
   public static func clearPrompt(state: inout PromptRenderState) {

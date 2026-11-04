@@ -274,6 +274,88 @@ final class InteractiveSession: @unchecked Sendable {
     guard isInteractive else { return }
     PerchTheme.clearPrompt(state: &promptState)
   }
+
+  // MARK: - Last Tool Output Management (Ctrl+O expand/collapse)
+
+  var lastToolName: String?
+  var lastToolFullOutput: String?
+  var lastToolCollapsedOutput: String?
+  var lastToolStatusLine: String?
+  var isLastOutputExpanded: Bool = false
+
+  func recordToolOutput(
+    name: String,
+    fullOutput: String,
+    collapsedOutput: String,
+    statusLine: String
+  ) {
+    lock.lock()
+    defer { lock.unlock() }
+    self.lastToolName = name
+    self.lastToolFullOutput = fullOutput
+    self.lastToolCollapsedOutput = collapsedOutput
+    self.lastToolStatusLine = statusLine
+    self.isLastOutputExpanded = false
+  }
+
+  func toggleLastOutputExpansion() {
+    lock.lock()
+    guard let full = lastToolFullOutput, !full.isEmpty else {
+      lock.unlock()
+      return
+    }
+    let name = lastToolName ?? "tool"
+    isLastOutputExpanded.toggle()
+    let expanded = isLastOutputExpanded
+    lock.unlock()
+
+    if expanded {
+      let banner =
+        "┌── [展開工具輸出: \(name)] (按 Ctrl+O 可收合) ".bold.cyan
+        + String(repeating: "─", count: 20).cyan
+      let footer = "└".cyan + String(repeating: "─", count: 40).cyan
+      printAbovePrompt("\(banner)\n\(full)\n\(footer)")
+    } else {
+      let notice = "✔ [已收合最後工具輸出 (按 Ctrl+O 可再次展開)]".dim
+      printAbovePrompt(notice)
+    }
+  }
+
+  // MARK: - Model Switching (Ctrl+P cycle)
+
+  func cycleNextModel(
+    activeClient: inout (any LLMClient),
+    loop: inout AgentLoop,
+    combinedSystemPrompt: String?
+  ) {
+    let summaries = ModelRegistry.shared.availableModelSummaries
+    guard !summaries.isEmpty else { return }
+
+    lock.lock()
+    let currentIdx = summaries.firstIndex(where: { $0.id == currentModelName }) ?? -1
+    let nextIdx = (currentIdx + 1) % summaries.count
+    let newModel = summaries[nextIdx].id
+    currentModelName = newModel
+    lock.unlock()
+
+    let newClient = ModelRegistry.shared.createClient(
+      named: newModel,
+      traceHandler: traceLogger.makeTraceHandler()
+    )
+    activeClient = newClient
+
+    lock.lock()
+    currentContextWindow = newClient.contextWindow
+    lock.unlock()
+
+    loop = AgentLoop(
+      context: context,
+      registry: loop.registry,
+      client: newClient,
+      systemPrompt: combinedSystemPrompt
+    )
+    renderPrompt()
+  }
 }
 
 // MARK: - Interactive Mode (REPL)
@@ -506,6 +588,21 @@ struct InteractiveCommand: AsyncParsableCommand {
               session.clearPrompt()
               break replLoop
             }
+
+          case .ctrlU:
+            session.textInput.deleteCurrentLine()
+            session.commandMenu.update(query: session.textInput.currentLine)
+            session.renderPrompt()
+
+          case .ctrlP:
+            session.cycleNextModel(
+              activeClient: &activeClient,
+              loop: &loop,
+              combinedSystemPrompt: combinedSystemPrompt
+            )
+
+          case .ctrlO:
+            session.toggleLastOutputExpansion()
 
           case .enter:
             if session.textInput.currentLine.hasSuffix("\\") {
@@ -814,7 +911,7 @@ struct InteractiveCommand: AsyncParsableCommand {
               Type tasks in natural language. The agent will call sandboxed tools.
             Commands:
               /ask <question>         - Ask about codebase in read-only mode (no file edits)
-              /model [name]           - View or switch active model
+              /model [name]           - View or switch active model (or press Ctrl+P)
               /reasoning [tier]       - Switch reasoning tier (e.g. low, standard, high)
               /skills                 - List all loaded project and global skills
               /skill <name>           - Inspect instructions of a specific skill
@@ -823,6 +920,11 @@ struct InteractiveCommand: AsyncParsableCommand {
               /clear                  - Clear terminal screen
               /help                   - Show this help
               exit                    - Exit interactive mode
+            Shortcuts:
+              Ctrl+P                  - Cycle through available models
+              Ctrl+U                  - Delete current line
+              Ctrl+O                  - Expand or collapse last tool output
+              Ctrl+C / Ctrl+D         - Interrupt running task or exit
           """)
         if isInteractive { session.renderPrompt() }
         continue
@@ -857,21 +959,53 @@ struct InteractiveCommand: AsyncParsableCommand {
             let s = PerchTheme.toolInvocationString(name: name, argumentSummary: summary)
             session.printAbovePrompt(s)
 
-          case .toolCallFinished(_, let success, let output, let durationMs):
-            let formattedOutput = output
-
+          case .toolCallFinished(let name, let success, let output, let durationMs, let isFullRead):
             let statusLine =
               success
               ? PerchTheme.successString(elapsedMs: durationMs)
               : PerchTheme.errorString("Blocked or failed")
 
-            let toolBlock: String
-            if !formattedOutput.isEmpty {
-              toolBlock = formattedOutput + "\n" + statusLine
+            if (name == "read" || name == "view_file") && isFullRead && success {
+              // 4. Read tool 如果是直接讀取一整份檔案的話就不要印在畫面上了
+              let lineCount = output.components(separatedBy: "\n").count
+              let summaryNotice =
+                "  [已讀取完整檔案，共 \(lineCount) 行，內容已交付模型 (按 Ctrl+O 可檢視全文)]".dim
+              let toolBlock = summaryNotice + "\n" + statusLine
+              session.recordToolOutput(
+                name: name,
+                fullOutput: output,
+                collapsedOutput: summaryNotice,
+                statusLine: statusLine
+              )
+              session.printAbovePrompt(toolBlock)
             } else {
-              toolBlock = statusLine
+              // 5. 每個工具的輸出 10 行左右就好，且最後一次的輸出可以透過 ctrl+o 展開或收合
+              let allLines = output.components(separatedBy: "\n")
+              let collapsedOutput: String
+              if allLines.count > 10 {
+                let first10 = allLines.prefix(10).joined(separator: "\n")
+                let remaining = allLines.count - 10
+                collapsedOutput =
+                  first10 + "\n  ... [其餘 \(remaining) 行已收合，按 Ctrl+O 展開/收合完整輸出]".dim
+              } else {
+                collapsedOutput = output
+              }
+
+              let toolBlock: String
+              if !collapsedOutput.isEmpty {
+                toolBlock = collapsedOutput + "\n" + statusLine
+              } else {
+                toolBlock = statusLine
+              }
+
+              session.recordToolOutput(
+                name: name,
+                fullOutput: output,
+                collapsedOutput: collapsedOutput,
+                statusLine: statusLine
+              )
+              session.printAbovePrompt(toolBlock)
             }
-            session.printAbovePrompt(toolBlock)
             spinner.updateMessage("Thinking...")
 
           case .assistantMessage(let message):
@@ -921,9 +1055,20 @@ private func handleAgentEvent(_ event: AgentEvent, isTokensEnabled: Bool = false
   case .toolCallStarted(let name, let summary):
     PerchTheme.printToolInvocation(name: name, argumentSummary: summary)
 
-  case .toolCallFinished(_, let success, let output, let durationMs):
-    if !output.isEmpty {
-      print(output)
+  case .toolCallFinished(let name, let success, let output, let durationMs, let isFullRead):
+    if (name == "read" || name == "view_file") && isFullRead && success {
+      let lineCount = output.components(separatedBy: "\n").count
+      print("  [已讀取完整檔案，共 \(lineCount) 行]".dim)
+    } else {
+      let allLines = output.components(separatedBy: "\n")
+      if allLines.count > 10 {
+        let first10 = allLines.prefix(10).joined(separator: "\n")
+        let remaining = allLines.count - 10
+        print(first10)
+        print("  ... [其餘 \(remaining) 行已收合]".dim)
+      } else if !output.isEmpty {
+        print(output)
+      }
     }
 
     if success {

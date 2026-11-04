@@ -156,6 +156,19 @@ public struct TextInputState: Sendable, Equatable {
     cursorCol = currentLine.count
   }
 
+  public mutating func deleteCurrentLine() {
+    if lines.count > 1 && lines[cursorLine].isEmpty {
+      lines.remove(at: cursorLine)
+      if cursorLine >= lines.count {
+        cursorLine = lines.count - 1
+      }
+      cursorCol = lines[cursorLine].count
+    } else {
+      lines[cursorLine] = ""
+      cursorCol = 0
+    }
+  }
+
   public mutating func setLine(_ text: String) {
     lines = [text]
     cursorLine = 0

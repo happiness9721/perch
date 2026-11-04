@@ -228,6 +228,9 @@ public enum TerminalKey: Equatable, Sendable {
   case end
   case ctrlC
   case ctrlD
+  case ctrlO
+  case ctrlP
+  case ctrlU
   case unknown
 }
 
@@ -242,6 +245,12 @@ public struct TerminalKeyReader {
       return .ctrlC
     case 4:
       return .ctrlD
+    case 15:
+      return .ctrlO
+    case 16:
+      return .ctrlP
+    case 21:
+      return .ctrlU
     case 9:
       return .tab
     case 10:

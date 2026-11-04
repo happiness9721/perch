@@ -5,8 +5,39 @@ public struct ReadTool: AgentTool {
   public let description = "檢視指定檔案內容（支援行號範圍或完整讀取）"
   public let maxFileBytes: Int
 
+  public var parametersSchema: [String: Any]? {
+    [
+      "type": "object",
+      "properties": [
+        "path": [
+          "type": "string",
+          "description": "Path to the file to read (relative to workspace).",
+        ],
+        "start_line": [
+          "type": "integer",
+          "description": "Optional 1-based start line number to begin reading from.",
+        ],
+        "end_line": [
+          "type": "integer",
+          "description": "Optional 1-based end line number to stop reading at (inclusive).",
+        ],
+      ],
+      "required": ["path"],
+    ]
+  }
+
   public init(maxFileBytes: Int = 10 * 1024 * 1024) {
     self.maxFileBytes = maxFileBytes
+  }
+
+  private func parseLineNumber(_ value: Any?) -> Int? {
+    guard let value else { return nil }
+    if let num = value as? Int { return num }
+    if let num = value as? NSNumber { return num.intValue }
+    if let str = value as? String, let num = Int(str.trimmingCharacters(in: .whitespaces)) {
+      return num
+    }
+    return nil
   }
 
   public func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {
@@ -29,8 +60,18 @@ public struct ReadTool: AgentTool {
     }
     let text = TerminalOutputSanitizer.sanitize(rawText)
 
-    let startLine = arguments["start_line"] as? Int
-    let endLine = arguments["end_line"] as? Int
+    let startLine = parseLineNumber(
+      arguments["start_line"] ?? arguments["startLine"] ?? arguments["start"]
+        ?? arguments["offset"] ?? arguments["from_line"])
+    var endLine = parseLineNumber(
+      arguments["end_line"] ?? arguments["endLine"] ?? arguments["end"] ?? arguments["to_line"])
+
+    if endLine == nil,
+      let limit = parseLineNumber(
+        arguments["limit"] ?? arguments["num_lines"] ?? arguments["lines"])
+    {
+      endLine = (startLine ?? 1) + limit - 1
+    }
 
     if startLine == nil && endLine == nil {
       return .success(text)

@@ -76,6 +76,19 @@ public struct BashTool: AgentTool {
   public let timeoutSeconds: TimeInterval
   public let maxOutputBytes: Int
 
+  public var parametersSchema: [String: Any]? {
+    [
+      "type": "object",
+      "properties": [
+        "command": [
+          "type": "string",
+          "description": "The shell command to execute inside the workspace directory.",
+        ]
+      ],
+      "required": ["command"],
+    ]
+  }
+
   public init(
     timeoutSeconds: TimeInterval = 30.0,
     maxOutputBytes: Int = 512 * 1024

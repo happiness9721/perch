@@ -4,6 +4,27 @@ public struct WriteTool: AgentTool {
   public let name = "write"
   public let description = "寫入或覆寫檔案內容（支援自動建立父目錄）"
 
+  public var parametersSchema: [String: Any]? {
+    [
+      "type": "object",
+      "properties": [
+        "path": [
+          "type": "string",
+          "description": "Path to the file to write (relative to workspace).",
+        ],
+        "content": [
+          "type": "string",
+          "description": "Full text content to write into the file.",
+        ],
+        "append": [
+          "type": "boolean",
+          "description": "Whether to append to the end of file instead of overwriting.",
+        ],
+      ],
+      "required": ["path", "content"],
+    ]
+  }
+
   public init() {}
 
   public func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {

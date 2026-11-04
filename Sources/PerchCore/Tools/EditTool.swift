@@ -5,6 +5,27 @@ public struct EditTool: AgentTool {
   public let description = "針對既有檔案進行文字精準搜尋與取代"
   public let maxFileBytes: Int
 
+  public var parametersSchema: [String: Any]? {
+    [
+      "type": "object",
+      "properties": [
+        "path": [
+          "type": "string",
+          "description": "Path to the file to edit (relative to workspace).",
+        ],
+        "target": [
+          "type": "string",
+          "description": "The exact existing text within the file to replace.",
+        ],
+        "replacement": [
+          "type": "string",
+          "description": "The new text to replace the target text with.",
+        ],
+      ],
+      "required": ["path", "target", "replacement"],
+    ]
+  }
+
   public init(maxFileBytes: Int = 10 * 1024 * 1024) {
     self.maxFileBytes = maxFileBytes
   }

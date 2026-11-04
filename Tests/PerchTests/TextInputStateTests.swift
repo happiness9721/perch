@@ -100,4 +100,30 @@ struct TextInputStateTests {
     state.moveCursorEnd()
     #expect(state.cursorCol == 3)
   }
+
+  @Test("✅ Ctrl+U (deleteCurrentLine) 清空目前輸入行內容，空行時移除該行")
+  func testDeleteCurrentLine() {
+    var state = TextInputState()
+    state.insertText("single line to clear")
+    state.deleteCurrentLine()
+    #expect(state.currentLine == "")
+    #expect(state.lineCount == 1)
+    #expect(state.cursorCol == 0)
+
+    // 多行測試
+    state.insertText("first line")
+    state.insertNewline()
+    state.insertText("second line")
+    #expect(state.lineCount == 2)
+
+    // 第一次按 Ctrl+U 清空第二行文字
+    state.deleteCurrentLine()
+    #expect(state.currentLine == "")
+    #expect(state.lineCount == 2)
+
+    // 第二行已為空行時再次按 Ctrl+U，移除第二行
+    state.deleteCurrentLine()
+    #expect(state.lineCount == 1)
+    #expect(state.currentLine == "first line")
+  }
 }
