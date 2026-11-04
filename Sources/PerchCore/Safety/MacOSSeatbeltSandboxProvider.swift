@@ -253,29 +253,13 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
       \(envProtectionClauses)
       """
 
-    // 若在已套用 Seatbelt 沙盒的環境下執行 swift 指令，因 macOS 核心禁止巢狀 sandbox-exec (sandbox_apply: Operation not permitted)，
-    // 自動為 swift build / swift test 加上 --disable-sandbox
-    var effectiveCommand = command
-    if effectiveCommand.contains("swift build") && !effectiveCommand.contains("--disable-sandbox") {
-      effectiveCommand = effectiveCommand.replacingOccurrences(
-        of: "swift build", with: "swift build --disable-sandbox")
-    }
-    if effectiveCommand.contains("swift test") && !effectiveCommand.contains("--disable-sandbox") {
-      effectiveCommand = effectiveCommand.replacingOccurrences(
-        of: "swift test", with: "swift test --disable-sandbox")
-    }
-    if effectiveCommand.contains("swift run") && !effectiveCommand.contains("--disable-sandbox") {
-      effectiveCommand = effectiveCommand.replacingOccurrences(
-        of: "swift run", with: "swift run --disable-sandbox")
-    }
-
     let executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
     let arguments = [
       "-p",
       profile,
       "/bin/sh",
       "-c",
-      effectiveCommand,
+      command,
     ]
 
     return SandboxedCommand(executableURL: executableURL, arguments: arguments)

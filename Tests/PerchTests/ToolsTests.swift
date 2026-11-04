@@ -301,4 +301,30 @@ struct ToolsTests {
     #expect(!result.output.contains("\u{001B}]52"))
     #expect(!result.output.contains("\u{001B}[2J"))
   }
+
+  @Test("✅ BashTool 於偵測到 sandbox_apply 碰撞時附帶結構化診斷提示")
+  func testBashToolNestedSandboxDiagnosticHint() async throws {
+    let tempURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_diag_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempURL, withIntermediateDirectories: true)
+    defer { cleanup(at: tempURL) }
+
+    let context = try ToolContext(
+      workspaceURL: tempURL,
+      sandboxProvider: PassthroughSandboxProvider(),
+      allowUnsandboxedExecution: true
+    )
+
+    let result = try await BashTool().execute(
+      arguments: [
+        "command": "echo 'sandbox-exec: sandbox_apply: Operation not permitted' >&2 && exit 1"
+      ],
+      context: context
+    )
+
+    #expect(!result.success)
+    #expect(result.output.contains("[Perch Sandbox Diagnostic]"))
+    #expect(result.output.contains("--disable-sandbox"))
+    #expect(result.output.contains("--spawn_strategy=local"))
+  }
 }

@@ -79,6 +79,10 @@
   - **macOS**：利用內建 `/usr/bin/sandbox-exec`（Seatbelt Profile）動態將寫入權限鎖定在 Workspace，其餘系統目錄皆為唯讀。
   - **Linux**：利用 `bwrap`（Bubblewrap）無特權容器技術，將根目錄設為 `--ro-bind` 唯讀，僅將 Workspace 掛載為讀寫。
   - **Fallback**：環境不支援時回退為基礎進程約束（鎖定 `currentDirectoryURL`、淨化環境變數）。
+- **巢狀沙盒相容規範（Nested Sandbox Notice）**：
+  - macOS 核心不允許巢狀呼叫 `sandbox-exec`（回傳 `sandbox_apply: Operation not permitted`）。
+  - 當 Agent 在受沙盒約束的 Shell 中執行自帶內部沙盒的建置/測試工具（如 SwiftPM、Bazel、Chromium/Puppeteer 等）時，必須附帶關閉內部巢狀沙盒的參數（例如 `swift build --disable-sandbox`、`swift test --disable-sandbox`、`bazel --spawn_strategy=local`）。
+  - `BashTool` 於偵測到 `sandbox_apply` 失敗時，會自動回傳結構化診斷提示輔助修復。
 - 設定執行逾時（Timeout）與輸出 Buffer 上限防 DoS。
 
 ---
@@ -160,18 +164,18 @@ public protocol AgentTool: Sendable {
 # 1. 抓取依賴與解析 Package
 swift package resolve
 
-# 2. 建置除錯版本 (Debug Build)
-swift build
+# 2. 建置除錯版本 (Debug Build，在 Perch 沙盒 Harness 內執行時請加上 --disable-sandbox)
+swift build --disable-sandbox
 
 # 3. 執行所有測試案例
-swift test
+swift test --disable-sandbox
 
 # 4. 執行特定測試套件或測試方法 (Swift Testing / XCTest)
-swift test --filter SafePathResolverTests
-swift test --filter SafePathResolverTests/testBlockSymlinkEscape
+swift test --disable-sandbox --filter SafePathResolverTests
+swift test --disable-sandbox --filter SafePathResolverTests/testBlockSymlinkEscape
 
 # 5. 建置正式發布版本 (Release Build)
-swift build -c release
+swift build -c release --disable-sandbox
 
 # 6. 程式碼格式化與靜態風格檢查
 swift format format --in-place --recursive Sources Tests

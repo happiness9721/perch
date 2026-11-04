@@ -233,7 +233,22 @@ public struct BashTool: AgentTool {
 
     // I4: 淨化終端機逸出序列
     let sanitized = TerminalOutputSanitizer.sanitize(output)
-    let trimmed = sanitized.trimmingCharacters(in: .whitespacesAndNewlines)
+    var trimmed = sanitized.trimmingCharacters(in: .whitespacesAndNewlines)
+
+    // 檢測是否遭遇 macOS 核心禁止的巢狀 Seatbelt 沙盒碰撞 (sandbox_apply: Operation not permitted)
+    if process.terminationStatus != 0 && trimmed.contains("sandbox_apply") {
+      let diagnosticHint = """
+
+        [Perch Sandbox Diagnostic]
+        Detected nested sandbox collision (macOS kernel prohibits nested sandbox_apply).
+        If running build, test, or browser tools that manage their own internal sandbox, please disable their inner sandbox:
+        - Swift: pass `--disable-sandbox` (e.g. `swift build --disable-sandbox`, `swift test --disable-sandbox`)
+        - Bazel: pass `--spawn_strategy=local`
+        - Chromium / Puppeteer / Playwright: pass `--no-sandbox`
+        - Nix: pass `--no-sandbox`
+        """
+      trimmed += diagnosticHint
+    }
 
     if didTimeout {
       return .failure(
