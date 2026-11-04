@@ -45,6 +45,7 @@ public actor AgentLoop {
   public private(set) var messages: [ChatMessage] = []
   public private(set) var latestTurnUsage: TokenUsage?
   public private(set) var cumulativeUsage: TokenUsage = TokenUsage()
+  public private(set) var lastTurnWasReadOnly: Bool = false
 
   public init(
     context: ToolContext,
@@ -71,13 +72,12 @@ public actor AgentLoop {
     isReadOnly: Bool = false,
     onEvent: @Sendable (AgentEvent) -> Void
   ) async throws -> String {
-    let effectivePrompt =
-      isReadOnly
-      ? "【READ-ONLY ASK MODE: You cannot modify or create files. Use only read to answer.】\n"
-        + prompt
-      : prompt
+    let previousTurnWasReadOnly = lastTurnWasReadOnly
+    lastTurnWasReadOnly = isReadOnly
 
-    messages.append(ChatMessage(role: .user, content: effectivePrompt))
+    // 永久對話歷史儲存乾淨的使用者原始輸入，不被唯讀模式標記污染上下文
+    let userMsgIndex = messages.count
+    messages.append(ChatMessage(role: .user, content: prompt))
 
     var step = 0
     let clock = ContinuousClock()
@@ -95,9 +95,28 @@ public actor AgentLoop {
       onEvent(.modelThinkingStarted)
       var response: ModelResponse?
 
+      // 構建僅於當前輪次發送給模型的訊息陣列（動態注入模式指引，不污染永久歷程）
+      var messagesToSend = messages
+      if isReadOnly {
+        messagesToSend[userMsgIndex] = ChatMessage(
+          role: .user,
+          content:
+            "【READ-ONLY ASK MODE: You cannot modify or create files in this turn. Use only read to answer.】\n"
+            + prompt
+        )
+      } else if previousTurnWasReadOnly {
+        messagesToSend[userMsgIndex] = ChatMessage(
+          role: .user,
+          content:
+            "【STANDARD MODE: Full read and write tools (read, write, edit, bash) are now active. You may modify files as requested.】\n"
+            + prompt
+        )
+      }
+
       while true {
         do {
-          response = try await client.generateResponse(messages: messages, tools: availableTools)
+          response = try await client.generateResponse(
+            messages: messagesToSend, tools: availableTools)
           consecutiveTimeouts = 0
           break
         } catch {

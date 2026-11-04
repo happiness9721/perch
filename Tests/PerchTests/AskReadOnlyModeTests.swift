@@ -85,4 +85,61 @@ struct AskReadOnlyModeTests {
     #expect(
       !FileManager.default.fileExists(atPath: tempDir.appendingPathComponent("hack.txt").path))
   }
+
+  @Test("✅ /ask 模式結束後，下一輪對話完全不受影響且上下文不殘留唯讀模式標記")
+  func testReadOnlyDoesNotPollutePermanentContextAndNextTurnWorks() async throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "perch_test_ask_next_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let context = try ToolContext(workspaceURL: tempDir)
+    let registry = ToolRegistry.createDefault()
+
+    // 模擬一個模型：第一輪僅讀取，第二輪寫入檔案
+    struct TwoTurnModel: LLMClient {
+      let name = "two-turn"
+      func generateResponse(
+        messages: [ChatMessage],
+        tools: [any AgentTool]
+      ) async throws -> ModelResponse {
+        let lastUserMessage = messages.last(where: { $0.role == .user })?.content ?? ""
+        if lastUserMessage.contains("詢問檔案") {
+          return .message("這是唯讀查詢的回覆")
+        }
+
+        if messages.last?.role == .tool {
+          return .message("修改成功完成")
+        }
+
+        // 第二輪執行正常寫入
+        return .toolCalls([
+          ToolCall(
+            name: "write", arguments: ["path": "fixed.txt", "content": "fixed bug content"])
+        ])
+      }
+    }
+
+    let client = TwoTurnModel()
+    let loop = AgentLoop(context: context, registry: registry, client: client)
+
+    // Turn 1: /ask 唯讀查詢
+    let turn1Answer = try await loop.runTurn(prompt: "詢問檔案內容", isReadOnly: true) { _ in }
+    #expect(turn1Answer.contains("唯讀查詢的回覆"))
+
+    // 關鍵驗證：永久 messages 中絕對不能包含 【READ-ONLY】 標記！
+    for msg in await loop.messages {
+      #expect(!msg.content.contains("READ-ONLY ASK MODE"))
+    }
+
+    // Turn 2: 正常讀寫任務
+    let turn2Answer = try await loop.runTurn(prompt: "現在幫我修復檔案", isReadOnly: false) { _ in }
+    #expect(turn2Answer.contains("修改成功完成"))
+
+    // 確認第二輪順利在 Workspace 中寫入檔案
+    let fixedFile = tempDir.appendingPathComponent("fixed.txt")
+    #expect(FileManager.default.fileExists(atPath: fixedFile.path))
+    let content = try String(contentsOf: fixedFile, encoding: .utf8)
+    #expect(content == "fixed bug content")
+  }
 }
