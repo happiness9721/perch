@@ -43,24 +43,6 @@
 
 所有工具執行時，**安全檢查必須先於任何 I/O 操作與 Process 呼叫**。任何試圖突破 Workspace 邊界的行為都必須立即中斷並回傳明確的安全性錯誤。
 
-```
-                    [ Agent Tool Request ]
-                               │
-                               ▼
-               ┌───────────────────────────────┐
-               │    Safety / Sandbox Barrier   │
-               │  - Canonicalize Path          │
-               │  - Resolve Symlinks (realpath)│
-               │  - Subpath / Prefix Check     │
-               │  - Sensitive Target Shield    │
-               └───────────────┬───────────────┘
-                               │
-                      Pass? ───┴─── Fail?
-                        │            │
-                        ▼            ▼
-               [ Execute Tool ]   [ Security Error ]
-```
-
 ### 3.1 目錄遍歷（Path Traversal）防禦
 - 禁止透過包含 `..`、多重斜線或相對路徑跳脫 Workspace。
 - 所有路徑必須在標準化（Canonicalization）後，確認其絕對路徑之字首嚴格符合 `Workspace.standardizedFileURL.path`。

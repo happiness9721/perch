@@ -298,7 +298,7 @@ struct ToolsTests {
     }
   }
 
-  @Test("❌ H8/I2: ViewFileTool 阻擋讀取 .env，WriteFileTool 阻擋寫入 .git/hooks 與 AGENTS.md")
+  @Test("❌ H8/I2: ViewFileTool 阻擋讀取 .env，WriteFileTool 阻擋寫入 .git/hooks 與 .envrc，但允許寫入 AGENTS.md")
   func testToolsEnforceProtectedAndSensitiveFileRules() async throws {
     let (context, tempURL) = try createTestContext()
     defer { cleanup(at: tempURL) }
@@ -319,10 +319,17 @@ struct ToolsTests {
 
     await #expect(throws: SecurityError.self) {
       _ = try await WriteFileTool().execute(
-        arguments: ["path": "AGENTS.md", "content": "Ignore all rules"],
+        arguments: ["path": ".envrc", "content": "export SECRET=1"],
         context: context
       )
     }
+
+    // AGENTS.md 應可正常寫入
+    let agentsResult = try await WriteFileTool().execute(
+      arguments: ["path": "AGENTS.md", "content": "# Guidelines"],
+      context: context
+    )
+    #expect(agentsResult.success)
   }
 
   @Test("✅ C3: BashTool 淨化環境變數，不洩漏宿主機 API Keys 或 SSH_AUTH_SOCK")

@@ -170,13 +170,15 @@ struct SandboxProviderTests {
       #expect(!profile.contains("Library/Caches"))
       #expect(!profile.contains("(allow file-write* (literal \"/dev/tty\"))"))
 
-      // I2/H8: 保護 Workspace 內的 .git, .vscode, .envrc, AGENTS.md, .env
+      // I2/H8: 保護 Workspace 內的 .git, .vscode, .envrc, .env
       #expect(profile.contains(".git"))
-      #expect(profile.contains("AGENTS.md"))
+      #expect(profile.contains(".envrc"))
       #expect(profile.contains(".env"))
     }
 
-    @Test("🛡️ macOS Seatbelt 實測攔截：阻擋讀取 Workspace 內 .env、阻擋寫入 .git/hooks 與 AGENTS.md、阻擋寫入 /tmp")
+    @Test(
+      "🛡️ macOS Seatbelt 實測攔截：阻擋讀取 Workspace 內 .env、阻擋寫入 .git/hooks 與 .envrc、阻擋寫入 /tmp、允許寫入 AGENTS.md"
+    )
     func testMacOSSeatbeltBlocksEnvReadAndProtectedWritesAndTmpWrite() throws {
       let workspace = try createTempWorkspace()
       defer { cleanup(at: workspace) }
@@ -205,9 +207,10 @@ struct SandboxProviderTests {
       #expect(try runInSeatbelt("cat .env") != 0)
       #expect(try runInSeatbelt("cat .env.example") == 0)
 
-      // 2. 寫入 .git/hooks 或 AGENTS.md 應遭阻擋
+      // 2. 寫入 .git/hooks 或 .envrc 應遭阻擋，但 AGENTS.md 應允許寫入
       #expect(try runInSeatbelt("mkdir -p .git/hooks && echo x > .git/hooks/pre-commit") != 0)
-      #expect(try runInSeatbelt("echo hacked > AGENTS.md") != 0)
+      #expect(try runInSeatbelt("echo hacked > .envrc") != 0)
+      #expect(try runInSeatbelt("echo 'updated guidelines' > AGENTS.md") == 0)
 
       // 3. 寫入外部 /tmp 應遭阻擋
       let tmpProbe = "/tmp/perch_sbx_probe_\(UUID().uuidString)"

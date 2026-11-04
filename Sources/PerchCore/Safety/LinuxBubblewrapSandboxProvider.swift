@@ -64,7 +64,7 @@ public struct LinuxBubblewrapSandboxProvider: SandboxProvider {
       "--chdir", canonicalWorkspace,
     ]
 
-    // I2: 若 Workspace 內存在受保護的延遲執行路徑 (.git, .vscode, AGENTS.md 等)，將其覆蓋掛載為唯讀
+    // I2: 若 Workspace 內存在受保護的延遲執行路徑 (.git, .vscode 等)，將其覆蓋掛載為唯讀
     for protectedName in SafePathResolver.protectedWriteComponentNames.sorted() {
       let protectedURL = URL(fileURLWithPath: canonicalWorkspace).appendingPathComponent(
         protectedName)

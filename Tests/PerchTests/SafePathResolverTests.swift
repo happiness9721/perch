@@ -108,7 +108,7 @@ struct SafePathResolverTests {
     }
   }
 
-  @Test("❌ H8/I2: 阻擋寫入受保護路徑 (.git, .vscode, .envrc, AGENTS.md, .env)")
+  @Test("❌ H8/I2: 阻擋寫入受保護路徑 (.git, .vscode, .envrc, .env)")
   func testBlockProtectedPathModification() throws {
     let env = try createTestEnvironment()
     defer { cleanup(at: env.workspaceURL.deletingLastPathComponent()) }
@@ -121,7 +121,6 @@ struct SafePathResolverTests {
       ".vscode/tasks.json",
       ".vscode/settings.json",
       ".envrc",
-      "AGENTS.md",
       ".github/workflows/ci.yml",
       ".env",
       ".env.local",
@@ -135,9 +134,10 @@ struct SafePathResolverTests {
       }
     }
 
-    // 允許寫入一般檔案與 .env 範本
+    // 允許寫入一般檔案、專案規範 (AGENTS.md) 與 .env 範本
     let allowedWritePaths = [
       "src/main.swift",
+      "AGENTS.md",
       ".env.example",
       ".env.sample",
       ".env.template",

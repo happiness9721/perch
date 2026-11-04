@@ -9,7 +9,7 @@ import Foundation
 public struct SafePathResolver: Sendable {
   public let workspaceURL: URL
 
-  /// 受保護之不可寫入目錄/檔案名稱（防範延遲執行注入 I2：git hooks, IDE tasks, direnv, AGENTS.md）
+  /// 受保護之不可寫入目錄/檔案名稱（防範延遲執行注入 I2：git hooks, IDE tasks, direnv 等）
   public static let protectedWriteComponentNames: Set<String> = [
     ".git",
     ".vscode",
@@ -18,8 +18,6 @@ public struct SafePathResolver: Sendable {
     ".husky",
     ".envrc",
     ".perch",
-    "AGENTS.md",
-    "CLAUDE.md",
   ]
 
   /// 允許讀取與寫入之 .env 範本檔後綴
@@ -143,7 +141,7 @@ public struct SafePathResolver: Sendable {
     return resolvedURL
   }
 
-  /// 解析寫入路徑，額外攔截延遲執行注入目標 (I2: .git, .vscode, .envrc, AGENTS.md) 與機密檔 (.env)
+  /// 解析寫入路徑，額外攔截延遲執行注入目標 (I2: .git, .vscode, .envrc 等) 與機密檔 (.env)
   public func resolveForWrite(path: String) throws -> URL {
     let resolvedURL = try resolve(path: path)
     let components = relativeComponents(for: resolvedURL)

@@ -164,11 +164,11 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
       "(allow file-read* file-write* (subpath \"\(Self.escapeSBPLString($0))\"))"
     }.joined(separator: "\n")
 
-    // I2: 保護 Workspace 內的延遲執行與設定檔 (.git, .vscode, .idea, .github, .husky, .envrc, .perch, .agents, AGENTS.md, CLAUDE.md)
+    // I2: 保護 Workspace 內的延遲執行與設定檔 (.git, .vscode, .idea, .github, .husky, .envrc, .perch)
     let protectedWriteClauses = workspacePaths.map { ws -> String in
       let esc = Self.escapeSBPLRegex(ws)
       return
-        "(deny file-write* (regex #\"^\(esc)/(.*/)?(\\.git|\\.vscode|\\.idea|\\.github|\\.husky|\\.envrc|\\.perch|\\.agents|AGENTS\\.md|CLAUDE\\.md)(/.*)?$\"))"
+        "(deny file-write* (regex #\"^\(esc)/(.*/)?(\\.git|\\.vscode|\\.idea|\\.github|\\.husky|\\.envrc|\\.perch)(/.*)?$\"))"
     }.joined(separator: "\n")
 
     // H8: 阻擋讀取或寫入 Workspace 內的 .env 機密檔（放行 .env.example 等範本）与私鑰
@@ -248,7 +248,7 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
         (literal "/tmp"))
       \(ancestorMetadataClauses)
 
-      ;; I2 / H8: 保護 Workspace 內敏感憑證與延遲執行路徑 (.git, .vscode, .envrc, AGENTS.md, .env)
+      ;; I2 / H8: 保護 Workspace 內敏感憑證與延遲執行路徑 (.git, .vscode, .envrc, .env)
       \(protectedWriteClauses)
       \(envProtectionClauses)
       """
