@@ -88,4 +88,76 @@ struct CommandMenuTests {
     #expect(menu.isVisible)
     #expect(menu.filteredCommands.contains { $0.name == "/skills" })
   }
+
+  // MARK: - @ 檔案附加自動補完測試
+
+  @Test("✅ 輸入 '@' 觸發檔案附加選單並列出所有 Workspace 檔案")
+  func testMenuActivationOnAt() {
+    var menu = CommandMenuState()
+    menu.setFileItems(["README.md", "Sources/PerchCLI/PerchCommand.swift"])
+    #expect(!menu.isVisible)
+
+    menu.update(query: "@")
+    #expect(menu.isVisible)
+    #expect(menu.filteredCommands.count == 2)
+    #expect(menu.selectedIndex == 0)
+    #expect(menu.selectedCommand?.name == "README.md")
+    #expect(menu.activeTrigger == .file)
+  }
+
+  @Test("✅ 輸入 '@S' 正確過濾至相符檔案")
+  func testMenuFilteringOnAt() {
+    var menu = CommandMenuState()
+    menu.setFileItems([
+      "Sources/PerchCLI/PerchCommand.swift",
+      "Sources/PerchCLI/UI/CommandMenu.swift",
+      "README.md",
+    ])
+    menu.update(query: "@S")
+    #expect(menu.isVisible)
+    // 兩個以 S 開頭的檔案：Sources/...
+    #expect(menu.filteredCommands.count == 2)
+    #expect(menu.activeTrigger == .file)
+  }
+
+  @Test("✅ @ 檔案補完提供相應的插入字串 (insertText)")
+  func testTabCompletionOnAt() {
+    var menu = CommandMenuState()
+    menu.setFileItems(["README.md", "Package.swift"])
+    menu.update(query: "@R")
+    #expect(menu.isVisible)
+    let selected = menu.selectedCommand
+    #expect(selected != nil)
+    #expect(selected?.name == "README.md")
+    #expect(selected?.insertText == "@README.md ")
+  }
+
+  @Test("✅ 一般 '/' 指令不會與 '@' 檔案選單混淆")
+  func testAtDoesNotInterfereWithSlash() {
+    var menu = CommandMenuState()
+    menu.setFileItems(["README.md"])
+    menu.update(query: "/")
+    #expect(menu.isVisible)
+    #expect(menu.activeTrigger == .command)
+    #expect(menu.filteredCommands.contains { $0.name == "/model" })
+
+    menu.update(query: "@")
+    #expect(menu.isVisible)
+    #expect(menu.activeTrigger == .file)
+    #expect(menu.filteredCommands.contains { $0.name == "README.md" })
+  }
+
+  @Test("✅ 清空查詢後選單隱藏並重設觸發模式")
+  func testMenuHiddenAfterClearingQuery() {
+    var menu = CommandMenuState()
+    menu.setFileItems(["README.md"])
+    menu.update(query: "@")
+    #expect(menu.isVisible)
+    #expect(menu.activeTrigger == .file)
+
+    menu.update(query: "hello")
+    #expect(!menu.isVisible)
+    #expect(menu.filteredCommands.isEmpty)
+    #expect(menu.activeTrigger == .none)
+  }
 }

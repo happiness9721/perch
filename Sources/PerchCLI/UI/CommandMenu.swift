@@ -14,9 +14,18 @@ public struct PerchCommandItem: Sendable, Equatable {
 
 public struct CommandMenuState: Sendable, Equatable {
   public var allCommands: [PerchCommandItem]
+  public var allFileItems: [PerchCommandItem]
   public private(set) var filteredCommands: [PerchCommandItem]
   public private(set) var selectedIndex: Int
   public private(set) var isVisible: Bool
+  /// 目前選單觸發模式："/" 指令 或 "@" 檔案
+  public private(set) var activeTrigger: Trigger = .none
+
+  public enum Trigger: Sendable, Equatable {
+    case none
+    case command
+    case file
+  }
 
   public static let defaultCommands: [PerchCommandItem] = [
     PerchCommandItem(
@@ -103,9 +112,11 @@ public struct CommandMenuState: Sendable, Equatable {
 
   public init(commands: [PerchCommandItem] = defaultCommands) {
     self.allCommands = commands
+    self.allFileItems = []
     self.filteredCommands = commands
     self.selectedIndex = 0
     self.isVisible = false
+    self.activeTrigger = .none
   }
 
   public mutating func addCommands(_ commands: [PerchCommandItem]) {
@@ -117,14 +128,51 @@ public struct CommandMenuState: Sendable, Equatable {
     filteredCommands = allCommands
   }
 
+  /// 設定可用於自動補完的檔案清單（相對於 Workspace 的相對路徑）
+  /// 選單顯示的 `name` 僅為純檔案路徑（不含 `@`），`@` 僅作為觸發字元與插入文字使用。
+  public mutating func setFileItems(_ files: [String]) {
+    self.allFileItems = files.map {
+      PerchCommandItem(
+        name: $0,
+        description: "Workspace file",
+        insertText: "@\($0) "
+      )
+    }
+  }
+
   public mutating func update(query: String) {
     let trimmed = query.trimmingCharacters(in: .whitespaces)
+
+    // 檢查觸發字元
+    if trimmed.hasPrefix("@") {
+      activeTrigger = .file
+      if trimmed == "@" {
+        // 顯示所有檔案
+        filteredCommands = allFileItems
+      } else {
+        let lowerQuery = trimmed.lowercased()
+        // 查詢字串包含前導 "@"，比較時去掉 name 與 query 的觸發字元前綴
+        let fileQuery = lowerQuery.dropFirst()
+        filteredCommands = allFileItems.filter { item in
+          item.name.lowercased().hasPrefix(fileQuery)
+        }
+      }
+      isVisible = !filteredCommands.isEmpty
+      if selectedIndex >= filteredCommands.count {
+        selectedIndex = max(0, filteredCommands.count - 1)
+      }
+      return
+    }
+
     guard trimmed.hasPrefix("/") else {
       isVisible = false
       filteredCommands = []
       selectedIndex = 0
+      activeTrigger = .none
       return
     }
+
+    activeTrigger = .command
 
     if trimmed == "/" {
       // Only show top-level commands without sub-arguments
