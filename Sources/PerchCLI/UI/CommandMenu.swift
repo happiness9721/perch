@@ -151,10 +151,25 @@ public struct CommandMenuState: Sendable, Equatable {
         filteredCommands = allFileItems
       } else {
         let lowerQuery = trimmed.lowercased()
-        // 查詢字串包含前導 "@"，比較時去掉 name 與 query 的觸發字元前綴
+        // 查詢字串包含前導 "@"，比較時去掉觸發字元前綴
         let fileQuery = lowerQuery.dropFirst()
+
         filteredCommands = allFileItems.filter { item in
-          item.name.lowercased().hasPrefix(fileQuery)
+          let lowerName = item.name.lowercased()
+
+          // 1. 完整路徑前綴匹配（向後相容：可一層一層輸入目錄路徑）
+          if lowerName.hasPrefix(fileQuery) {
+            return true
+          }
+
+          // 2. 檔名片段匹配（新增：可直接輸入檔名片段，不需從根目錄開始）
+          // 例如輸入 "@PerchCommand" 即可匹配 "Sources/PerchCLI/PerchCommand.swift"
+          let fileName = URL(fileURLWithPath: item.name).lastPathComponent.lowercased()
+          if fileName.contains(fileQuery) {
+            return true
+          }
+
+          return false
         }
       }
       isVisible = !filteredCommands.isEmpty

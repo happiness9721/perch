@@ -95,9 +95,14 @@ public enum PerchTheme {
       let absoluteIndex = startIndex + relativeIndex
       let isSelected = absoluteIndex == menu.selectedIndex
       let pointer = isSelected ? "❯".cyan.bold : " "
-      let namePart = item.name.padding(toLength: 18, withPad: " ", startingAt: 0)
-      let nameStyled = isSelected ? namePart.bold.cyan : namePart.bold
-      let descMaxLen = max(0, maxCols - 26)
+
+      // 名稱不再固定寬度，採用實際長度，讓子選單寬度可延伸至滿版
+      let nameStyled = isSelected ? item.name.bold.cyan : item.name.bold
+
+      // 計算可用於描述的剩餘寬度：扣除前綴、指標、名稱與分隔空格
+      let prefixLen = 5  // "   ❯ " 的固定長度（不計 ANSI 轉義）
+      let nameLen = item.name.count
+      let descMaxLen = max(0, maxCols - prefixLen - nameLen - 1)
       let desc = String(item.description.prefix(descMaxLen)).dim
       let row = "   \(pointer) \(nameStyled) \(desc)"
       result.append(row)

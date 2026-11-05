@@ -132,6 +132,32 @@ struct CommandMenuTests {
     #expect(selected?.insertText == "@README.md ")
   }
 
+  @Test("✅ 可直接輸入檔名片段進行 @ 檔案自動補完（不需從根目錄開始）")
+  func testAtFilenameFragmentMatching() {
+    var menu = CommandMenuState()
+    menu.setFileItems([
+      "Sources/PerchCLI/PerchCommand.swift",
+      "Sources/PerchCLI/UI/CommandMenu.swift",
+      "README.md",
+    ])
+    // 輸入檔名片段（非路徑前綴），應能匹配到對應檔案
+    menu.update(query: "@PerchCommand")
+    #expect(menu.isVisible)
+    #expect(menu.activeTrigger == .file)
+    #expect(menu.filteredCommands.contains { $0.name == "Sources/PerchCLI/PerchCommand.swift" })
+    #expect(!menu.filteredCommands.contains { $0.name == "README.md" })
+
+    // 輸入副檔名片段也應能匹配
+    menu.update(query: "@.swift")
+    #expect(menu.isVisible)
+    #expect(menu.filteredCommands.count == 2)
+
+    // 輸入不存在的檔名片段，選單應隱藏
+    menu.update(query: "@NonExistentFile")
+    #expect(!menu.isVisible)
+    #expect(menu.filteredCommands.isEmpty)
+  }
+
   @Test("✅ 一般 '/' 指令不會與 '@' 檔案選單混淆")
   func testAtDoesNotInterfereWithSlash() {
     var menu = CommandMenuState()
