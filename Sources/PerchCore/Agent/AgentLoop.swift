@@ -98,8 +98,21 @@ public actor AgentLoop {
       var consecutiveTimeouts = 0
 
       while step < maxSteps {
+        // 取消檢查點：若任務被使用者中斷（例如切換視窗、按 ESC），立即結束並拋出 CancellationError
+        if Task.isCancelled {
+          onEvent(.modelThinkingFinished)
+          throw CancellationError()
+        }
+
         step += 1
         onEvent(.modelThinkingStarted)
+
+        // 取消檢查點：模型請求前確認任務仍有效
+        if Task.isCancelled {
+          onEvent(.modelThinkingFinished)
+          throw CancellationError()
+        }
+
         var response: ModelResponse?
 
         // 構建僅於當前輪次發送給模型的訊息陣列（動態注入模式指引，不污染永久歷程）
@@ -152,6 +165,12 @@ public actor AgentLoop {
           }
         }
 
+        // 取消檢查點：模型請求期間若任務被中斷，立即結束
+        if Task.isCancelled {
+          onEvent(.modelThinkingFinished)
+          throw CancellationError()
+        }
+
         onEvent(.modelThinkingFinished)
         guard let response else { break }
 
@@ -186,6 +205,12 @@ public actor AgentLoop {
             }
             onEvent(.toolCallStarted(toolName: call.name, summary: summary))
 
+            // 取消檢查點：工具執行前確認任務仍有效
+            if Task.isCancelled {
+              onEvent(.modelThinkingFinished)
+              throw CancellationError()
+            }
+
             let start = clock.now
             let result: ToolResult
             if isReadOnly
@@ -203,6 +228,12 @@ public actor AgentLoop {
               } catch {
                 result = .failure("\(error)")
               }
+            }
+
+            // 取消檢查點：工具執行期間若任務被中斷，立即結束
+            if Task.isCancelled {
+              onEvent(.modelThinkingFinished)
+              throw CancellationError()
             }
 
             let elapsed = clock.now - start
