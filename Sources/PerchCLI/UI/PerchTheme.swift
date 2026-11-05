@@ -313,8 +313,13 @@ public enum PerchTheme {
     return formatted.joined(separator: "\n")
   }
 
-  public static func tokenSummaryString(_ usage: TokenUsage) -> String {
-    return "⚡ tokens: ".yellow.bold + usage.summaryString.dim
+  public static func tokenSummaryString(_ usage: TokenUsage, maxCols: Int = 80) -> String {
+    let label = "⚡ tokens: "
+    let summary = usage.summaryString
+    let plain = label + summary
+    let width = plain.displayWidth
+    let padding = max(0, maxCols - width)
+    return String(repeating: " ", count: padding) + label.yellow.bold + summary.dim
   }
 
   // MARK: - Legacy Fullscreen (retained for backward compatibility)

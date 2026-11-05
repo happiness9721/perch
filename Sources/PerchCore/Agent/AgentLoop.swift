@@ -46,6 +46,7 @@ public actor AgentLoop {
   public private(set) var latestTurnUsage: TokenUsage?
   public private(set) var cumulativeUsage: TokenUsage = TokenUsage()
   public private(set) var lastTurnWasReadOnly: Bool = false
+  public private(set) var previousTurnMessagesCount: Int? = nil
 
   public init(
     context: ToolContext,
@@ -75,153 +76,174 @@ public actor AgentLoop {
     let previousTurnWasReadOnly = lastTurnWasReadOnly
     lastTurnWasReadOnly = isReadOnly
 
-    // 永久對話歷史儲存乾淨的使用者原始輸入，不被唯讀模式標記污染上下文
-    let userMsgIndex = messages.count
-    messages.append(ChatMessage(role: .user, content: prompt))
+    let snapshotMessages = messages
 
-    var step = 0
-    let clock = ContinuousClock()
+    do {
+      // 永久對話歷史儲存乾淨的使用者原始輸入，不被唯讀模式標記污染上下文
+      let userMsgIndex = messages.count
+      messages.append(ChatMessage(role: .user, content: prompt))
 
-    // Filter available tools if in read-only mode
-    let availableTools =
-      isReadOnly
-      ? registry.tools.filter { $0.name == "read" || $0.name == "view_file" }
-      : registry.tools
+      var step = 0
+      let clock = ContinuousClock()
 
-    var consecutiveTimeouts = 0
+      // Filter available tools if in read-only mode
+      let availableTools =
+        isReadOnly
+        ? registry.tools.filter { $0.name == "read" || $0.name == "view_file" }
+        : registry.tools
 
-    while step < maxSteps {
-      step += 1
-      onEvent(.modelThinkingStarted)
-      var response: ModelResponse?
+      var consecutiveTimeouts = 0
 
-      // 構建僅於當前輪次發送給模型的訊息陣列（動態注入模式指引，不污染永久歷程）
-      var messagesToSend = messages
-      if isReadOnly {
-        messagesToSend[userMsgIndex] = ChatMessage(
-          role: .user,
-          content:
-            "【READ-ONLY ASK MODE: You cannot modify or create files in this turn. Use only read to answer.】\n"
-            + prompt
-        )
-      } else if previousTurnWasReadOnly {
-        messagesToSend[userMsgIndex] = ChatMessage(
-          role: .user,
-          content:
-            "【STANDARD MODE: Full read and write tools (read, write, edit, bash) are now active. You may modify files as requested.】\n"
-            + prompt
-        )
-      }
+      while step < maxSteps {
+        step += 1
+        onEvent(.modelThinkingStarted)
+        var response: ModelResponse?
 
-      while true {
-        do {
-          response = try await client.generateResponse(
-            messages: messagesToSend, tools: availableTools)
-          consecutiveTimeouts = 0
-          break
-        } catch {
-          if error.isTimeout {
-            consecutiveTimeouts += 1
-            if consecutiveTimeouts < maxConsecutiveTimeouts {
-              onEvent(
-                .modelRetry(
-                  attempt: consecutiveTimeouts,
-                  maxRetries: maxConsecutiveTimeouts,
-                  reason: "連線請求逾時"
-                ))
-              if retryDelayNanoseconds > 0 {
-                try? await Task.sleep(nanoseconds: retryDelayNanoseconds)
+        // 構建僅於當前輪次發送給模型的訊息陣列（動態注入模式指引，不污染永久歷程）
+        var messagesToSend = messages
+        if isReadOnly {
+          messagesToSend[userMsgIndex] = ChatMessage(
+            role: .user,
+            content:
+              "【READ-ONLY ASK MODE: You cannot modify or create files in this turn. Use only read to answer.】\n"
+              + prompt
+          )
+        } else if previousTurnWasReadOnly {
+          messagesToSend[userMsgIndex] = ChatMessage(
+            role: .user,
+            content:
+              "【STANDARD MODE: Full read and write tools (read, write, edit, bash) are now active. You may modify files as requested.】\n"
+              + prompt
+          )
+        }
+
+        while true {
+          do {
+            response = try await client.generateResponse(
+              messages: messagesToSend, tools: availableTools)
+            consecutiveTimeouts = 0
+            break
+          } catch {
+            if error.isTimeout {
+              consecutiveTimeouts += 1
+              if consecutiveTimeouts < maxConsecutiveTimeouts {
+                onEvent(
+                  .modelRetry(
+                    attempt: consecutiveTimeouts,
+                    maxRetries: maxConsecutiveTimeouts,
+                    reason: "連線請求逾時"
+                  ))
+                if retryDelayNanoseconds > 0 {
+                  try? await Task.sleep(nanoseconds: retryDelayNanoseconds)
+                }
+                continue
+              } else {
+                onEvent(.modelThinkingFinished)
+                let target = (client as? OpenAIClient)?.baseUrl ?? client.name
+                throw PerchAPIError.requestTimeout(url: target, attempts: consecutiveTimeouts)
               }
-              continue
             } else {
               onEvent(.modelThinkingFinished)
-              let target = (client as? OpenAIClient)?.baseUrl ?? client.name
-              throw PerchAPIError.requestTimeout(url: target, attempts: consecutiveTimeouts)
+              throw error
             }
-          } else {
-            onEvent(.modelThinkingFinished)
-            throw error
           }
         }
-      }
 
-      onEvent(.modelThinkingFinished)
-      guard let response else { break }
+        onEvent(.modelThinkingFinished)
+        guard let response else { break }
 
-      if let usage = client.latestUsage {
-        latestTurnUsage = usage
-        cumulativeUsage = cumulativeUsage + usage
-        onEvent(.usageRecorded(usage))
-      }
+        if let usage = client.latestUsage {
+          latestTurnUsage = usage
+          cumulativeUsage = cumulativeUsage + usage
+          onEvent(.usageRecorded(usage))
+        }
 
-      switch response {
-      case .message(let text):
-        messages.append(ChatMessage(role: .assistant, content: text))
-        onEvent(.assistantMessage(text))
-        return text
+        switch response {
+        case .message(let text):
+          messages.append(ChatMessage(role: .assistant, content: text))
+          onEvent(.assistantMessage(text))
+          previousTurnMessagesCount = snapshotMessages.count
+          return text
 
-      case .toolCalls(let calls):
-        messages.append(ChatMessage(role: .assistant, content: "", toolCalls: calls))
+        case .toolCalls(let calls):
+          messages.append(ChatMessage(role: .assistant, content: "", toolCalls: calls))
 
-        for call in calls {
-          let summary: String
-          if let p = call.arguments["path"] as? String {
-            summary = p
-          } else if let cmd = call.arguments["command"] as? String {
-            summary = cmd
-          } else {
-            summary = call.arguments.values.map { "\($0)" }.joined(separator: " ")
-          }
-          onEvent(.toolCallStarted(toolName: call.name, summary: summary))
+          for call in calls {
+            let summary: String
+            if let p = call.arguments["path"] as? String {
+              summary = p
+            } else if let cmd = call.arguments["command"] as? String {
+              summary = cmd
+            } else {
+              summary = call.arguments.values.map { "\($0)" }.joined(separator: " ")
+            }
+            onEvent(.toolCallStarted(toolName: call.name, summary: summary))
 
-          let start = clock.now
-          let result: ToolResult
-          if isReadOnly
-            && (call.name == "write" || call.name == "edit" || call.name == "bash"
-              || call.name == "write_file")
-          {
-            result = .failure("Tool '\(call.name)' is prohibited in /ask read-only mode.")
-          } else {
-            do {
-              result = try await registry.execute(
+            let start = clock.now
+            let result: ToolResult
+            if isReadOnly
+              && (call.name == "write" || call.name == "edit" || call.name == "bash"
+                || call.name == "write_file")
+            {
+              result = .failure("Tool '\(call.name)' is prohibited in /ask read-only mode.")
+            } else {
+              do {
+                result = try await registry.execute(
+                  toolName: call.name,
+                  arguments: call.arguments,
+                  context: context
+                )
+              } catch {
+                result = .failure("\(error)")
+              }
+            }
+
+            let elapsed = clock.now - start
+            let ms = Int(
+              elapsed.components.seconds * 1000
+                + elapsed.components.attoseconds / 1_000_000_000_000_000)
+
+            let isFullRead =
+              (call.name == "read" || call.name == "view_file")
+              && (call.arguments["start_line"] == nil && call.arguments["end_line"] == nil
+                && call.arguments["startLine"] == nil && call.arguments["endLine"] == nil)
+
+            onEvent(
+              .toolCallFinished(
                 toolName: call.name,
-                arguments: call.arguments,
-                context: context
-              )
-            } catch {
-              result = .failure("\(error)")
-            }
+                success: result.success,
+                output: result.output,
+                durationMs: ms,
+                isFullRead: isFullRead
+              ))
+
+            messages.append(
+              ChatMessage(
+                role: .tool,
+                content: result.output,
+                toolCallId: call.id
+              ))
           }
-
-          let elapsed = clock.now - start
-          let ms = Int(
-            elapsed.components.seconds * 1000
-              + elapsed.components.attoseconds / 1_000_000_000_000_000)
-
-          let isFullRead =
-            (call.name == "read" || call.name == "view_file")
-            && (call.arguments["start_line"] == nil && call.arguments["end_line"] == nil
-              && call.arguments["startLine"] == nil && call.arguments["endLine"] == nil)
-
-          onEvent(
-            .toolCallFinished(
-              toolName: call.name,
-              success: result.success,
-              output: result.output,
-              durationMs: ms,
-              isFullRead: isFullRead
-            ))
-
-          messages.append(
-            ChatMessage(
-              role: .tool,
-              content: result.output,
-              toolCallId: call.id
-            ))
         }
       }
-    }
 
-    return "Max turn steps exceeded."
+      previousTurnMessagesCount = snapshotMessages.count
+      return "Max turn steps exceeded."
+    } catch {
+      messages = snapshotMessages
+      lastTurnWasReadOnly = previousTurnWasReadOnly
+      previousTurnMessagesCount = nil
+      throw error
+    }
+  }
+
+  @discardableResult
+  public func rollbackLastTurn() -> Bool {
+    guard let count = previousTurnMessagesCount, count <= messages.count else {
+      return false
+    }
+    messages = Array(messages.prefix(count))
+    previousTurnMessagesCount = nil
+    return true
   }
 }

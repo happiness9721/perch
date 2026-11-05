@@ -615,7 +615,8 @@ struct InteractiveCommand: AsyncParsableCommand {
               session.currentContextTokens = usage.totalTokens
               session.cumulativeTokens = session.cumulativeTokens + usage
               if session.isTokensEnabled {
-                session.printAbovePrompt(PerchTheme.tokenSummaryString(usage))
+                let cols = TerminalWindow.size().cols
+                session.printAbovePrompt(PerchTheme.tokenSummaryString(usage, maxCols: cols))
               }
 
             case .toolCallStarted(let name, let summary):
@@ -1066,7 +1067,8 @@ private func handleAgentEvent(_ event: AgentEvent, isTokensEnabled: Bool = false
 
   case .usageRecorded(let usage):
     if isTokensEnabled {
-      print(PerchTheme.tokenSummaryString(usage))
+      let cols = TerminalWindow.size().cols
+      print(PerchTheme.tokenSummaryString(usage, maxCols: cols))
     }
 
   case .toolCallStarted(let name, let summary):
