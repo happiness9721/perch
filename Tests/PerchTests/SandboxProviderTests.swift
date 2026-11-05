@@ -207,12 +207,16 @@ struct SandboxProviderTests {
       #expect(try runInSeatbelt("cat .env") != 0)
       #expect(try runInSeatbelt("cat .env.example") == 0)
 
-      // 2. 寫入 .git/hooks 或 .envrc 應遭阻擋，但 AGENTS.md 應允許寫入
+      // 2. 寫入 .git/hooks, .git/config 或 .envrc 應遭阻擋，但 AGENTS.md 應允許寫入
       #expect(try runInSeatbelt("mkdir -p .git/hooks && echo x > .git/hooks/pre-commit") != 0)
+      #expect(try runInSeatbelt("echo hacked > .git/config") != 0)
       #expect(try runInSeatbelt("echo hacked > .envrc") != 0)
       #expect(try runInSeatbelt("echo 'updated guidelines' > AGENTS.md") == 0)
 
-      // 3. 寫入外部 /tmp 應遭阻擋
+      // 3. Git 正常操作（如建立 .git/index.lock 與寫入索引）應被允許
+      #expect(try runInSeatbelt("touch .git/index.lock && rm -f .git/index.lock") == 0)
+
+      // 4. 寫入外部 /tmp 應遭阻擋
       let tmpProbe = "/tmp/perch_sbx_probe_\(UUID().uuidString)"
       defer { try? FileManager.default.removeItem(atPath: tmpProbe) }
       #expect(try runInSeatbelt("echo x > \(tmpProbe)") != 0)

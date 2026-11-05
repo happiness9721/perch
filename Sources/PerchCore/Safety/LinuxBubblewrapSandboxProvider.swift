@@ -64,13 +64,26 @@ public struct LinuxBubblewrapSandboxProvider: SandboxProvider {
       "--chdir", canonicalWorkspace,
     ]
 
-    // I2: 若 Workspace 內存在受保護的延遲執行路徑 (.git, .vscode 等)，將其覆蓋掛載為唯讀
-    for protectedName in SafePathResolver.protectedWriteComponentNames.sorted() {
-      let protectedURL = URL(fileURLWithPath: canonicalWorkspace).appendingPathComponent(
-        protectedName)
-      if FileManager.default.fileExists(atPath: protectedURL.path) {
-        arguments.append(contentsOf: ["--ro-bind", protectedURL.path, protectedURL.path])
+    // I2: 若 Workspace 內存在受保護的延遲執行路徑 (.git/hooks, .git/config, .vscode 等)，將其覆蓋掛載為唯讀
+    // 注意：放行 .git 其餘檔案（如 .git/index.lock, .git/objects），允許正常的 git 指令運作
+    var protectedPaths: [String] = []
+    let gitURL = URL(fileURLWithPath: canonicalWorkspace).appendingPathComponent(".git")
+    let gitHooksURL = gitURL.appendingPathComponent("hooks")
+    let gitConfigURL = gitURL.appendingPathComponent("config")
+    if FileManager.default.fileExists(atPath: gitHooksURL.path) {
+      protectedPaths.append(gitHooksURL.path)
+    }
+    if FileManager.default.fileExists(atPath: gitConfigURL.path) {
+      protectedPaths.append(gitConfigURL.path)
+    }
+    for protectedName in [".vscode", ".idea", ".github", ".husky", ".envrc", ".perch"] {
+      let u = URL(fileURLWithPath: canonicalWorkspace).appendingPathComponent(protectedName)
+      if FileManager.default.fileExists(atPath: u.path) {
+        protectedPaths.append(u.path)
       }
+    }
+    for p in protectedPaths.sorted() {
+      arguments.append(contentsOf: ["--ro-bind", p, p])
     }
 
     arguments.append(contentsOf: ["/bin/sh", "-c", command])
