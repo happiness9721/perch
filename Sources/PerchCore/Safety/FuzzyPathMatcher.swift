@@ -16,6 +16,17 @@ public struct FuzzyPathMatcher {
     self.maxSearchDepth = maxSearchDepth
   }
 
+  /// 收集 Workspace 內所有一般檔案的相對路徑（排除隱藏目錄與常見建構產出目錄）
+  /// - Returns: 相對於 Workspace 的檔案相對路徑陣列
+  public func listAllRegularFileRelativePaths() -> [String] {
+    let allFiles = collectRegularFiles(in: workspaceURL, currentDepth: 0)
+    return allFiles.compactMap { fileURL -> String? in
+      let rel = relativePath(from: workspaceURL, to: fileURL)
+      guard rel != "." else { return nil }
+      return rel
+    }.sorted()
+  }
+
   /// 針對給定的目標路徑，在 Workspace 內尋找相似的檔案路徑建議
   /// - Parameter targetPath: 原始請求的路徑（相對或絕對）
   /// - Returns: 依相似度排序的建議路徑陣列（相對於 Workspace 的相對路徑）

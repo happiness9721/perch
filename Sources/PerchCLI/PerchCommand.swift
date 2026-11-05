@@ -162,6 +162,10 @@ final class InteractiveSession: @unchecked Sendable {
   var isExecuting: Bool = false
   var executionStatus: String? = nil
   var queuedPrompt: String? = nil
+  /// 已附加的檔案相對路徑清單（@ 檔案附加功能）
+  var attachedFiles: [String] = []
+  /// 已附加檔案的內容快取（相對路徑 -> 檔案內容）
+  var attachedFileContents: [String: String] = [:]
   private let lock = NSLock()
 
   init(
@@ -255,6 +259,67 @@ final class InteractiveSession: @unchecked Sendable {
       isLastOutputExpanded: expanded,
       state: &promptState
     )
+  }
+
+  // MARK: - File Attachment (@ 檔案附加)
+
+  /// 掃描 Workspace 內的一般檔案並填入命令選單供 @ 自動補完使用
+  func refreshFileAttachments() {
+    let matcher = FuzzyPathMatcher(workspaceURL: context.workspaceURL)
+    let files = matcher.listAllRegularFileRelativePaths()
+    commandMenu.setFileItems(files)
+  }
+
+  /// 將指定相對路徑的檔案加入附加清單，並讀取內容快取
+  func attachFile(_ relativePath: String) {
+    guard !attachedFiles.contains(relativePath) else { return }
+
+    // 使用 SafePathResolver 確保路徑不逃逸 Workspace 邊界
+    let fileURL: URL
+    do {
+      fileURL = try context.pathResolver.resolve(path: relativePath)
+    } catch {
+      // 路徑不安全或不存在，不附加
+      return
+    }
+
+    guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+
+    do {
+      let data = try Data(contentsOf: fileURL)
+      let text = String(data: data, encoding: .utf8) ?? "(無法以 UTF-8 解碼)"
+      attachedFiles.append(relativePath)
+      attachedFileContents[relativePath] = text
+    } catch {
+      attachedFiles.append(relativePath)
+      attachedFileContents[relativePath] = "(讀取失敗：\(error.localizedDescription))"
+    }
+  }
+
+  /// 移除指定相對路徑的附加檔案
+  func detachFile(_ relativePath: String) {
+    attachedFiles.removeAll { $0 == relativePath }
+    attachedFileContents.removeValue(forKey: relativePath)
+  }
+
+  /// 清空所有附加檔案
+  func clearAttachedFiles() {
+    attachedFiles.removeAll()
+    attachedFileContents.removeAll()
+  }
+
+  /// 將附加檔案內容前置於提示文字，供模型參考
+  func buildPromptWithAttachments(_ userPrompt: String) -> String {
+    guard !attachedFiles.isEmpty else { return userPrompt }
+
+    var parts: [String] = []
+    parts.append("以下是使用者附加的檔案內容（請參考後續提示）：")
+    for rel in attachedFiles {
+      let content = attachedFileContents[rel] ?? "(內容讀取失敗)"
+      parts.append("\n--- 檔案：\(rel) ---\n\(content)\n--- 結束：\(rel) ---")
+    }
+    parts.append("\n使用者提示：\n\(userPrompt)")
+    return parts.joined(separator: "\n")
   }
 
   func printAbovePrompt(_ text: String) {
@@ -524,6 +589,9 @@ struct InteractiveCommand: AsyncParsableCommand {
     }
     session.commandMenu.addCommands(skillItems)
 
+    // 初始化 @ 檔案附加自動補完清單
+    session.refreshFileAttachments()
+
     let registry = ToolRegistry.createDefault()
     let initialLoop = AgentLoop(
       context: context,
@@ -746,6 +814,10 @@ struct InteractiveCommand: AsyncParsableCommand {
           session.textInput.insertCharacter(ch)
           if !session.isExecuting {
             session.commandMenu.update(query: session.textInput.currentLine)
+            // 若輸入 @，自動刷新檔案清單供 @ 自動補完使用
+            if session.textInput.currentLine.hasPrefix("@") {
+              session.refreshFileAttachments()
+            }
           }
           session.renderPrompt()
 
@@ -753,6 +825,9 @@ struct InteractiveCommand: AsyncParsableCommand {
           session.textInput.insertText(text)
           if !session.isExecuting {
             session.commandMenu.update(query: session.textInput.currentLine)
+            if session.textInput.currentLine.hasPrefix("@") {
+              session.refreshFileAttachments()
+            }
           }
           session.renderPrompt()
 
@@ -901,6 +976,19 @@ struct InteractiveCommand: AsyncParsableCommand {
           session.recordInput(submitted)
           session.textInput.clear()
           session.commandMenu.hide()
+
+          // 處理 @ 檔案附加：若提示文字以 @ 開頭，將該檔案加入附加清單
+          if submitted.hasPrefix("@") {
+            let relPath = String(submitted.dropFirst(1)).trimmingCharacters(
+              in: .whitespacesAndNewlines)
+            if !relPath.isEmpty {
+              session.attachFile(relPath)
+              session.printAbovePrompt(
+                "  [附加檔案：\(relPath)]".cyan)
+              session.renderPrompt()
+              continue
+            }
+          }
 
           if submitted == "exit" || submitted == "quit" || submitted == "/exit"
             || submitted == "/quit"
@@ -1063,12 +1151,15 @@ struct InteractiveCommand: AsyncParsableCommand {
                   Ctrl+U                  - Delete current line
                   Ctrl+O                  - Expand or collapse last tool output
                   Ctrl+C / Ctrl+D         - Interrupt running task or exit
+                Attachments:
+                  @<file>                 - 附加 Workspace 檔案（支援 Tab 自動補完，可參照 / 作法）
               """
             session.printAbovePrompt(helpText)
             continue
           }
 
-          executeTurn(prompt: submitted)
+          let finalPrompt = session.buildPromptWithAttachments(submitted)
+          executeTurn(prompt: finalPrompt)
 
         case .unknown:
           break
