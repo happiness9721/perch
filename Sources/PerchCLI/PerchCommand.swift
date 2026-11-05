@@ -343,6 +343,46 @@ final class InteractiveSession: @unchecked Sendable {
     return parts.joined(separator: "\n")
   }
 
+  /// 從輸入文字中提取所有 @路徑 標記的相對路徑（不含 @ 字元）
+  /// 例如輸入 "請看 @README.md 和 @Sources/Foo.swift" 會回傳 ["README.md", "Sources/Foo.swift"]
+  func extractAttachedFilePaths(from text: String) -> [String] {
+    var paths: [String] = []
+    let nsText = text as NSString
+    var searchRange = NSRange(location: 0, length: nsText.length)
+
+    while searchRange.location < nsText.length {
+      let atRange = nsText.range(of: "@", options: [], range: searchRange)
+      guard atRange.location != NSNotFound else { break }
+
+      let pathStart = atRange.location + atRange.length
+      guard pathStart < nsText.length else { break }
+
+      // 讀取直到空白、換行或結尾為止
+      var pathEnd = pathStart
+      while pathEnd < nsText.length {
+        let char = nsText.character(at: pathEnd)
+        switch char {
+        case 0x0020, 0x0009, 0x000A, 0x000D:  // space, tab, LF, CR
+          break
+        default:
+          pathEnd += 1
+          continue
+        }
+        break
+      }
+
+      let relPath = nsText.substring(
+        with: NSRange(location: pathStart, length: pathEnd - pathStart))
+      if !relPath.isEmpty {
+        paths.append(relPath)
+      }
+
+      searchRange = NSRange(location: pathEnd, length: nsText.length - pathEnd)
+    }
+
+    return paths
+  }
+
   func printAbovePrompt(_ text: String) {
     guard isInteractive else {
       print(text)
@@ -1021,17 +1061,20 @@ struct InteractiveCommand: AsyncParsableCommand {
           session.textInput.clear()
           session.commandMenu.hide()
 
-          // 處理 @ 檔案附加：若提示文字以 @ 開頭，將該檔案加入附加清單
-          if submitted.hasPrefix("@") {
-            let relPath = String(submitted.dropFirst(1)).trimmingCharacters(
-              in: .whitespacesAndNewlines)
-            if !relPath.isEmpty {
+          // 處理 @ 檔案附加：掃描整段輸入文字中所有的 @路徑 標記，
+          // 將對應檔案加入附加清單（按 Tab 補完路徑後，連同文字一起送出即可）
+          let atPaths = session.extractAttachedFilePaths(from: submitted)
+          var newlyAttached: [String] = []
+          for relPath in atPaths {
+            if !session.attachedFiles.contains(relPath) {
               session.attachFile(relPath)
-              session.printAbovePrompt(
-                "  [附加檔案：\(relPath)]".cyan)
-              session.renderPrompt()
-              continue
+              newlyAttached.append(relPath)
             }
+          }
+          if !newlyAttached.isEmpty {
+            session.printAbovePrompt(
+              "  [附加檔案：\(newlyAttached.joined(separator: ", "))]".cyan)
+            session.renderPrompt()
           }
 
           if submitted == "exit" || submitted == "quit" || submitted == "/exit"

@@ -183,6 +183,16 @@ public struct TextInputState: Sendable, Equatable {
     cursorCol = text.count
   }
 
+  /// 替換目前游標所在行的內容（用於自動補完等需要局部替換的情境）
+  /// - Parameters:
+  ///   - text: 新的行內容
+  ///   - cursorOffset: 替換後游標位置（相對於行首的字元偏移，若為 nil 則置於行尾）
+  public mutating func replaceCurrentLine(_ text: String, cursorOffset: Int? = nil) {
+    guard cursorLine >= 0, cursorLine < lines.count else { return }
+    lines[cursorLine] = text
+    cursorCol = cursorOffset ?? text.count
+  }
+
   public mutating func clear() {
     lines = [""]
     cursorLine = 0
