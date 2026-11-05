@@ -181,7 +181,7 @@ public struct BashTool: AgentTool {
     let stderrBuffer = PipeBuffer(limit: maxOutputBytes)
 
     // 當 availableData 回傳空 Data 時代表 Pipe 遇到 EOF，必須立即解除 readabilityHandler。
-    // 若未解除，libdispatch 會因 EVFILT_READ 處於就緒狀態而無限循環觸發 handler，導致 100% CPU 佔用與 waitUntilExit 卡死。
+    // 若未解除，libdispatch 會因 EVFILT_READ 處於就緒狀態而無限循環觸發 handler，導致 100% CPU 佔用。
     stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
       let chunk = handle.availableData
       if chunk.isEmpty {
@@ -249,21 +249,34 @@ public struct BashTool: AgentTool {
       try await Task.sleep(nanoseconds: 10_000_000)  // 10ms
     }
 
-    // 在 waitUntilExit 收割主行程前，務必先解除 readabilityHandler，
-    // 避免 Foundation 在 waitUntilExit 內部等待 Pipe 讀取端狀態時因 handler 未被移除而永久卡死
+    // 若遭遇超時強制終止，等待至多 500ms 確保作業系統釋放 process
+    if didTimeout {
+      var waitCount = 0
+      while process.isRunning && waitCount < 50 {
+        try? await Task.sleep(nanoseconds: 10_000_000)  // 10ms
+        waitCount += 1
+      }
+    }
+
+    // 解除 readabilityHandler，避免後續事件重複觸發
     stdoutPipe.fileHandleForReading.readabilityHandler = nil
     stderrPipe.fileHandleForReading.readabilityHandler = nil
 
-    // 在 waitUntilExit 收割主行程前，先收集並清理所有殘留的子孫行程（避免子行程被 reparent 至 PID 1 後失聯）
+    // 清理殘留的背景子孫行程（避免子行程被 reparent 至 PID 1 後失聯或持續佔用 pipe）
     let remainingDescendants = Self.collectDescendantPids(of: childPid)
-    process.waitUntilExit()
     Self.killPidsAndProcessGroups(
       pids: [childPid] + remainingDescendants,
       signal: SIGKILL
     )
 
+    // 注意：絕對不能在 Swift Concurrency 協同執行緒上呼叫 process.waitUntilExit()！
+    // Foundation 的 -[NSConcreteTask waitUntilExit] 內部依賴 CFRunLoopRun 輪詢事件。
+    // 在子行程結束後或管線指令/孫行程環境下，呼叫 waitUntilExit() 會因等不到事件而在 CFRunLoopServiceMachPort / mach_msg2_trap 永久死鎖。
+    // 在 while process.isRunning 退出後，process.isRunning 已經為 false，系統已確認行程退出並寫入 terminationStatus，
+    // 因此直接使用 process.terminationStatus 即可。
+    let exitCode = process.terminationStatus
     context.debugLogger?.log(
-      "BashTool: process PID \(childPid) exited with status \(process.terminationStatus)",
+      "BashTool: process PID \(childPid) exited with status \(exitCode)",
       category: "bash")
 
     // 使用非阻塞 (O_NONBLOCK) 方式將 Pipe 緩衝區剩餘資料讀完並關閉 FD，
