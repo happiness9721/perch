@@ -3,12 +3,31 @@ import PerchCore
 
 public struct PromptRenderState: Sendable {
   public var previousHeight: Int = 0
-  public var previousMenuHeight: Int = 0
+  public var previousTopHeight: Int = 0
+  public var previousBottomMenuHeight: Int = 0
   public var previousCursorLine: Int = 0
 
-  public init(previousHeight: Int = 0, previousMenuHeight: Int = 0, previousCursorLine: Int = 0) {
+  public var previousMenuHeight: Int {
+    get { previousTopHeight }
+    set { previousTopHeight = newValue }
+  }
+
+  public init(
+    previousHeight: Int = 0,
+    previousTopHeight: Int = 0,
+    previousBottomMenuHeight: Int = 0,
+    previousCursorLine: Int = 0
+  ) {
     self.previousHeight = previousHeight
-    self.previousMenuHeight = previousMenuHeight
+    self.previousTopHeight = previousTopHeight
+    self.previousBottomMenuHeight = previousBottomMenuHeight
+    self.previousCursorLine = previousCursorLine
+  }
+
+  public init(previousHeight: Int, previousMenuHeight: Int, previousCursorLine: Int) {
+    self.previousHeight = previousHeight
+    self.previousTopHeight = previousMenuHeight
+    self.previousBottomMenuHeight = 0
     self.previousCursorLine = previousCursorLine
   }
 }
@@ -67,13 +86,10 @@ public enum PerchTheme {
 
     let endIndex = min(startIndex + maxVisibleItems, totalItems)
     let visibleItems = Array(menu.filteredCommands[startIndex..<endIndex])
-    let boxWidth = min(maxCols, 66)
 
     var result: [String] = []
-    let title = " Commands (Tab to complete, ↑↓ to navigate) "
-    let borderPad = max(0, boxWidth - 4 - title.count)
-    let headerBorder = "  ╭" + title.bold.cyan + String(repeating: "─", count: borderPad) + "╮"
-    result.append(headerBorder)
+    let title = "  Commands (Tab to complete, ↑↓ to navigate)".dim
+    result.append(title)
 
     for (relativeIndex, item) in visibleItems.enumerated() {
       let absoluteIndex = startIndex + relativeIndex
@@ -81,18 +97,12 @@ public enum PerchTheme {
       let pointer = isSelected ? "❯".cyan.bold : " "
       let namePart = item.name.padding(toLength: 18, withPad: " ", startingAt: 0)
       let nameStyled = isSelected ? namePart.bold.cyan : namePart.bold
-      let descMaxLen = max(0, boxWidth - 28)
+      let descMaxLen = max(0, maxCols - 26)
       let desc = String(item.description.prefix(descMaxLen)).dim
-      let content = " \(pointer) \(nameStyled) \(desc)"
-
-      let rawPlainLen = 1 + 1 + 1 + 18 + 1 + min(item.description.count, descMaxLen)
-      let pad = max(0, boxWidth - 4 - rawPlainLen)
-      let row = "  │" + content + String(repeating: " ", count: pad) + "│"
+      let row = "   \(pointer) \(nameStyled) \(desc)"
       result.append(row)
     }
 
-    let footerBorder = "  ╰" + String(repeating: "─", count: max(0, boxWidth - 4)) + "╯"
-    result.append(footerBorder)
     return result
   }
 
@@ -118,36 +128,55 @@ public enum PerchTheme {
 
     let (rows, cols) = TerminalWindow.size()
 
-    // 1. Format Top Lines (Expanded Panel, Menu, or Running Status)
+    // 1. Format Top Lines (Expanded Panel or Running Status; Command Menu is now below Lower Separator)
     let topLines: [String]
     if let panel = expandedPanel, !panel.isEmpty {
       topLines = panel
     } else if let status = executionStatus {
       topLines = [" " + status]
     } else {
-      let rawMenuLines = commandMenu.map { renderCommandMenu(menu: $0, maxCols: cols) } ?? []
-      let maxMenuLines = max(0, rows - 5)
-      topLines = Array(rawMenuLines.prefix(maxMenuLines))
+      topLines = []
     }
-    let menuHeight = topLines.count
+    let topHeight = topLines.count
+
+    // Format Submenu Lines (Below the Lower Separator, borderless)
+    let submenuLines: [String]
+    if executionStatus == nil {
+      let rawMenuLines = commandMenu.map { renderCommandMenu(menu: $0, maxCols: cols) } ?? []
+      let maxMenuLines = max(0, rows - 7)
+      submenuLines = Array(rawMenuLines.prefix(maxMenuLines))
+    } else {
+      submenuLines = []
+    }
+    let bottomMenuHeight = submenuLines.count
+
+    let currentHeight = topHeight + inputLines.count + bottomMenuHeight + 3
 
     // 2. If previously rendered, move cursor up to the top of menu/prompt area
     if state.previousHeight > 0 {
-      let topMenuHeight = max(state.previousMenuHeight, menuHeight)
-      let linesUp = topMenuHeight + 1 + state.previousCursorLine
+      let topDiffHeight = max(state.previousTopHeight, topHeight)
+      let linesUp = topDiffHeight + 1 + state.previousCursorLine
       TerminalWindow.moveCursorUp(linesUp)
       TerminalWindow.moveCursorToColumn(1)
 
-      // Clear any lines above new menu that were previously occupied WITHOUT emitting newlines!
-      if topMenuHeight > menuHeight {
-        let linesToClear = topMenuHeight - menuHeight
+      // Clear any lines above new topLines that were previously occupied WITHOUT emitting newlines!
+      if topDiffHeight > topHeight {
+        let linesToClear = topDiffHeight - topHeight
         for _ in 0..<linesToClear {
+          print("\u{001B}[2K\u{001B}[1B", terminator: "")
+        }
+      }
+
+      // If bottom submenu shrunk, shift the prompt down so it remains anchored to the bottom!
+      let bottomShrink = state.previousBottomMenuHeight - bottomMenuHeight
+      if bottomShrink > 0 {
+        for _ in 0..<bottomShrink {
           print("\u{001B}[2K\u{001B}[1B", terminator: "")
         }
       }
     }
 
-    // 3. Print Top Lines (Expanded Panel, Menu, or Running Status)
+    // 3. Print Top Lines (Expanded Panel or Running Status)
     for mLine in topLines {
       print("\u{001B}[2K" + mLine)
     }
@@ -166,7 +195,12 @@ public enum PerchTheme {
     // 6. Lower Separator
     print("\u{001B}[2K" + hr)
 
-    // 7. Status Bar (with Context Usage & Percentage)
+    // 7. Submenu Lines (Commands menu below the lower separator without borders)
+    for sLine in submenuLines {
+      print("\u{001B}[2K" + sLine)
+    }
+
+    // 8. Status Bar (with Context Usage & Percentage)
     let ctxPct =
       contextWindow > 0 ? (Double(contextUsedTokens) / Double(contextWindow) * 100.0) : 0.0
     let pctStr = String(format: "%.1f", ctxPct)
@@ -203,13 +237,23 @@ public enum PerchTheme {
     let spaceCount = max(1, cols - plainLeft.count - plainRight.count)
     let statusBar = leftStatus + String(repeating: " ", count: spaceCount) + rightStatus
     print("\u{001B}[2K" + statusBar, terminator: "")
+
+    // 9. If previousHeight was taller than currentHeight AND bottom didn't shrink, clear trailing lines below status bar
+    let bottomShrink = state.previousBottomMenuHeight - bottomMenuHeight
+    if bottomShrink <= 0, state.previousHeight > currentHeight {
+      let linesBelow = state.previousHeight - currentHeight
+      for _ in 0..<linesBelow {
+        print("\u{001B}[1B\u{001B}[2K", terminator: "")
+      }
+      TerminalWindow.moveCursorUp(linesBelow)
+    }
     fflush(stdout)
 
-    // 8. Move cursor back up to active input line
-    let linesFromBottom = 2 + (inputLines.count - 1 - cursorLine)
+    // 10. Move cursor back up to active input line
+    let linesFromBottom = 2 + bottomMenuHeight + (inputLines.count - 1 - cursorLine)
     TerminalWindow.moveCursorUp(linesFromBottom)
 
-    // 9. Position cursor at active column (always visible for typing)
+    // 11. Position cursor at active column (always visible for typing)
     print("\u{001B}[?25h", terminator: "")
     let activeLine =
       (cursorLine < inputLines.count) ? inputLines[cursorLine] : ""
@@ -218,9 +262,10 @@ public enum PerchTheme {
     TerminalWindow.moveCursorToColumn(cursorColumn)
     fflush(stdout)
 
-    // 10. Update state
-    state.previousHeight = menuHeight + inputLines.count + 3
-    state.previousMenuHeight = menuHeight
+    // 12. Update state
+    state.previousHeight = currentHeight
+    state.previousTopHeight = topHeight
+    state.previousBottomMenuHeight = bottomMenuHeight
     state.previousCursorLine = cursorLine
   }
 
@@ -231,7 +276,7 @@ public enum PerchTheme {
     cursorColumn: Int = 1,
     state: inout PromptRenderState
   ) {
-    guard TerminalWindow.isTTY, state.previousHeight > 0, state.previousMenuHeight == 1 else {
+    guard TerminalWindow.isTTY, state.previousHeight > 0, state.previousTopHeight == 1 else {
       return
     }
     let linesUp = 1 + 1 + cursorLine
@@ -251,12 +296,13 @@ public enum PerchTheme {
   public static func clearPrompt(state: inout PromptRenderState) {
     guard TerminalWindow.isTTY, state.previousHeight > 0 else { return }
     print("\u{001B}[?25h", terminator: "")
-    let linesUp = state.previousMenuHeight + 1 + state.previousCursorLine
+    let linesUp = state.previousTopHeight + 1 + state.previousCursorLine
     TerminalWindow.moveCursorUp(linesUp)
     TerminalWindow.moveCursorToColumn(1)
     TerminalWindow.clearFromCursorToEnd()
     state.previousHeight = 0
-    state.previousMenuHeight = 0
+    state.previousTopHeight = 0
+    state.previousBottomMenuHeight = 0
     state.previousCursorLine = 0
   }
 
@@ -346,10 +392,6 @@ public enum PerchTheme {
       }
     }
 
-    for mLine in menuLines {
-      print(mLine)
-    }
-
     print(hr)
 
     let displayInputLines = Array(inputLines.suffix(inputHeight))
@@ -360,6 +402,10 @@ public enum PerchTheme {
     }
 
     print(hr)
+
+    for mLine in menuLines {
+      print(mLine)
+    }
 
     let leftStatus = " /model to switch  •  /help for guide".dim
     let rightStatus =
@@ -373,7 +419,7 @@ public enum PerchTheme {
     print(statusBar, terminator: "")
 
     let activeCursorLine = min(cursorLine, inputHeight - 1)
-    let cursorRow = rows - 1 - (inputHeight - activeCursorLine)
+    let cursorRow = rows - 1 - menuHeight - (inputHeight - activeCursorLine)
 
     let activeLine = (cursorLine < inputLines.count) ? inputLines[cursorLine] : ""
     let prefixWidth = activeLine.displayPrefixWidth(upTo: cursorCol)

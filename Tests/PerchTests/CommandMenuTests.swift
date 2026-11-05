@@ -65,17 +65,20 @@ struct CommandMenuTests {
     #expect(menu.selectedCommand == nil)
   }
 
-  @Test("✅ 選單渲染產生邊框與選取指標")
+  @Test("✅ 選單渲染產生乾淨無框線選單與選取指標")
   func testMenuRendering() {
     var menu = CommandMenuState()
     menu.update(query: "/")
     let rendered = PerchTheme.renderCommandMenu(menu: menu, maxCols: 60)
     #expect(!rendered.isEmpty)
-    // 應包含頂部邊框、底部邊框與選取游標 ❯
     let allText = rendered.joined(separator: "\n")
     #expect(allText.contains("Commands"))
     #expect(allText.contains("❯"))
     #expect(allText.contains("/model"))
+    // 不包含易跑版之包圍框線
+    #expect(!allText.contains("╭"))
+    #expect(!allText.contains("╰"))
+    #expect(!allText.contains("│"))
   }
 
   @Test("✅ 指令選單包含 /skills 技能查詢指令")
