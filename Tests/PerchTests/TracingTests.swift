@@ -102,7 +102,7 @@ struct TracingTests {
     #expect(names.contains("/tracing off"))
   }
 
-  @Test("✅ TraceLogger 正確輸出結構化 JSONL 檔案至 .perch/logs/latest.jsonl")
+  @Test("✅ TraceLogger 正確輸出結構化 JSONL 檔案至 .perch/logs/latest.jsonl (軟連結)")
   func testTraceLoggerWritesStructuredJSONL() throws {
     let tempDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("perch_trace_\(UUID().uuidString)")
@@ -134,10 +134,24 @@ struct TracingTests {
     )
 
     #expect(logger.entryCount == 4)
-    #expect(FileManager.default.fileExists(atPath: logger.latestLogURL.path))
     #expect(FileManager.default.fileExists(atPath: logger.sessionLogURL.path))
 
+    // latest.jsonl 應為軟連結，指向 session 日誌檔
+    let isSymlink =
+      try URL(fileURLWithPath: logger.latestLogURL.path)
+      .resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink ?? false
+    #expect(isSymlink == true)
+
+    // 軟連結的目標應等於 session 檔案的檔名
+    let dest = try FileManager.default.destinationOfSymbolicLink(
+      atPath: logger.latestLogURL.path)
+    #expect(dest == logger.sessionLogURL.lastPathComponent)
+
+    // 透過 latest.jsonl 讀取應取得與 session 檔案相同內容
     let latestContent = try String(contentsOf: logger.latestLogURL, encoding: .utf8)
+    let sessionContent = try String(contentsOf: logger.sessionLogURL, encoding: .utf8)
+    #expect(latestContent == sessionContent)
+
     let lines = latestContent.components(separatedBy: "\n").filter { !$0.isEmpty }
     #expect(lines.count == 4)
 
@@ -167,6 +181,32 @@ struct TracingTests {
     #expect(line4?["status_code"] as? Int == 200)
     #expect(line4?["duration_ms"] as? Int == 1250)
     #expect(line4?["direction"] as? String == "incoming")
+  }
+
+  @Test("🔗 TraceLogger latest.jsonl 軟連結應始終指向最新 session 檔案")
+  func testTraceLoggerLatestSymlinkPointsToNewestSession() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_trace_symlink_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    // 第一個 session (較早的時間戳)
+    let logger1 = TraceLogger(
+      workspaceURL: tempDir, isEnabled: true, sessionDate: Date(timeIntervalSince1970: 0))
+    logger1.log(title: "TRACE → MODEL: model-a", content: "session A")
+
+    // 第二個 session (較晚的時間戳)
+    let logger2 = TraceLogger(workspaceURL: tempDir, isEnabled: true, sessionDate: Date())
+    logger2.log(title: "TRACE → MODEL: model-b", content: "session B")
+
+    // latest.jsonl 應指向較晚的 session (logger2 的 session)
+    let dest = try FileManager.default.destinationOfSymbolicLink(
+      atPath: logger2.latestLogURL.path)
+    #expect(dest == logger2.sessionLogURL.lastPathComponent)
+    #expect(dest != logger1.sessionLogURL.lastPathComponent)
+
+    let latestContent = try String(contentsOf: logger2.latestLogURL, encoding: .utf8)
+    #expect(latestContent.contains("session B"))
   }
 
   @Test("🛡️ TraceLogger 自動遮蔽機密 API Keys 與 Authorization 標頭")

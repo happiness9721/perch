@@ -10,7 +10,6 @@ public final class TraceLogger: @unchecked Sendable {
   private var _isEnabled: Bool
   private var _entryCount: Int = 0
   private var sessionFileHandle: FileHandle?
-  private var latestFileHandle: FileHandle?
   private let isoFormatter: ISO8601DateFormatter
 
   public var isEnabled: Bool {
@@ -50,7 +49,6 @@ public final class TraceLogger: @unchecked Sendable {
 
   deinit {
     try? sessionFileHandle?.close()
-    try? latestFileHandle?.close()
   }
 
   /// 產生標準的 Trace 回呼函式，供 LLMClient / ModelRegistry 使用
@@ -188,20 +186,36 @@ public final class TraceLogger: @unchecked Sendable {
         }
         try sessionFileHandle?.write(contentsOf: lineData)
 
-        // 寫入 latest.jsonl (方便 Agent 直接使用 .perch/logs/latest.jsonl 讀取最新日誌)
-        if latestFileHandle == nil {
-          if !FileManager.default.fileExists(atPath: latestLogURL.path) {
-            FileManager.default.createFile(atPath: latestLogURL.path, contents: nil)
-          }
-          latestFileHandle = FileHandle(forWritingAtPath: latestLogURL.path)
-          try latestFileHandle?.seekToEnd()
-        }
-        try latestFileHandle?.write(contentsOf: lineData)
+        // latest.jsonl 作為指向最新 session 檔案的軟連結，
+        // 每次寫入新 session 日誌後重新指向，避免單一檔案無限增長
+        updateLatestSymlink()
 
         _entryCount += 1
       } catch {
         // 記錄失敗不影響 Agent Harness 主流程
       }
+    }
+  }
+
+  /// 將 latest.jsonl 軟連結指向目前的 session 日誌檔。
+  /// 每次寫入新 trace 資料後都重新建立連結，確保一律固定指向最新一筆 trace 紀錄，
+  /// 避免單一 latest.jsonl 無限累積導致檔案過大。
+  private func updateLatestSymlink() {
+    do {
+      // 若 latest.jsonl 已存在（舊檔案或舊連結），先移除
+      if FileManager.default.fileExists(atPath: latestLogURL.path)
+        || FileManager.default.fileExists(atPath: latestLogURL.path, isDirectory: nil)
+      {
+        try? FileManager.default.removeItem(at: latestLogURL)
+      }
+
+      // 建立相對軟連結，指向目前的 session 日誌檔
+      let relativeSessionPath = sessionLogURL.lastPathComponent
+      try FileManager.default.createSymbolicLink(
+        atPath: latestLogURL.path,
+        withDestinationPath: relativeSessionPath)
+    } catch {
+      // 連結失敗不影響主流程，latest.jsonl 可由讀取 session 檔案取代
     }
   }
 
