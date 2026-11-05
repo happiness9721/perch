@@ -71,12 +71,15 @@ public struct TerminalWindow {
 }
 
 public enum TerminalColor {
-  private static let isTTY: Bool = {
+  nonisolated(unsafe) public static var forceColor: Bool? = nil
+
+  private static var isTTY: Bool {
+    if let forced = forceColor { return forced }
     guard isatty(STDOUT_FILENO) != 0 else { return false }
     if ProcessInfo.processInfo.environment["NO_COLOR"] != nil { return false }
     if ProcessInfo.processInfo.environment["TERM"] == "dumb" { return false }
     return true
-  }()
+  }
 
   private static func wrap(_ text: String, code: String) -> String {
     guard isTTY else { return text }

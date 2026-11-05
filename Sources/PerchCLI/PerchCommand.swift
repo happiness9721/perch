@@ -432,7 +432,8 @@ final class InteractiveSession: @unchecked Sendable {
       return nil
     }
     let name = lastToolName ?? "tool"
-    let allLines = full.components(separatedBy: "\n")
+    let displayFull = name == "edit" ? PerchTheme.formatEditOutput(full) : full
+    let allLines = displayFull.components(separatedBy: "\n")
     let maxLines = max(3, min(allLines.count, maxRows - 8))
 
     var result: [String] = []
@@ -442,7 +443,11 @@ final class InteractiveSession: @unchecked Sendable {
 
     for l in allLines.prefix(maxLines) {
       let trimmed = String(l.prefix(max(0, maxCols - 4)))
-      result.append("│ ".cyan + trimmed)
+      let safeTrimmed =
+        trimmed.contains("\u{001B}[") && !trimmed.hasSuffix("\u{001B}[0m")
+        ? trimmed + "\u{001B}[0m"
+        : trimmed
+      result.append("│ ".cyan + safeTrimmed)
     }
     if allLines.count > maxLines {
       let remaining = allLines.count - maxLines
@@ -731,14 +736,15 @@ struct InteractiveCommand: AsyncParsableCommand {
                 let toolBlock = summaryNotice + "\n" + statusLine
                 session.printAbovePrompt(toolBlock)
               } else {
-                let allLines = output.components(separatedBy: "\n")
+                let displayOutput = name == "edit" ? PerchTheme.formatEditOutput(output) : output
+                let allLines = displayOutput.components(separatedBy: "\n")
                 let displayedOutput: String
                 if allLines.count > 10 {
                   let first10 = allLines.prefix(10).joined(separator: "\n")
                   let remaining = allLines.count - 10
                   displayedOutput = first10 + "\n  ... [\(remaining) lines truncated]".dim
                 } else {
-                  displayedOutput = output
+                  displayedOutput = displayOutput
                 }
 
                 let toolBlock: String
@@ -1197,7 +1203,7 @@ private func handleAgentEvent(_ event: AgentEvent, isTokensEnabled: Bool = false
       let lineCount = output.components(separatedBy: "\n").count
       print("  [Read complete file (\(lineCount) lines)]".dim)
     } else {
-      let displayOutput = name == "edit" ? formatEditOutput(output) : output
+      let displayOutput = name == "edit" ? PerchTheme.formatEditOutput(output) : output
       let allLines = displayOutput.components(separatedBy: "\n")
       if allLines.count > 10 {
         let first10 = allLines.prefix(10).joined(separator: "\n")
@@ -1222,27 +1228,4 @@ private func handleAgentEvent(_ event: AgentEvent, isTokensEnabled: Bool = false
   case .modelRetry(let attempt, let maxRetries, let reason):
     print("  [Perch] \(reason), retrying (\(attempt)/\(maxRetries))...".yellow)
   }
-}
-
-/// 將 edit 工具輸出的 diff 內容做色彩處理：
-/// - 刪除行（`-` 開頭）整行上紅色
-/// - 新增行（`+` 開頭）整行上綠色
-/// - 其餘上下文行保持原樣
-private func formatEditOutput(_ output: String) -> String {
-  let allLines = output.components(separatedBy: "\n")
-
-  var formatted: [String] = []
-  for line in allLines {
-    if line.hasPrefix("-") {
-      // 刪除行（- 開頭）：整行上紅色
-      formatted.append(line.red)
-    } else if line.hasPrefix("+") {
-      // 新增行（+ 開頭）：整行上綠色
-      formatted.append(line.green)
-    } else {
-      formatted.append(line)
-    }
-  }
-
-  return formatted.joined(separator: "\n")
 }

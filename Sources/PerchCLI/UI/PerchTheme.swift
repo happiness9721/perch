@@ -492,6 +492,30 @@ public enum PerchTheme {
     }
     return formatted.joined(separator: "\n")
   }
+
+  /// 將 edit 工具輸出的 diff 內容做色彩處理：
+  /// - 刪除行（`-` 開頭）整行上紅色
+  /// - 新增行（`+` 開頭）整行上綠色
+  /// - 其餘上下文行保持原樣
+  public static func formatEditOutput(_ output: String) -> String {
+    let allLines = output.components(separatedBy: "\n")
+
+    var formatted: [String] = []
+    for line in allLines {
+      let trimmed = line.trimmingCharacters(in: .whitespaces)
+      if line.hasPrefix("-") || trimmed.hasPrefix("-") {
+        // 刪除行（- 開頭）：整行上紅色
+        formatted.append(line.red)
+      } else if line.hasPrefix("+") || trimmed.hasPrefix("+") {
+        // 新增行（+ 開頭）：整行上綠色
+        formatted.append(line.green)
+      } else {
+        formatted.append(line)
+      }
+    }
+
+    return formatted.joined(separator: "\n")
+  }
 }
 
 extension Int {
