@@ -30,7 +30,7 @@ let package = Package(
     .testTarget(
       name: "PerchCoreTests",
       dependencies: [
-        "PerchCore",
+        "PerchCore"
       ]
     ),
     .testTarget(

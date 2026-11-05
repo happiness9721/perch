@@ -228,6 +228,16 @@ public struct BashTool: AgentTool {
     var didTimeout = false
 
     while process.isRunning {
+      // M7: 支援取消 — 當任務被使用者透過 ESC 中斷時，立即終止子行程並拋出 CancellationError
+      if Task.isCancelled {
+        kill(-childPid, SIGTERM)
+        process.terminate()
+        usleep(50_000)
+        kill(-childPid, SIGKILL)
+        kill(childPid, SIGKILL)
+        throw CancellationError()
+      }
+
       if Date() >= deadline {
         didTimeout = true
         // 先對整個 Process Group 與主行程發送 SIGTERM，再發送 SIGKILL

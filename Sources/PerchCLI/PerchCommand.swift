@@ -781,6 +781,12 @@ struct InteractiveCommand: AsyncParsableCommand {
           if session.commandMenu.isVisible {
             session.commandMenu.hide()
             session.renderPrompt()
+          } else if session.isExecuting {
+            runner.cancel()
+            spinner.stop()
+            session.isExecuting = false
+            session.executionStatus = nil
+            session.printAbovePrompt("✖ Task interrupted by user".red)
           }
 
         case .ctrlC:
