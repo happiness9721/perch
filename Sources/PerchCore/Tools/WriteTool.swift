@@ -37,6 +37,9 @@ public struct WriteTool: AgentTool {
     }
 
     let append = (arguments["append"] as? Bool) ?? false
+    context.debugLogger?.log(
+      "WriteTool: writing '\(path)' (\(content.utf8.count) bytes, append: \(append))",
+      category: "write")
     guard let data = content.data(using: .utf8) else {
       return .failure("Unable to encode content as UTF-8.")
     }

@@ -147,4 +147,32 @@ struct DebugLoggerTests {
     #expect(content.contains("Task cancelled by user"))
     #expect(content.contains("Task completed"))
   }
+
+  @Test("✅ BashTool 執行時透過 ToolContext 中的 DebugLogger 輸出詳細行程與輸出日誌")
+  func testBashToolOutputsDiagnosticLogs() async throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_debug_bash_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: true)
+    let context = try ToolContext(
+      workspaceURL: tempDir,
+      sandboxProvider: PassthroughSandboxProvider(),
+      allowUnsandboxedExecution: true,
+      debugLogger: logger
+    )
+
+    let tool = BashTool()
+    let result = try await tool.execute(
+      arguments: ["command": "echo 'Hello Debug'"], context: context)
+    #expect(result.success)
+
+    let content = try String(contentsOf: logger.sessionLogURL, encoding: .utf8)
+    #expect(content.contains("BashTool: command: 'echo 'Hello Debug''"))
+    #expect(content.contains("BashTool: spawned child process PID"))
+    #expect(content.contains("BashTool: process PID"))
+    #expect(content.contains("exited with status 0"))
+    #expect(content.contains("BashTool: captured stdout:"))
+  }
 }

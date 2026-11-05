@@ -44,6 +44,14 @@ public struct ReadTool: AgentTool {
     guard let path = arguments["path"] as? String else {
       return .failure("Missing required argument: 'path'")
     }
+    let logStart =
+      parseLineNumber(arguments["start_line"]) ?? parseLineNumber(arguments["startLine"]) ?? 1
+    let logEnd =
+      (parseLineNumber(arguments["end_line"]) ?? parseLineNumber(arguments["endLine"])).map(
+        String.init) ?? "all"
+    context.debugLogger?.log(
+      "ReadTool: reading '\(path)' (start: \(logStart), end: \(logEnd))",
+      category: "read")
 
     // C1, C2, H8, M5, M6: 先驗證讀取安全規則，並使用 O_NOFOLLOW + fstat 安全讀取一般檔案
     let fileURL: URL

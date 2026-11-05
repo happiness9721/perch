@@ -82,7 +82,6 @@ struct RunCommand: AsyncParsableCommand {
 
     let workspaceURL = URL(fileURLWithPath: common.workspace)
       .standardizedFileURL.resolvingSymlinksInPath()
-    let context = try ToolContext(workspaceURL: workspaceURL)
     let settings = AgentSettings.load(workspaceURL: workspaceURL)
 
     let isTracing = common.tracing || (settings.enableTracing == true)
@@ -93,6 +92,7 @@ struct RunCommand: AsyncParsableCommand {
 
     let traceLogger = TraceLogger(workspaceURL: workspaceURL, isEnabled: isTracing)
     let debugLogger = DebugLogger(workspaceURL: workspaceURL, isEnabled: isDebugLog)
+    let context = try ToolContext(workspaceURL: workspaceURL, debugLogger: debugLogger)
     if isTracing {
       print("✔ Tracing enabled: \(traceLogger.relativeLatestLogPath)")
     }
@@ -195,7 +195,21 @@ final class InteractiveSession: @unchecked Sendable {
     isInteractive: Bool,
     language: String? = nil
   ) {
-    self.context = context
+    let dl =
+      context.debugLogger ?? DebugLogger(workspaceURL: context.workspaceURL, isEnabled: debugLog)
+    self.debugLogger = dl
+    self.traceLogger = TraceLogger(workspaceURL: context.workspaceURL, isEnabled: tracing)
+    if context.debugLogger == nil {
+      self.context = ToolContext(
+        workspaceURL: context.workspaceURL,
+        pathResolver: context.pathResolver,
+        sandboxProvider: context.sandboxProvider,
+        allowUnsandboxedExecution: context.allowUnsandboxedExecution,
+        debugLogger: dl
+      )
+    } else {
+      self.context = context
+    }
     self.currentModelName = model
     self.reasoningTier = reasoning
     self.isTracingEnabled = tracing
@@ -204,8 +218,6 @@ final class InteractiveSession: @unchecked Sendable {
     self.currentContextWindow = contextWindow
     self.isInteractive = isInteractive
     self.language = language
-    self.traceLogger = TraceLogger(workspaceURL: context.workspaceURL, isEnabled: tracing)
-    self.debugLogger = DebugLogger(workspaceURL: context.workspaceURL, isEnabled: debugLog)
   }
 
   func recordInput(_ text: String) {
@@ -585,14 +597,6 @@ struct InteractiveCommand: AsyncParsableCommand {
 
     let workspaceURL = URL(fileURLWithPath: common.workspace)
       .standardizedFileURL.resolvingSymlinksInPath()
-    let context: ToolContext
-    do {
-      context = try ToolContext(workspaceURL: workspaceURL)
-    } catch {
-      PerchTheme.printError("Failed to initialize workspace: \(error)")
-      return
-    }
-
     let isInteractive = TerminalWindow.isTTY
     let settings = AgentSettings.load(workspaceURL: workspaceURL)
 
@@ -601,6 +605,15 @@ struct InteractiveCommand: AsyncParsableCommand {
     let showTokens = common.tokens || (settings.showTokenUsage == true)
     let activeModel = common.model ?? settings.defaultModel ?? "mock-local"
     let activeReasoning = common.reasoning ?? settings.reasoningTier ?? "standard"
+
+    let debugLogger = DebugLogger(workspaceURL: workspaceURL, isEnabled: isDebugLog)
+    let context: ToolContext
+    do {
+      context = try ToolContext(workspaceURL: workspaceURL, debugLogger: debugLogger)
+    } catch {
+      PerchTheme.printError("Failed to initialize workspace: \(error)")
+      return
+    }
 
     let session = InteractiveSession(
       context: context,

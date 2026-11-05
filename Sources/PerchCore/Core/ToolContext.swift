@@ -5,11 +5,13 @@ public struct ToolContext: Sendable {
   public let pathResolver: SafePathResolver
   public let sandboxProvider: any SandboxProvider
   public let allowUnsandboxedExecution: Bool
+  public let debugLogger: DebugLogger?
 
   public init(
     workspaceURL: URL,
     sandboxProvider: any SandboxProvider = SandboxProviderFactory.createDefault(),
-    allowUnsandboxedExecution: Bool = false
+    allowUnsandboxedExecution: Bool = false,
+    debugLogger: DebugLogger? = nil
   ) throws {
     let standardized = workspaceURL.standardizedFileURL.resolvingSymlinksInPath()
     let path = standardized.path
@@ -102,5 +104,20 @@ public struct ToolContext: Sendable {
     self.pathResolver = SafePathResolver(workspaceURL: standardized)
     self.sandboxProvider = sandboxProvider
     self.allowUnsandboxedExecution = allowUnsandboxedExecution
+    self.debugLogger = debugLogger
+  }
+
+  public init(
+    workspaceURL: URL,
+    pathResolver: SafePathResolver,
+    sandboxProvider: any SandboxProvider,
+    allowUnsandboxedExecution: Bool,
+    debugLogger: DebugLogger? = nil
+  ) {
+    self.workspaceURL = workspaceURL
+    self.pathResolver = pathResolver
+    self.sandboxProvider = sandboxProvider
+    self.allowUnsandboxedExecution = allowUnsandboxedExecution
+    self.debugLogger = debugLogger
   }
 }

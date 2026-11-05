@@ -151,6 +151,13 @@ public struct BashTool: AgentTool {
     let sandboxed = try context.sandboxProvider.wrapCommand(
       command, workspaceURL: context.workspaceURL)
 
+    context.debugLogger?.log(
+      "BashTool: command: '\(command)' (timeout: \(timeoutSeconds)s, maxOutput: \(maxOutputBytes) bytes)",
+      category: "bash")
+    context.debugLogger?.log(
+      "BashTool: wrapped by \(context.sandboxProvider.name): \(sandboxed.executableURL.path)",
+      category: "bash")
+
     let process = Process()
     process.executableURL = sandboxed.executableURL
     process.arguments = sandboxed.arguments
@@ -173,36 +180,42 @@ public struct BashTool: AgentTool {
     let stdoutBuffer = PipeBuffer(limit: maxOutputBytes)
     let stderrBuffer = PipeBuffer(limit: maxOutputBytes)
 
-    // 注意：不要在 `availableData` 回傳空 `Data` 時就移除 `readabilityHandler`。
-    // Foundation 的 `availableData` 在 Pipe 上回傳空資料不一定代表 EOF，
-    // 可能只是暫時沒有資料可讀。過早移除 handler 會導致後續輸入不再被讀取，
-    // Pipe 緩衝區塞滿後子行程會因 write() 阻塞而無法結束，進而造成
-    // `waitUntilExit()` 偶發性卡死（見 M4 相關修復）。
+    // 當 availableData 回傳空 Data 時代表 Pipe 遇到 EOF，必須立即解除 readabilityHandler。
+    // 若未解除，libdispatch 會因 EVFILT_READ 處於就緒狀態而無限循環觸發 handler，導致 100% CPU 佔用與 waitUntilExit 卡死。
     stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
       let chunk = handle.availableData
-      if !chunk.isEmpty {
+      if chunk.isEmpty {
+        handle.readabilityHandler = nil
+      } else {
         stdoutBuffer.append(chunk)
       }
     }
     stderrPipe.fileHandleForReading.readabilityHandler = { handle in
       let chunk = handle.availableData
-      if !chunk.isEmpty {
+      if chunk.isEmpty {
+        handle.readabilityHandler = nil
+      } else {
         stderrBuffer.append(chunk)
       }
     }
 
     try process.run()
     let childPid = process.processIdentifier
+    context.debugLogger?.log("BashTool: spawned child process PID \(childPid)", category: "bash")
 
     // 嘗試將子行程放入獨立 Process Group，以便逾時或結束時清理整個行程樹 (M4 / H6)
     setpgid(childPid, childPid)
 
-    let deadline = Date().addingTimeInterval(timeoutSeconds)
+    let startTime = Date()
+    var lastHeartbeat = startTime
+    let deadline = startTime.addingTimeInterval(timeoutSeconds)
     var didTimeout = false
 
     while process.isRunning {
       // M7: 支援取消 — 當任務被使用者透過 ESC 中斷時，立即終止子行程樹並拋出 CancellationError
       if Task.isCancelled {
+        context.debugLogger?.log(
+          "BashTool: cancelled! Terminating child PID \(childPid)...", category: "bash")
         Self.terminateProcessTree(rootPid: childPid, process: process)
         stdoutPipe.fileHandleForReading.readabilityHandler = nil
         stderrPipe.fileHandleForReading.readabilityHandler = nil
@@ -211,14 +224,35 @@ public struct BashTool: AgentTool {
         throw CancellationError()
       }
 
-      if Date() >= deadline {
+      let now = Date()
+      if now.timeIntervalSince(lastHeartbeat) >= 5.0 {
+        lastHeartbeat = now
+        let elapsed = now.timeIntervalSince(startTime)
+        let (outLen, _) = stdoutBuffer.snapshot()
+        let (errLen, _) = stderrBuffer.snapshot()
+        context.debugLogger?.log(
+          "BashTool: PID \(childPid) still running (\(String(format: "%.1f", elapsed))s elapsed, stdout: \(outLen.count)B, stderr: \(errLen.count)B)",
+          category: "bash"
+        )
+      }
+
+      if now >= deadline {
         didTimeout = true
+        context.debugLogger?.log(
+          "BashTool: command timed out after \(timeoutSeconds)s! Terminating child PID \(childPid)...",
+          category: "bash"
+        )
         // 對整個子孫行程樹與所有子 Process Group 發送 SIGTERM，再發送 SIGKILL
         Self.terminateProcessTree(rootPid: childPid, process: process)
         break
       }
       try await Task.sleep(nanoseconds: 10_000_000)  // 10ms
     }
+
+    // 在 waitUntilExit 收割主行程前，務必先解除 readabilityHandler，
+    // 避免 Foundation 在 waitUntilExit 內部等待 Pipe 讀取端狀態時因 handler 未被移除而永久卡死
+    stdoutPipe.fileHandleForReading.readabilityHandler = nil
+    stderrPipe.fileHandleForReading.readabilityHandler = nil
 
     // 在 waitUntilExit 收割主行程前，先收集並清理所有殘留的子孫行程（避免子行程被 reparent 至 PID 1 後失聯）
     let remainingDescendants = Self.collectDescendantPids(of: childPid)
@@ -228,8 +262,9 @@ public struct BashTool: AgentTool {
       signal: SIGKILL
     )
 
-    stdoutPipe.fileHandleForReading.readabilityHandler = nil
-    stderrPipe.fileHandleForReading.readabilityHandler = nil
+    context.debugLogger?.log(
+      "BashTool: process PID \(childPid) exited with status \(process.terminationStatus)",
+      category: "bash")
 
     // 使用非阻塞 (O_NONBLOCK) 方式將 Pipe 緩衝區剩餘資料讀完並關閉 FD，
     // 防止因背景子孫行程（如獨立 Process Group 的編譯器/daemon）仍持有 Pipe 寫入端而導致 readDataToEndOfFile 永久卡死
@@ -238,6 +273,10 @@ public struct BashTool: AgentTool {
 
     let (stdoutData, outTrunc) = stdoutBuffer.snapshot()
     let (stderrData, errTrunc) = stderrBuffer.snapshot()
+
+    context.debugLogger?.log(
+      "BashTool: captured stdout: \(stdoutData.count) bytes, stderr: \(stderrData.count) bytes, truncated: \(outTrunc || errTrunc)",
+      category: "bash")
 
     let stdoutStr = String(data: stdoutData, encoding: .utf8) ?? ""
     let stderrStr = String(data: stderrData, encoding: .utf8) ?? ""

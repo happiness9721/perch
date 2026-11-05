@@ -481,6 +481,26 @@ struct ToolsTests {
     #expect(result.output.contains("--spawn_strategy=local"))
   }
 
+  @Test("✅ BashTool 執行管道指令 (例如 pipeline 與 tail) 正常收尾且不卡死在 waitUntilExit")
+  func testBashToolPipelineExecutionDoesNotHang() async throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    let tool = BashTool(timeoutSeconds: 5.0)
+    let start = ContinuousClock().now
+    let result = try await tool.execute(
+      arguments: ["command": "printf 'line1\nline2\nline3\n' | tail -n 2"],
+      context: context
+    )
+    let elapsed = ContinuousClock().now - start
+
+    #expect(result.success)
+    #expect(result.output.contains("line2"))
+    #expect(result.output.contains("line3"))
+    #expect(!result.output.contains("line1"))
+    #expect(elapsed < .seconds(2))
+  }
+
   // MARK: - ToolResult 智慧長度裁減測試
 
   @Test("✅ ToolResult 輸出過長時自動依行數與字元數裁減並附帶明確提示")

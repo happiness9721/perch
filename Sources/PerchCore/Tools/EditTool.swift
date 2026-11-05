@@ -49,6 +49,10 @@ public struct EditTool: AgentTool {
       return .failure("Argument 'target' cannot be empty.")
     }
 
+    context.debugLogger?.log(
+      "EditTool: editing '\(path)' (target: \(target.count) chars, replacement: \(replacement.count) chars)",
+      category: "edit")
+
     // 驗證讀取與寫入安全性
     do {
       _ = try context.pathResolver.resolveForRead(path: path)

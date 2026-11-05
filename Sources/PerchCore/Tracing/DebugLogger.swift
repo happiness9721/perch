@@ -73,6 +73,7 @@ public final class DebugLogger: @unchecked Sendable {
 
         if let lineData = line.data(using: .utf8) {
           try sessionFileHandle?.write(contentsOf: lineData)
+          try? sessionFileHandle?.synchronize()
         }
 
         updateLatestSymlink()

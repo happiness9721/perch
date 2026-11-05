@@ -65,10 +65,21 @@ public actor AgentLoop {
     retryDelayNanoseconds: UInt64 = 1_000_000_000,
     systemPrompt: String? = nil
   ) {
-    self.context = context
+    let effectiveLogger = context.debugLogger ?? debugLogger
+    if context.debugLogger == nil, let effectiveLogger {
+      self.context = ToolContext(
+        workspaceURL: context.workspaceURL,
+        pathResolver: context.pathResolver,
+        sandboxProvider: context.sandboxProvider,
+        allowUnsandboxedExecution: context.allowUnsandboxedExecution,
+        debugLogger: effectiveLogger
+      )
+    } else {
+      self.context = context
+    }
     self.registry = registry
     self.client = client
-    self.debugLogger = debugLogger
+    self.debugLogger = effectiveLogger
     self.maxSteps = maxSteps
     self.maxConsecutiveTimeouts = maxConsecutiveTimeouts
     self.retryDelayNanoseconds = retryDelayNanoseconds
