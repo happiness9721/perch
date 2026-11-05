@@ -942,6 +942,14 @@ struct InteractiveCommand: AsyncParsableCommand {
           }
           session.renderPrompt()
 
+        case .ctrlA:
+          session.textInput.moveCursorHome()
+          session.renderPrompt()
+
+        case .ctrlE:
+          session.textInput.moveCursorEnd()
+          session.renderPrompt()
+
         case .ctrlP:
           if !session.isExecuting {
             session.cycleNextModel(runner: runner, combinedSystemPrompt: combinedSystemPrompt)
@@ -1153,6 +1161,8 @@ struct InteractiveCommand: AsyncParsableCommand {
                   /help                   - Show this help
                   exit                    - Exit interactive mode
                 Shortcuts:
+                  Ctrl+A                  - Move cursor to start of line
+                  Ctrl+E                  - Move cursor to end of line
                   Ctrl+P                  - Cycle through available models
                   Ctrl+U                  - Delete current line
                   Ctrl+O                  - Expand or collapse last tool output

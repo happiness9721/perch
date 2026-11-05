@@ -256,6 +256,8 @@ public enum TerminalKey: Equatable, Sendable {
   case ctrlO
   case ctrlP
   case ctrlU
+  case ctrlA
+  case ctrlE
   case paste(String)
   case unknown
 }
@@ -422,6 +424,10 @@ public final class TerminalKeyReader: @unchecked Sendable {
       return .ctrlP
     case 21:
       return .ctrlU
+    case 1:
+      return .ctrlA
+    case 5:
+      return .ctrlE
     case 9:
       return .tab
     case 10:
