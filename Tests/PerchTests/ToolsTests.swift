@@ -10,7 +10,12 @@ struct ToolsTests {
     let tempURL = FileManager.default.temporaryDirectory
       .appendingPathComponent("perch_tools_test_\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: tempURL, withIntermediateDirectories: true)
-    let context = try ToolContext(workspaceURL: tempURL)
+    // 測試工具邏輯，不依賴 OS 層級沙箱（避免 macOS 巢狀 sandbox-exec 限制）
+    let context = try ToolContext(
+      workspaceURL: tempURL,
+      sandboxProvider: PassthroughSandboxProvider(),
+      allowUnsandboxedExecution: true
+    )
     return (context, tempURL)
   }
 

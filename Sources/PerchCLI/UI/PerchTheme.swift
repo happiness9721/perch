@@ -322,12 +322,13 @@ public enum PerchTheme {
     let label = "⚡ tokens: "
     let summary = usage.summaryString
     let plain = label + summary
-    let width = plain.displayWidth
+    let width = plain.visibleDisplayWidth
     let padding = max(0, maxCols - width)
     return String(repeating: " ", count: padding) + label.yellow.bold + summary.dim
   }
 
   /// 將 token 使用量與工具完成耗時合併成單一行（放在模型回覆下方）
+  /// completed 靠左對齊（綠色勾勾，比照 successString），tokens 靠右對齊，中間以空白填滿。
   public static func tokenAndCompletionString(
     _ usage: TokenUsage,
     completionMs: Int? = nil,
@@ -335,15 +336,22 @@ public enum PerchTheme {
   ) -> String {
     let label = "⚡ tokens: "
     let summary = usage.summaryString
-    let completionPart =
-      completionMs.map { "  •  ✔ completed in \($0)ms" } ?? ""
-    let plain = label + summary + completionPart
-    let width = plain.displayWidth
-    let padding = max(0, maxCols - width)
-    return String(repeating: " ", count: padding)
-      + label.yellow.bold
-      + summary.dim
-      + completionPart.dim
+    let tokenPart = label.yellow.bold + summary.dim
+
+    guard let completionMs = completionMs else {
+      // 僅有 token：靠右對齊（保留原本行為）
+      let width = tokenPart.visibleDisplayWidth
+      let padding = max(0, maxCols - width)
+      return String(repeating: " ", count: padding) + tokenPart
+    }
+
+    // 有 completed：completed 靠左，token 靠右，中間空白
+    let completionPart = "✔".green + " completed in \(completionMs)ms".dim
+    let tokenWidth = tokenPart.visibleDisplayWidth
+    let completionWidth = completionPart.visibleDisplayWidth
+    let padding = max(0, maxCols - tokenWidth - completionWidth)
+
+    return completionPart + String(repeating: " ", count: padding) + tokenPart
   }
 
   // MARK: - Legacy Fullscreen (retained for backward compatibility)

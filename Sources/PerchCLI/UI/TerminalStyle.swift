@@ -164,6 +164,20 @@ extension String {
     reduce(0) { $0 + $1.displayWidth }
   }
 
+  /// 去除 ANSI escape 代碼後的可見顯示寬度（用於靠右對齊計算 padding）
+  public var visibleDisplayWidth: Int {
+    strippingANSI.displayWidth
+  }
+
+  /// 移除 ANSI 顏色/樣式 escape sequences（\u{001B}[...m）
+  public var strippingANSI: String {
+    replacingOccurrences(
+      of: "\u{001B}\\[[0-9;]*[a-zA-Z]",
+      with: "",
+      options: .regularExpression
+    )
+  }
+
   public func displayPrefixWidth(upTo characterCount: Int) -> Int {
     let bounded = max(0, min(characterCount, count))
     return prefix(bounded).reduce(0) { $0 + $1.displayWidth }
