@@ -1102,14 +1102,15 @@ private func handleAgentEvent(_ event: AgentEvent, isTokensEnabled: Bool = false
       let lineCount = output.components(separatedBy: "\n").count
       print("  [Read complete file (\(lineCount) lines)]".dim)
     } else {
-      let allLines = output.components(separatedBy: "\n")
+      let displayOutput = name == "edit" ? formatEditOutput(output) : output
+      let allLines = displayOutput.components(separatedBy: "\n")
       if allLines.count > 10 {
         let first10 = allLines.prefix(10).joined(separator: "\n")
         let remaining = allLines.count - 10
         print(first10)
         print("  ... [\(remaining) lines truncated]".dim)
-      } else if !output.isEmpty {
-        print(output)
+      } else if !displayOutput.isEmpty {
+        print(displayOutput)
       }
     }
 
@@ -1126,4 +1127,32 @@ private func handleAgentEvent(_ event: AgentEvent, isTokensEnabled: Bool = false
   case .modelRetry(let attempt, let maxRetries, let reason):
     print("  [Perch] \(reason), retrying (\(attempt)/\(maxRetries))...".yellow)
   }
+}
+
+/// 將 edit 工具輸出的 diff 內容做色彩處理：
+/// - 去除前三行（`--- a/`、`+++ b/`、`@@ ... @@` 標頭）
+/// - 刪除行（`-` 開頭）整行上紅色
+/// - 新增行（`+` 開頭）整行上綠色
+/// - 其餘上下文行保持原樣
+private func formatEditOutput(_ output: String) -> String {
+  let allLines = output.components(separatedBy: "\n")
+  guard allLines.count > 3 else { return output }
+
+  var formatted: [String] = []
+  for (index, line) in allLines.enumerated() {
+    // 跳過前三行 diff 標頭
+    if index < 3 { continue }
+
+    if line.hasPrefix("- ") {
+      // 刪除行：整行上紅色（保留 `- ` 前綴）
+      formatted.append(line.red)
+    } else if line.hasPrefix("+ ") {
+      // 新增行：整行上綠色（保留 `+ ` 前綴）
+      formatted.append(line.green)
+    } else {
+      formatted.append(line)
+    }
+  }
+
+  return formatted.joined(separator: "\n")
 }
