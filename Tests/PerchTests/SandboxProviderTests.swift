@@ -245,7 +245,8 @@ struct SandboxProviderTests {
       #expect(try runInSeatbelt("cat .env.example").status == 0)
 
       // 2. 寫入 .git/hooks, .git/config 或 .envrc 應遭阻擋，但 AGENTS.md 應允許寫入
-      #expect(try runInSeatbelt("mkdir -p .git/hooks && echo x > .git/hooks/pre-commit").status != 0)
+      #expect(
+        try runInSeatbelt("mkdir -p .git/hooks && echo x > .git/hooks/pre-commit").status != 0)
       #expect(try runInSeatbelt("echo hacked > .git/config").status != 0)
       #expect(try runInSeatbelt("echo hacked > .envrc").status != 0)
       #expect(try runInSeatbelt("echo 'updated guidelines' > AGENTS.md").status == 0)
