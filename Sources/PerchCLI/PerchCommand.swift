@@ -166,6 +166,8 @@ final class InteractiveSession: @unchecked Sendable {
   var attachedFiles: [String] = []
   /// 已附加檔案的內容快取（相對路徑 -> 檔案內容）
   var attachedFileContents: [String: String] = [:]
+  /// 使用者偏好語言（來自 settings.json），用於切換介面語系
+  let language: String?
   private let lock = NSLock()
 
   init(
@@ -175,7 +177,8 @@ final class InteractiveSession: @unchecked Sendable {
     tracing: Bool,
     tokens: Bool,
     contextWindow: Int,
-    isInteractive: Bool
+    isInteractive: Bool,
+    language: String? = nil
   ) {
     self.context = context
     self.currentModelName = model
@@ -184,6 +187,7 @@ final class InteractiveSession: @unchecked Sendable {
     self.isTokensEnabled = tokens
     self.currentContextWindow = contextWindow
     self.isInteractive = isInteractive
+    self.language = language
     self.traceLogger = TraceLogger(workspaceURL: context.workspaceURL, isEnabled: tracing)
   }
 
@@ -547,7 +551,8 @@ struct InteractiveCommand: AsyncParsableCommand {
       tracing: isTracing,
       tokens: showTokens,
       contextWindow: 128_000,
-      isInteractive: isInteractive
+      isInteractive: isInteractive,
+      language: settings.language
     )
 
     let client = ModelRegistry.shared.createClient(
@@ -1146,30 +1151,7 @@ struct InteractiveCommand: AsyncParsableCommand {
           }
 
           if submitted == "help" || submitted == "/help" {
-            let helpText = """
-                Perch AI Agent Harness:
-                  Type tasks in natural language. The agent will call sandboxed tools.
-                Commands:
-                  /ask <question>         - Ask about codebase in read-only mode (no file edits)
-                  /model [name]           - View or switch active model (or press Ctrl+P)
-                  /reasoning [tier]       - Switch reasoning tier (e.g. low, standard, high)
-                  /skills                 - List all loaded project and global skills
-                  /skill <name>           - Inspect instructions of a specific skill
-                  /tokens [on/off]        - Inspect and toggle token usage statistics
-                  /tracing [on/off]       - Inspect harness <-> model communication
-                  /clear                  - Clear terminal screen
-                  /help                   - Show this help
-                  exit                    - Exit interactive mode
-                Shortcuts:
-                  Ctrl+A                  - Move cursor to start of line
-                  Ctrl+E                  - Move cursor to end of line
-                  Ctrl+P                  - Cycle through available models
-                  Ctrl+U                  - Delete current line
-                  Ctrl+O                  - Expand or collapse last tool output
-                  Ctrl+C / Ctrl+D         - Interrupt running task or exit
-                Attachments:
-                  @<file>                 - 附加 Workspace 檔案（支援 Tab 自動補完，可參照 / 作法）
-              """
+            let helpText = localizedHelpText(language: session.language)
             session.printAbovePrompt(helpText)
             continue
           }
@@ -1193,6 +1175,75 @@ struct InteractiveCommand: AsyncParsableCommand {
 }
 
 // MARK: - Helpers
+
+/// 根據使用者語言設定回傳對應語系的 /help 訊息。
+private func localizedHelpText(language: String?) -> String {
+  let lang = (language ?? "").lowercased()
+  let isChinese = lang.hasPrefix("zh")
+
+  let title = isChinese ? "Perch AI 代理人操作介面：" : "Perch AI Agent Harness:"
+  let intro =
+    isChinese
+    ? "以自然語言輸入任務，代理人將呼叫受限沙盒工具執行。"
+    : "Type tasks in natural language. The agent will call sandboxed tools."
+  let commandsHeader = isChinese ? "指令：" : "Commands:"
+
+  let askDesc =
+    isChinese ? "以唯讀模式詢問程式碼庫（不會修改檔案）" : "Ask about codebase in read-only mode (no file edits)"
+  let modelDesc =
+    isChinese ? "檢視或切換使用中的模型（或按 Ctrl+P）" : "View or switch active model (or press Ctrl+P)"
+  let reasoningDesc =
+    isChinese ? "切換推理層級（例如 low、standard、high）" : "Switch reasoning tier (e.g. low, standard, high)"
+  let skillsDesc = isChinese ? "列出所有已載入的專案與全域技能" : "List all loaded project and global skills"
+  let skillDesc = isChinese ? "檢視特定技能的指令內容" : "Inspect instructions of a specific skill"
+  let tokensDesc =
+    isChinese ? "檢視並切換 Token 使用量統計" : "Inspect and toggle token usage statistics"
+  let tracingDesc =
+    isChinese ? "檢視模組與模型的通訊追蹤" : "Inspect harness <-> model communication"
+  let clearDesc = isChinese ? "清除終端機畫面" : "Clear terminal screen"
+  let helpDesc = isChinese ? "顯示此說明訊息" : "Show this help"
+  let exitDesc = isChinese ? "結束互動模式" : "Exit interactive mode"
+
+  let shortcutsHeader = isChinese ? "快捷鍵：" : "Shortcuts:"
+  let ctrlA = isChinese ? "將游標移至行首" : "Move cursor to start of line"
+  let ctrlE = isChinese ? "將游標移至行尾" : "Move cursor to end of line"
+  let ctrlP = isChinese ? "在可用模型之間切換" : "Cycle through available models"
+  let ctrlU = isChinese ? "刪除目前這一行" : "Delete current line"
+  let ctrlO = isChinese ? "展開或摺疊最後一個工具輸出" : "Expand or collapse last tool output"
+  let ctrlCD =
+    isChinese ? "中斷執行中的任務或退出" : "Interrupt running task or exit"
+
+  let attachmentsHeader = isChinese ? "附件：" : "Attachments:"
+  let atFileDesc =
+    isChinese
+    ? "附加 Workspace 檔案（支援 Tab 自動補完，可參照 / 作法）"
+    : "Attach workspace file (supports Tab completion, see / for usage)"
+
+  return """
+      \(title)
+        \(intro)
+      \(commandsHeader):
+        /ask <question>         - \(askDesc)
+        /model [name]           - \(modelDesc)
+        /reasoning [tier]       - \(reasoningDesc)
+        /skills                 - \(skillsDesc)
+        /skill <name>           - \(skillDesc)
+        /tokens [on/off]        - \(tokensDesc)
+        /tracing [on/off]       - \(tracingDesc)
+        /clear                  - \(clearDesc)
+        /help                   - \(helpDesc)
+        exit                    - \(exitDesc)
+      \(shortcutsHeader):
+        Ctrl+A                  - \(ctrlA)
+        Ctrl+E                  - \(ctrlE)
+        Ctrl+P                  - \(ctrlP)
+        Ctrl+U                  - \(ctrlU)
+        Ctrl+O                  - \(ctrlO)
+        Ctrl+C / Ctrl+D         - \(ctrlCD)
+      \(attachmentsHeader):
+        @<file>                 - \(atFileDesc)
+    """
+}
 
 private func handleAgentEvent(_ event: AgentEvent, isTokensEnabled: Bool = false) {
   switch event {

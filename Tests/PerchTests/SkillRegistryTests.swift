@@ -107,7 +107,7 @@ struct SkillRegistryTests {
 
     // 不存在的技能應回傳 nil
     #expect(registry.loadSkill(named: "non-existent") == nil)
-    #expect(registry.loadedSkills.count == 1) // 非存在的技能不應增加快取
+    #expect(registry.loadedSkills.count == 1)  // 非存在的技能不應增加快取
   }
 
   @Test("✅ 掃描專案目錄並成功載入專案層級 Skill 索引")
@@ -175,19 +175,19 @@ struct SkillRegistryTests {
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
     try """
-      ---
-      name: skill-a
-      description: Skill A description
-      ---
-      Content A
-      """.write(to: skillsDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+    ---
+    name: skill-a
+    description: Skill A description
+    ---
+    Content A
+    """.write(to: skillsDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
 
     let registry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
-    #expect(registry.loadedSkills.isEmpty) // 初始為空
+    #expect(registry.loadedSkills.isEmpty)  // 初始為空
 
     let all = registry.loadAllSkills()
     #expect(all.count == 1)
     #expect(all.first?.name == "skill-a")
-    #expect(registry.loadedSkills.count == 1) // 全部快取後可取得
+    #expect(registry.loadedSkills.count == 1)  // 全部快取後可取得
   }
 }
