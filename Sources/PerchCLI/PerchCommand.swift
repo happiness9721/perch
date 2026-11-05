@@ -1134,24 +1134,19 @@ private func handleAgentEvent(_ event: AgentEvent, isTokensEnabled: Bool = false
 }
 
 /// 將 edit 工具輸出的 diff 內容做色彩處理：
-/// - 去除前三行（`--- a/`、`+++ b/`、`@@ ... @@` 標頭）
 /// - 刪除行（`-` 開頭）整行上紅色
 /// - 新增行（`+` 開頭）整行上綠色
 /// - 其餘上下文行保持原樣
 private func formatEditOutput(_ output: String) -> String {
   let allLines = output.components(separatedBy: "\n")
-  guard allLines.count > 3 else { return output }
 
   var formatted: [String] = []
-  for (index, line) in allLines.enumerated() {
-    // 跳過前三行 diff 標頭
-    if index < 3 { continue }
-
-    if line.hasPrefix("- ") {
-      // 刪除行：整行上紅色（保留 `- ` 前綴）
+  for line in allLines {
+    if line.hasPrefix("-") {
+      // 刪除行（- 開頭）：整行上紅色
       formatted.append(line.red)
-    } else if line.hasPrefix("+ ") {
-      // 新增行：整行上綠色（保留 `+ ` 前綴）
+    } else if line.hasPrefix("+") {
+      // 新增行（+ 開頭）：整行上綠色
       formatted.append(line.green)
     } else {
       formatted.append(line)

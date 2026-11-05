@@ -165,12 +165,9 @@ public struct EditTool: AgentTool {
       diffRows.append("  \(lineNum) │ \(allOriginalLines[afterIdx])")
     }
 
-    let hunkHeader =
-      "@@ -\(startLineNumber),\(removedLines.count) +\(startLineNumber),\(addedLines.count) @@"
     var outputLines: [String] = [
       "--- a/\(path)",
       "+++ b/\(path)",
-      hunkHeader,
     ]
 
     if diffRows.count > maxDiffLines {
