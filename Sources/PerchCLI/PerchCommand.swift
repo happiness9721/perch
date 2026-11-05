@@ -223,6 +223,7 @@ final class InteractiveSession: @unchecked Sendable {
   func renderPrompt() {
     guard isInteractive else { return }
     lock.lock()
+    defer { lock.unlock() }
     let model = currentModelName
     let tier = reasoningTier
     let tracing = isTracingEnabled
@@ -237,7 +238,6 @@ final class InteractiveSession: @unchecked Sendable {
     let expanded = isLastOutputExpanded
     let (rows, cols) = TerminalWindow.size()
     let panel = buildExpandedPanel(maxCols: cols, maxRows: rows)
-    lock.unlock()
 
     PerchTheme.renderPrompt(
       inputLines: inputLines,
@@ -328,6 +328,8 @@ final class InteractiveSession: @unchecked Sendable {
 
   func clearPrompt() {
     guard isInteractive else { return }
+    lock.lock()
+    defer { lock.unlock() }
     PerchTheme.clearPrompt(state: &promptState)
   }
 

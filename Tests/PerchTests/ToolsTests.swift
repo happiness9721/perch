@@ -382,6 +382,49 @@ struct ToolsTests {
     #expect(result.output.lowercased().contains("timed out"))
   }
 
+  @Test("✅ BashTool 當子孫行程建立獨立 Process Group 並持有 Pipe 時不會卡死在 readDataToEndOfFile")
+  func testBashToolDoesNotHangOnDetachedProcessGroupHoldingPipe() async throws {
+    let tempURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_hang_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempURL, withIntermediateDirectories: true)
+    defer { cleanup(at: tempURL) }
+
+    let context = try ToolContext(
+      workspaceURL: tempURL,
+      sandboxProvider: PassthroughSandboxProvider(),
+      allowUnsandboxedExecution: true
+    )
+
+    // 模擬 swift test / Foundation.Process 子行程建立獨立 process group (setpgrp) 並繼承 stdout/stderr FD：
+    // 1. 正常結束但背景子孫行程仍持有 Pipe
+    let start1 = ContinuousClock().now
+    let res1 = try await BashTool(timeoutSeconds: 5.0).execute(
+      arguments: [
+        "command":
+          "/usr/bin/perl -e 'my $pid = fork(); if ($pid == 0) { setpgrp(0, 0); exec(\"/bin/sleep\", \"5\"); } print \"done\\n\";' 2>&1"
+      ],
+      context: context
+    )
+    let elapsed1 = ContinuousClock().now - start1
+    #expect(res1.success)
+    #expect(res1.output.contains("done"))
+    #expect(elapsed1 < .seconds(2))
+
+    // 2. 逾時 (timeout) 但子孫行程位於獨立 process group 並持有 Pipe
+    let start2 = ContinuousClock().now
+    let res2 = try await BashTool(timeoutSeconds: 0.4).execute(
+      arguments: [
+        "command":
+          "/usr/bin/perl -e 'my $pid = fork(); if ($pid == 0) { setpgrp(0, 0); exec(\"/bin/sleep\", \"5\"); } waitpid($pid, 0);' 2>&1"
+      ],
+      context: context
+    )
+    let elapsed2 = ContinuousClock().now - start2
+    #expect(!res2.success)
+    #expect(res2.output.lowercased().contains("timed out"))
+    #expect(elapsed2 < .seconds(2))
+  }
+
   @Test("✅ I4: 工具輸出自動過濾危險終端機逸出序列 (OSC / CSI 控制碼)")
   func testBashToolSanitizesTerminalEscapeSequences() async throws {
     let tempURL = FileManager.default.temporaryDirectory

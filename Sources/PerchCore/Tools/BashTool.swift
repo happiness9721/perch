@@ -170,50 +170,22 @@ public struct BashTool: AgentTool {
     process.standardError = stderrPipe
 
     // M4: 非同步讀取 Pipe 避免 >64KB Buffer 死結，並限制最大輸出上限防 DoS
-    final class PipeBuffer: @unchecked Sendable {
-      private let lock = NSLock()
-      private var data = Data()
-      private(set) var truncated = false
-      let limit: Int
-
-      init(limit: Int) {
-        self.limit = limit
-      }
-
-      func append(_ chunk: Data) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard !truncated else { return }
-        let remaining = limit - data.count
-        if chunk.count <= remaining {
-          data.append(chunk)
-        } else {
-          if remaining > 0 {
-            data.append(chunk.prefix(remaining))
-          }
-          truncated = true
-        }
-      }
-
-      func snapshot() -> (Data, Bool) {
-        lock.lock()
-        defer { lock.unlock() }
-        return (data, truncated)
-      }
-    }
-
     let stdoutBuffer = PipeBuffer(limit: maxOutputBytes)
     let stderrBuffer = PipeBuffer(limit: maxOutputBytes)
 
     stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
       let chunk = handle.availableData
-      if !chunk.isEmpty {
+      if chunk.isEmpty {
+        handle.readabilityHandler = nil
+      } else {
         stdoutBuffer.append(chunk)
       }
     }
     stderrPipe.fileHandleForReading.readabilityHandler = { handle in
       let chunk = handle.availableData
-      if !chunk.isEmpty {
+      if chunk.isEmpty {
+        handle.readabilityHandler = nil
+      } else {
         stderrBuffer.append(chunk)
       }
     }
@@ -228,40 +200,40 @@ public struct BashTool: AgentTool {
     var didTimeout = false
 
     while process.isRunning {
-      // M7: 支援取消 — 當任務被使用者透過 ESC 中斷時，立即終止子行程並拋出 CancellationError
+      // M7: 支援取消 — 當任務被使用者透過 ESC 中斷時，立即終止子行程樹並拋出 CancellationError
       if Task.isCancelled {
-        kill(-childPid, SIGTERM)
-        process.terminate()
-        usleep(50_000)
-        kill(-childPid, SIGKILL)
-        kill(childPid, SIGKILL)
+        Self.terminateProcessTree(rootPid: childPid, process: process)
+        stdoutPipe.fileHandleForReading.readabilityHandler = nil
+        stderrPipe.fileHandleForReading.readabilityHandler = nil
+        try? stdoutPipe.fileHandleForReading.close()
+        try? stderrPipe.fileHandleForReading.close()
         throw CancellationError()
       }
 
       if Date() >= deadline {
         didTimeout = true
-        // 先對整個 Process Group 與主行程發送 SIGTERM，再發送 SIGKILL
-        kill(-childPid, SIGTERM)
-        process.terminate()
-        usleep(50_000)
-        kill(-childPid, SIGKILL)
-        kill(childPid, SIGKILL)
+        // 對整個子孫行程樹與所有子 Process Group 發送 SIGTERM，再發送 SIGKILL
+        Self.terminateProcessTree(rootPid: childPid, process: process)
         break
       }
       try await Task.sleep(nanoseconds: 10_000_000)  // 10ms
     }
 
+    // 在 waitUntilExit 收割主行程前，先收集並清理所有殘留的子孫行程（避免子行程被 reparent 至 PID 1 後失聯）
+    let remainingDescendants = Self.collectDescendantPids(of: childPid)
     process.waitUntilExit()
-    // 確保遺留的背景子行程一併被清理
-    kill(-childPid, SIGKILL)
+    Self.killPidsAndProcessGroups(
+      pids: [childPid] + remainingDescendants,
+      signal: SIGKILL
+    )
 
     stdoutPipe.fileHandleForReading.readabilityHandler = nil
     stderrPipe.fileHandleForReading.readabilityHandler = nil
 
-    let restOut = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-    if !restOut.isEmpty { stdoutBuffer.append(restOut) }
-    let restErr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-    if !restErr.isEmpty { stderrBuffer.append(restErr) }
+    // 使用非阻塞 (O_NONBLOCK) 方式將 Pipe 緩衝區剩餘資料讀完並關閉 FD，
+    // 防止因背景子孫行程（如獨立 Process Group 的編譯器/daemon）仍持有 Pipe 寫入端而導致 readDataToEndOfFile 永久卡死
+    Self.drainNonBlocking(from: stdoutPipe.fileHandleForReading, into: stdoutBuffer)
+    Self.drainNonBlocking(from: stderrPipe.fileHandleForReading, into: stderrBuffer)
 
     let (stdoutData, outTrunc) = stdoutBuffer.snapshot()
     let (stderrData, errTrunc) = stderrBuffer.snapshot()
@@ -309,5 +281,134 @@ public struct BashTool: AgentTool {
         "Command exited with code \(process.terminationStatus)\(trimmed.isEmpty ? "" : "\n" + trimmed)"
       )
     }
+  }
+
+  /// 收集指定 rootPid 下所有的子孫行程 PID（包含已自行建立獨立 Process Group 的子行程）
+  private static func collectDescendantPids(of rootPid: pid_t) -> [pid_t] {
+    guard rootPid > 0 else { return [] }
+    #if canImport(Darwin)
+      var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
+      var size: Int = 0
+      guard sysctl(&mib, 4, nil, &size, nil, 0) == 0, size > 0 else { return [] }
+      let count = (size + MemoryLayout<kinfo_proc>.stride) / MemoryLayout<kinfo_proc>.stride
+      var procs = [kinfo_proc](repeating: kinfo_proc(), count: count)
+      var actualSize = procs.count * MemoryLayout<kinfo_proc>.stride
+      guard sysctl(&mib, 4, &procs, &actualSize, nil, 0) == 0 else { return [] }
+      let actualCount = actualSize / MemoryLayout<kinfo_proc>.stride
+
+      var childrenMap: [pid_t: [pid_t]] = [:]
+      for i in 0..<actualCount {
+        let pid = procs[i].kp_proc.p_pid
+        let ppid = procs[i].kp_eproc.e_ppid
+        if pid > 0 && ppid > 0 && pid != ppid {
+          childrenMap[ppid, default: []].append(pid)
+        }
+      }
+
+      var result: [pid_t] = []
+      var queue: [pid_t] = [rootPid]
+      var visited: Set<pid_t> = [rootPid]
+      while !queue.isEmpty {
+        let current = queue.removeFirst()
+        if let kids = childrenMap[current] {
+          for kid in kids where !visited.contains(kid) {
+            visited.insert(kid)
+            result.append(kid)
+            queue.append(kid)
+          }
+        }
+      }
+      return result
+    #else
+      return []
+    #endif
+  }
+
+  /// 對一組 PIDs 與其各自所屬的 Process Group 發送訊號
+  private static func killPidsAndProcessGroups(pids: [pid_t], signal: Int32) {
+    let myPgrp = getpgrp()
+    let myPid = getpid()
+    var signaledGroups: Set<pid_t> = []
+    for pid in pids where pid > 1 && pid != myPid {
+      let pgid = getpgid(pid)
+      if pgid > 1 && pgid != myPgrp && !signaledGroups.contains(pgid) {
+        signaledGroups.insert(pgid)
+        kill(-pgid, signal)
+      }
+      if pid != myPgrp && !signaledGroups.contains(pid) {
+        signaledGroups.insert(pid)
+        kill(-pid, signal)
+      }
+      kill(pid, signal)
+    }
+  }
+
+  /// 完整終止主行程與其下所有子孫行程樹（先 SIGTERM 後 SIGKILL）
+  private static func terminateProcessTree(rootPid: pid_t, process: Process) {
+    let allPids = [rootPid] + collectDescendantPids(of: rootPid)
+    killPidsAndProcessGroups(pids: allPids, signal: SIGTERM)
+    process.terminate()
+    usleep(50_000)
+    let secondPassPids = Array(Set(allPids + collectDescendantPids(of: rootPid)))
+    killPidsAndProcessGroups(pids: secondPassPids, signal: SIGKILL)
+  }
+
+  /// 非同步讀取 Pipe 緩衝區，避免 >64KB Buffer 死結並限制最大輸出上限防 DoS
+  private final class PipeBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data()
+    private var _truncated = false
+    let limit: Int
+
+    var truncated: Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      return _truncated
+    }
+
+    init(limit: Int) {
+      self.limit = limit
+    }
+
+    func append(_ chunk: Data) {
+      lock.lock()
+      defer { lock.unlock() }
+      guard !_truncated else { return }
+      let remaining = limit - data.count
+      if chunk.count <= remaining {
+        data.append(chunk)
+      } else {
+        if remaining > 0 {
+          data.append(chunk.prefix(remaining))
+        }
+        _truncated = true
+      }
+    }
+
+    func snapshot() -> (Data, Bool) {
+      lock.lock()
+      defer { lock.unlock() }
+      return (data, _truncated)
+    }
+  }
+
+  /// 以非阻塞 (O_NONBLOCK) 方式讀取 Pipe 中目前已緩衝的殘餘資料並關閉讀取端，避免 readDataToEndOfFile 無限期阻塞
+  private static func drainNonBlocking(from handle: FileHandle, into buffer: PipeBuffer) {
+    let fd = handle.fileDescriptor
+    guard fd >= 0 else { return }
+    let flags = fcntl(fd, F_GETFL)
+    if flags != -1 {
+      _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+    }
+    var temp = [UInt8](repeating: 0, count: 16 * 1024)
+    while !buffer.truncated {
+      let n = read(fd, &temp, temp.count)
+      if n > 0 {
+        buffer.append(Data(temp[0..<n]))
+      } else {
+        break
+      }
+    }
+    try? handle.close()
   }
 }
