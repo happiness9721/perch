@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
   name: "perch",
+  defaultLocalization: "en",
   platforms: [
     .macOS(.v13)
   ],
@@ -18,6 +19,9 @@ let package = Package(
       name: "PerchCore",
       dependencies: [
         .product(name: "ArgumentParser", package: "swift-argument-parser")
+      ],
+      resources: [
+        .process("Resources")
       ]
     ),
     .executableTarget(

@@ -1177,47 +1177,33 @@ struct InteractiveCommand: AsyncParsableCommand {
 // MARK: - Helpers
 
 /// 根據使用者語言設定回傳對應語系的 /help 訊息。
+/// 使用 Foundation Bundle 本地化 (.strings) 而非硬碼三元運算子。
 private func localizedHelpText(language: String?) -> String {
-  let lang = (language ?? "").lowercased()
-  let isChinese = lang.hasPrefix("zh")
+  let title = LocalizedString.localized("perch.title", language: language)
+  let intro = LocalizedString.localized("perch.intro", language: language)
+  let commandsHeader = LocalizedString.localized("perch.commands.header", language: language)
 
-  let title = isChinese ? "Perch AI 代理人操作介面：" : "Perch AI Agent Harness:"
-  let intro =
-    isChinese
-    ? "以自然語言輸入任務，代理人將呼叫受限沙盒工具執行。"
-    : "Type tasks in natural language. The agent will call sandboxed tools."
-  let commandsHeader = isChinese ? "指令：" : "Commands:"
+  let askDesc = LocalizedString.localized("perch.command.ask", language: language)
+  let modelDesc = LocalizedString.localized("perch.command.model", language: language)
+  let reasoningDesc = LocalizedString.localized("perch.command.reasoning", language: language)
+  let skillsDesc = LocalizedString.localized("perch.command.skills", language: language)
+  let skillDesc = LocalizedString.localized("perch.command.skill", language: language)
+  let tokensDesc = LocalizedString.localized("perch.command.tokens", language: language)
+  let tracingDesc = LocalizedString.localized("perch.command.tracing", language: language)
+  let clearDesc = LocalizedString.localized("perch.command.clear", language: language)
+  let helpDesc = LocalizedString.localized("perch.command.help", language: language)
+  let exitDesc = LocalizedString.localized("perch.command.exit", language: language)
 
-  let askDesc =
-    isChinese ? "以唯讀模式詢問程式碼庫（不會修改檔案）" : "Ask about codebase in read-only mode (no file edits)"
-  let modelDesc =
-    isChinese ? "檢視或切換使用中的模型（或按 Ctrl+P）" : "View or switch active model (or press Ctrl+P)"
-  let reasoningDesc =
-    isChinese ? "切換推理層級（例如 low、standard、high）" : "Switch reasoning tier (e.g. low, standard, high)"
-  let skillsDesc = isChinese ? "列出所有已載入的專案與全域技能" : "List all loaded project and global skills"
-  let skillDesc = isChinese ? "檢視特定技能的指令內容" : "Inspect instructions of a specific skill"
-  let tokensDesc =
-    isChinese ? "檢視並切換 Token 使用量統計" : "Inspect and toggle token usage statistics"
-  let tracingDesc =
-    isChinese ? "檢視模組與模型的通訊追蹤" : "Inspect harness <-> model communication"
-  let clearDesc = isChinese ? "清除終端機畫面" : "Clear terminal screen"
-  let helpDesc = isChinese ? "顯示此說明訊息" : "Show this help"
-  let exitDesc = isChinese ? "結束互動模式" : "Exit interactive mode"
+  let shortcutsHeader = LocalizedString.localized("perch.shortcuts.header", language: language)
+  let ctrlA = LocalizedString.localized("perch.shortcut.ctrlA", language: language)
+  let ctrlE = LocalizedString.localized("perch.shortcut.ctrlE", language: language)
+  let ctrlP = LocalizedString.localized("perch.shortcut.ctrlP", language: language)
+  let ctrlU = LocalizedString.localized("perch.shortcut.ctrlU", language: language)
+  let ctrlO = LocalizedString.localized("perch.shortcut.ctrlO", language: language)
+  let ctrlCD = LocalizedString.localized("perch.shortcut.ctrlCD", language: language)
 
-  let shortcutsHeader = isChinese ? "快捷鍵：" : "Shortcuts:"
-  let ctrlA = isChinese ? "將游標移至行首" : "Move cursor to start of line"
-  let ctrlE = isChinese ? "將游標移至行尾" : "Move cursor to end of line"
-  let ctrlP = isChinese ? "在可用模型之間切換" : "Cycle through available models"
-  let ctrlU = isChinese ? "刪除目前這一行" : "Delete current line"
-  let ctrlO = isChinese ? "展開或摺疊最後一個工具輸出" : "Expand or collapse last tool output"
-  let ctrlCD =
-    isChinese ? "中斷執行中的任務或退出" : "Interrupt running task or exit"
-
-  let attachmentsHeader = isChinese ? "附件：" : "Attachments:"
-  let atFileDesc =
-    isChinese
-    ? "附加 Workspace 檔案（支援 Tab 自動補完，可參照 / 作法）"
-    : "Attach workspace file (supports Tab completion, see / for usage)"
+  let attachmentsHeader = LocalizedString.localized("perch.attachments.header", language: language)
+  let atFileDesc = LocalizedString.localized("perch.attachments.atFile", language: language)
 
   return """
       \(title)
