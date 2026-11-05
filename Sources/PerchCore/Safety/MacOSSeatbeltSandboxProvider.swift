@@ -128,6 +128,37 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
       "(allow file-read-metadata (literal \"\(Self.escapeSBPLString($0))\"))"
     }.joined(separator: "\n")
 
+    // 收集全域 Git 設定檔（~/.gitconfig 與 ~/.config/git/config，含 symlink 目標路徑與其父層目錄 metadata）
+    var gitConfigFiles: [String] = []
+    var gitConfigDirs: [String] = []
+    let candidateGitConfigs = [
+      homeURL.appendingPathComponent(".gitconfig"),
+      homeURL.appendingPathComponent(".config/git/config"),
+    ]
+    for cfg in candidateGitConfigs {
+      if FileManager.default.fileExists(atPath: cfg.path) {
+        if !gitConfigFiles.contains(cfg.path) { gitConfigFiles.append(cfg.path) }
+        let resolved = cfg.resolvingSymlinksInPath()
+        if !gitConfigFiles.contains(resolved.path) { gitConfigFiles.append(resolved.path) }
+
+        for target in [cfg, resolved] {
+          var d = target.deletingLastPathComponent()
+          while d.path != "/" && !d.path.isEmpty {
+            if !gitConfigDirs.contains(d.path) { gitConfigDirs.append(d.path) }
+            d = d.deletingLastPathComponent()
+          }
+        }
+      }
+    }
+
+    let gitConfigReadClauses = gitConfigFiles.map {
+      "(allow file-read* (literal \"\(Self.escapeSBPLString($0))\"))"
+    }.joined(separator: "\n")
+
+    let gitConfigMetadataClauses = gitConfigDirs.map {
+      "(allow file-read-metadata (literal \"\(Self.escapeSBPLString($0))\"))"
+    }.joined(separator: "\n")
+
     // 取得當前使用者專屬的 Darwin 暫存與快取路徑（供 swiftc, clang, xcrun 編譯器寫入 ModuleCache 與暫存檔）
     var userDarwinDirs: [String] = []
     #if canImport(Darwin)
@@ -236,6 +267,7 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
       \(allowReadClauses)
       \(userDarwinClauses)
       (allow file-read* (subpath "\(Self.escapeSBPLString(homePath))/Library/Developer"))
+      \(gitConfigReadClauses)
 
       ;; 僅允許系統根路徑與 Workspace 父目錄的 literal metadata（支援 getcwd 與 stat ..，嚴禁列出目錄內容）
       (allow file-read-metadata
@@ -248,6 +280,7 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
         (literal "/private/tmp")
         (literal "/tmp"))
       \(ancestorMetadataClauses)
+      \(gitConfigMetadataClauses)
 
       ;; I2 / H8: 保護 Workspace 內敏感憑證與延遲執行路徑 (.git, .vscode, .envrc, .env)
       \(protectedWriteClauses)

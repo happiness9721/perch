@@ -154,18 +154,9 @@ public enum PerchTheme {
 
     // 2. If previously rendered, move cursor up to the top of menu/prompt area
     if state.previousHeight > 0 {
-      let topDiffHeight = max(state.previousTopHeight, topHeight)
-      let linesUp = topDiffHeight + 1 + state.previousCursorLine
+      let linesUp = state.previousTopHeight + 1 + state.previousCursorLine
       TerminalWindow.moveCursorUp(linesUp)
       TerminalWindow.moveCursorToColumn(1)
-
-      // Clear any lines above new topLines that were previously occupied WITHOUT emitting newlines!
-      if topDiffHeight > topHeight {
-        let linesToClear = topDiffHeight - topHeight
-        for _ in 0..<linesToClear {
-          print("\u{001B}[2K\u{001B}[1B", terminator: "")
-        }
-      }
 
       // If bottom submenu shrunk, shift the prompt down so it remains anchored to the bottom!
       let bottomShrink = state.previousBottomMenuHeight - bottomMenuHeight

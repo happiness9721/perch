@@ -86,6 +86,21 @@ public struct LinuxBubblewrapSandboxProvider: SandboxProvider {
       arguments.append(contentsOf: ["--ro-bind", p, p])
     }
 
+    // 掛載全域 Git 設定檔（~/.gitconfig 或 ~/.config/git/config）為唯讀，供 git 辨認身分
+    let homeURL = FileManager.default.homeDirectoryForCurrentUser
+    for cfg in [
+      homeURL.appendingPathComponent(".gitconfig"),
+      homeURL.appendingPathComponent(".config/git/config"),
+    ] {
+      let resolved = cfg.resolvingSymlinksInPath()
+      if FileManager.default.fileExists(atPath: resolved.path) {
+        arguments.append(contentsOf: ["--ro-bind", resolved.path, resolved.path])
+        if resolved.path != cfg.path && FileManager.default.fileExists(atPath: cfg.path) {
+          arguments.append(contentsOf: ["--ro-bind", resolved.path, cfg.path])
+        }
+      }
+    }
+
     arguments.append(contentsOf: ["/bin/sh", "-c", command])
 
     return SandboxedCommand(executableURL: executableURL, arguments: arguments)

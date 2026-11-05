@@ -221,6 +221,14 @@ struct SandboxProviderTests {
       defer { try? FileManager.default.removeItem(atPath: tmpProbe) }
       #expect(try runInSeatbelt("echo x > \(tmpProbe)") != 0)
       #expect(!FileManager.default.fileExists(atPath: tmpProbe))
+
+      // 5. 允許讀取全域 .gitconfig (若存在) 以辨認使用者 Git 身分
+      let homeGitConfig =
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gitconfig")
+      if FileManager.default.fileExists(atPath: homeGitConfig.path) {
+        #expect(
+          try runInSeatbelt("GIT_CONFIG_GLOBAL=\(homeGitConfig.path) git config user.name") == 0)
+      }
     }
 
     @Test("❌ M2: macOS Seatbelt 正確跳脫包含引號或反斜線的路徑，防止 SBPL 注入")

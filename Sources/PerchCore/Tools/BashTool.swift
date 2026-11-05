@@ -101,7 +101,7 @@ public struct BashTool: AgentTool {
   public static func sanitizedEnvironment(for workspaceURL: URL) -> [String: String] {
     let wsPath = workspaceURL.standardizedFileURL.path
     let tmpDir = ProcessInfo.processInfo.environment["TMPDIR"] ?? wsPath
-    return [
+    var env: [String: String] = [
       "PATH": "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin",
       "HOME": wsPath,
       "TMPDIR": tmpDir,
@@ -109,6 +109,30 @@ public struct BashTool: AgentTool {
       "LC_ALL": "en_US.UTF-8",
       "TERM": "dumb",
     ]
+
+    let hostEnv = ProcessInfo.processInfo.environment
+
+    // 保留 Git 使用者身分相關環境變數（若宿主機環境有定義）
+    for gitKey in [
+      "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL",
+      "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
+    ] {
+      if let val = hostEnv[gitKey], !val.isEmpty {
+        env[gitKey] = val
+      }
+    }
+
+    // 指向宿主機使用者全域 .gitconfig（使沙盒內 git 可讀取 user.name 與 user.email）
+    let homeURL = FileManager.default.homeDirectoryForCurrentUser
+    let standardGitConfig = homeURL.appendingPathComponent(".gitconfig")
+    let xdgGitConfig = homeURL.appendingPathComponent(".config/git/config")
+    if FileManager.default.fileExists(atPath: standardGitConfig.path) {
+      env["GIT_CONFIG_GLOBAL"] = standardGitConfig.path
+    } else if FileManager.default.fileExists(atPath: xdgGitConfig.path) {
+      env["GIT_CONFIG_GLOBAL"] = xdgGitConfig.path
+    }
+
+    return env
   }
 
   public func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {
