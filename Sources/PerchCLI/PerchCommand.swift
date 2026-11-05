@@ -1282,8 +1282,33 @@ struct InteractiveCommand: AsyncParsableCommand {
                 Logged Events:  \(session.traceLogger.entryCount)
                 Use '/tracing on' or '/tracing off' to toggle tracing and debug log.
                 Use '/tracing clear' to remove all tracing and debug logs.
+                Use '/tracing view' to generate and open a human-readable HTML tracing view.
               """
             session.printAbovePrompt(traceText)
+            continue
+          }
+
+          if submitted == "/tracing view" || submitted == "/trace view" {
+            do {
+              let renderer = TraceViewRenderer(workspaceURL: session.context.workspaceURL)
+              let htmlURL = try renderer.renderHTML()
+              session.printAbovePrompt(
+                "✔ 已產生追蹤 HTML 檢視：\(htmlURL.path.bold.cyan)"
+                  .green)
+            } catch TraceViewRendererError.logsDirectoryMissing {
+              session.printAbovePrompt(
+                "✖ 找不到追蹤日誌目錄（\(session.traceLogger.logsDirectoryURL.path)）。請先開啟 tracing 並執行至少一輪對話。"
+                  .red)
+            } catch TraceViewRendererError.traceJSONLNotFound {
+              session.printAbovePrompt(
+                "✖ 找不到追蹤 JSONL 檔案（latest.jsonl）。".red)
+            } catch TraceViewRendererError.htmlRenderingFailed(let msg) {
+              session.printAbovePrompt(
+                "✖ 產生 HTML 失敗：\(msg)".red)
+            } catch {
+              session.printAbovePrompt(
+                "✖ 產生追蹤 HTML 檢視失敗：\(error.localizedDescription)".red)
+            }
             continue
           }
 

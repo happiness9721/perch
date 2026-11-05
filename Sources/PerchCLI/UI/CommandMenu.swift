@@ -79,6 +79,11 @@ public struct CommandMenuState: Sendable, Equatable {
       insertText: "/tracing clear"
     ),
     PerchCommandItem(
+      name: "/tracing view",
+      description: "Generate and open human-readable HTML tracing view",
+      insertText: "/tracing view"
+    ),
+    PerchCommandItem(
       name: "/skills",
       description: "List loaded skills and instructions",
       insertText: "/skills"

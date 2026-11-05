@@ -90,6 +90,14 @@ struct CommandMenuTests {
     #expect(menu.filteredCommands.contains { $0.name == "/skills" })
   }
 
+  @Test("✅ 指令選單包含 /tracing view 追蹤檢視指令")
+  func testMenuContainsTracingViewCommand() {
+    var menu = CommandMenuState()
+    menu.update(query: "/tracing ")
+    #expect(menu.isVisible)
+    #expect(menu.filteredCommands.contains { $0.name == "/tracing view" })
+  }
+
   // MARK: - @ 檔案附加自動補完測試
 
   @Test("✅ 輸入 '@' 觸發檔案附加選單並列出所有 Workspace 檔案")
