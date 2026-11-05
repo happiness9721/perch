@@ -106,6 +106,22 @@ struct AgentSettingsTests {
     #expect(settings.enableTaskCompletionSound == nil)
   }
 
+  @Test("✅ 解析 enableDebugLog 欄位與別名")
+  func testParseEnableDebugLog() throws {
+    let json1 = Data("{\"enableDebugLog\": true}".utf8)
+    let json2 = Data("{\"debugLog\": true}".utf8)
+    let json3 = Data("{\"enableLogging\": true}".utf8)
+    #expect(AgentSettings.parse(data: json1)?.enableDebugLog == true)
+    #expect(AgentSettings.parse(data: json2)?.enableDebugLog == true)
+    #expect(AgentSettings.parse(data: json3)?.enableDebugLog == true)
+  }
+
+  @Test("✅ enableDebugLog 預設為 nil（關閉）")
+  func testEnableDebugLogDefaultNil() {
+    let settings = AgentSettings()
+    #expect(settings.enableDebugLog == nil)
+  }
+
   @Test("✅ load 從指定 home 目錄載入 .perch/agent/settings.json")
   func testLoadFromHomeDirectory() throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(

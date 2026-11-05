@@ -86,13 +86,18 @@ struct RunCommand: AsyncParsableCommand {
     let settings = AgentSettings.load(workspaceURL: workspaceURL)
 
     let isTracing = common.tracing || (settings.enableTracing == true)
+    let isDebugLog = common.tracing || (settings.enableDebugLog == true)
     let showTokens = common.tokens || (settings.showTokenUsage == true)
     let showCompletionSound = settings.enableTaskCompletionSound == true
     let activeModel = common.model ?? settings.defaultModel ?? "mock-local"
 
     let traceLogger = TraceLogger(workspaceURL: workspaceURL, isEnabled: isTracing)
+    let debugLogger = DebugLogger(workspaceURL: workspaceURL, isEnabled: isDebugLog)
     if isTracing {
       print("✔ Tracing enabled: \(traceLogger.relativeLatestLogPath)")
+    }
+    if isDebugLog {
+      print("✔ Debug log enabled: \(debugLogger.relativeLatestLogPath)")
     }
 
     let client = ModelRegistry.shared.createClient(
@@ -117,6 +122,7 @@ struct RunCommand: AsyncParsableCommand {
       context: context,
       registry: registry,
       client: client,
+      debugLogger: debugLogger,
       systemPrompt: combinedSystemPrompt
     )
 
@@ -150,11 +156,17 @@ final class InteractiveSession: @unchecked Sendable {
       traceLogger.isEnabled = isTracingEnabled
     }
   }
+  var isDebugLogEnabled: Bool {
+    didSet {
+      debugLogger.isEnabled = isDebugLogEnabled
+    }
+  }
   var isTokensEnabled: Bool
   var currentContextTokens: Int = 0
   var currentContextWindow: Int = 128_000
   var cumulativeTokens: TokenUsage = TokenUsage()
   let traceLogger: TraceLogger
+  let debugLogger: DebugLogger
 
   let context: ToolContext
   let isInteractive: Bool
@@ -177,6 +189,7 @@ final class InteractiveSession: @unchecked Sendable {
     model: String,
     reasoning: String,
     tracing: Bool,
+    debugLog: Bool,
     tokens: Bool,
     contextWindow: Int,
     isInteractive: Bool,
@@ -186,11 +199,13 @@ final class InteractiveSession: @unchecked Sendable {
     self.currentModelName = model
     self.reasoningTier = reasoning
     self.isTracingEnabled = tracing
+    self.isDebugLogEnabled = debugLog
     self.isTokensEnabled = tokens
     self.currentContextWindow = contextWindow
     self.isInteractive = isInteractive
     self.language = language
     self.traceLogger = TraceLogger(workspaceURL: context.workspaceURL, isEnabled: tracing)
+    self.debugLogger = DebugLogger(workspaceURL: context.workspaceURL, isEnabled: debugLog)
   }
 
   func recordInput(_ text: String) {
@@ -542,6 +557,7 @@ struct InteractiveCommand: AsyncParsableCommand {
     let settings = AgentSettings.load(workspaceURL: workspaceURL)
 
     let isTracing = common.tracing || (settings.enableTracing == true)
+    let isDebugLog = common.tracing || (settings.enableDebugLog == true)
     let showTokens = common.tokens || (settings.showTokenUsage == true)
     let activeModel = common.model ?? settings.defaultModel ?? "mock-local"
     let activeReasoning = common.reasoning ?? settings.reasoningTier ?? "standard"
@@ -551,6 +567,7 @@ struct InteractiveCommand: AsyncParsableCommand {
       model: activeModel,
       reasoning: activeReasoning,
       tracing: isTracing,
+      debugLog: isDebugLog,
       tokens: showTokens,
       contextWindow: 128_000,
       isInteractive: isInteractive,
@@ -609,6 +626,7 @@ struct InteractiveCommand: AsyncParsableCommand {
       context: context,
       registry: registry,
       client: client,
+      debugLogger: session.debugLogger,
       systemPrompt: combinedSystemPrompt
     )
     let runner = AgentRunner(client: client, loop: initialLoop)
@@ -1076,12 +1094,14 @@ struct InteractiveCommand: AsyncParsableCommand {
 
           if submitted == "/tracing on" || submitted == "/trace on" {
             session.isTracingEnabled = true
+            session.isDebugLogEnabled = true
             session.renderPrompt()
             continue
           }
 
           if submitted == "/tracing off" || submitted == "/trace off" {
             session.isTracingEnabled = false
+            session.isDebugLogEnabled = false
             session.renderPrompt()
             continue
           }
@@ -1135,26 +1155,45 @@ struct InteractiveCommand: AsyncParsableCommand {
           if submitted == "/tracing clear" || submitted == "/trace clear" {
             do {
               try session.traceLogger.clearAllLogs()
+              try session.debugLogger.clearAllLogs()
               session.printAbovePrompt(
-                "✔ 已清除所有追蹤日誌（\(session.traceLogger.relativeLatestLogPath)）".green)
+                "✔ 已清除所有追蹤與除錯日誌（\(session.traceLogger.relativeLatestLogPath) / \(session.debugLogger.relativeLatestLogPath)）"
+                  .green)
             } catch {
               session.printAbovePrompt(
-                "✖ 清除追蹤日誌失敗：\(error.localizedDescription)".red)
+                "✖ 清除日誌失敗：\(error.localizedDescription)".red)
             }
             continue
           }
 
           if submitted == "/tracing" || submitted == "/trace" {
-            let status = session.isTracingEnabled ? "ON".bold.green : "OFF".bold.red
+            let tracingStatus = session.isTracingEnabled ? "ON".bold.green : "OFF".bold.red
+            let debugStatus = session.isDebugLogEnabled ? "ON".bold.green : "OFF".bold.red
             let traceText = """
-                Tracing:        \(status)
-                Log File:       \(session.traceLogger.relativeLatestLogPath.bold.cyan)
+                Tracing:        \(tracingStatus)
+                Debug Log:      \(debugStatus)
+                Trace Log:      \(session.traceLogger.relativeLatestLogPath.bold.cyan)
+                Debug Log File: \(session.debugLogger.relativeLatestLogPath.bold.cyan)
                 Session Log:    \(session.traceLogger.sessionLogURL.lastPathComponent.dim)
                 Logged Events:  \(session.traceLogger.entryCount)
-                Use '/tracing on' or '/tracing off' to toggle.
-                Use '/tracing clear' to remove all tracing logs.
+                Use '/tracing on' or '/tracing off' to toggle tracing and debug log.
+                Use '/tracing clear' to remove all tracing and debug logs.
               """
             session.printAbovePrompt(traceText)
+            continue
+          }
+
+          if submitted == "/tracing clear" || submitted == "/trace clear" {
+            do {
+              try session.traceLogger.clearAllLogs()
+              try session.debugLogger.clearAllLogs()
+              session.printAbovePrompt(
+                "✔ 已清除所有追蹤與除錯日誌（\(session.traceLogger.relativeLatestLogPath) / \(session.debugLogger.relativeLatestLogPath)）"
+                  .green)
+            } catch {
+              session.printAbovePrompt(
+                "✖ 清除日誌失敗：\(error.localizedDescription)".red)
+            }
             continue
           }
 

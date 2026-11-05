@@ -48,6 +48,7 @@ public actor AgentLoop {
   public nonisolated let maxSteps: Int
   public nonisolated let maxConsecutiveTimeouts: Int
   public nonisolated let retryDelayNanoseconds: UInt64
+  public nonisolated let debugLogger: DebugLogger?
   public private(set) var messages: [ChatMessage] = []
   public private(set) var latestTurnUsage: TokenUsage?
   public private(set) var cumulativeUsage: TokenUsage = TokenUsage()
@@ -58,6 +59,7 @@ public actor AgentLoop {
     context: ToolContext,
     registry: ToolRegistry,
     client: any LLMClient,
+    debugLogger: DebugLogger? = nil,
     maxSteps: Int = 100,
     maxConsecutiveTimeouts: Int = 3,
     retryDelayNanoseconds: UInt64 = 1_000_000_000,
@@ -66,6 +68,7 @@ public actor AgentLoop {
     self.context = context
     self.registry = registry
     self.client = client
+    self.debugLogger = debugLogger
     self.maxSteps = maxSteps
     self.maxConsecutiveTimeouts = maxConsecutiveTimeouts
     self.retryDelayNanoseconds = retryDelayNanoseconds
@@ -83,6 +86,9 @@ public actor AgentLoop {
     lastTurnWasReadOnly = isReadOnly
 
     let snapshotMessages = messages
+
+    debugLogger?.log("runTurn started, prompt length: \(prompt.count)")
+    debugLogger?.logStepStart(step: 0)
 
     do {
       // 永久對話歷史儲存乾淨的使用者原始輸入，不被唯讀模式標記污染上下文
@@ -103,11 +109,14 @@ public actor AgentLoop {
       while step < maxSteps {
         // 取消檢查點：若任務被使用者中斷（例如切換視窗、按 ESC），立即結束並拋出 CancellationError
         if Task.isCancelled {
+          debugLogger?.log("Task cancelled before step \(step + 1)", category: "cancel")
           onEvent(.modelThinkingFinished)
           throw CancellationError()
         }
 
         step += 1
+        debugLogger?.log("Step \(step) starting")
+        debugLogger?.logStepStart(step: step)
         onEvent(.modelThinkingStarted)
 
         // 取消檢查點：模型請求前確認任務仍有效
@@ -138,6 +147,7 @@ public actor AgentLoop {
 
         while true {
           do {
+            debugLogger?.logModelRequestStarted(model: client.name)
             response = try await client.generateResponse(
               messages: messagesToSend, tools: availableTools)
             consecutiveTimeouts = 0
@@ -145,6 +155,9 @@ public actor AgentLoop {
           } catch {
             if error.isTimeout {
               consecutiveTimeouts += 1
+              debugLogger?.logTimeout(
+                url: (client as? OpenAIClient)?.baseUrl ?? client.name,
+                attempts: consecutiveTimeouts)
               if consecutiveTimeouts < maxConsecutiveTimeouts {
                 onEvent(
                   .modelRetry(
@@ -152,6 +165,11 @@ public actor AgentLoop {
                     maxRetries: maxConsecutiveTimeouts,
                     reason: "連線請求逾時"
                   ))
+                debugLogger?.logRetry(
+                  attempt: consecutiveTimeouts,
+                  maxRetries: maxConsecutiveTimeouts,
+                  reason: "連線請求逾時"
+                )
                 if retryDelayNanoseconds > 0 {
                   try? await Task.sleep(nanoseconds: retryDelayNanoseconds)
                 }
@@ -159,10 +177,13 @@ public actor AgentLoop {
               } else {
                 onEvent(.modelThinkingFinished)
                 let target = (client as? OpenAIClient)?.baseUrl ?? client.name
+                debugLogger?.logError(
+                  "Request timeout after \(consecutiveTimeouts) attempts: \(target)")
                 throw PerchAPIError.requestTimeout(url: target, attempts: consecutiveTimeouts)
               }
             } else {
               onEvent(.modelThinkingFinished)
+              debugLogger?.logError("Model request failed: \(error.localizedDescription)")
               throw error
             }
           }
@@ -170,11 +191,13 @@ public actor AgentLoop {
 
         // 取消檢查點：模型請求期間若任務被中斷，立即結束
         if Task.isCancelled {
+          debugLogger?.logCancelled()
           onEvent(.modelThinkingFinished)
           throw CancellationError()
         }
 
         onEvent(.modelThinkingFinished)
+        debugLogger?.logModelResponseFinished(model: client.name, durationMs: 0)
         guard let response else { break }
 
         switch response {
@@ -192,6 +215,7 @@ public actor AgentLoop {
           }
 
           previousTurnMessagesCount = snapshotMessages.count
+          debugLogger?.logTaskCompleted()
           onEvent(.taskCompleted)
           return text
 
@@ -208,9 +232,11 @@ public actor AgentLoop {
               summary = call.arguments.values.map { "\($0)" }.joined(separator: " ")
             }
             onEvent(.toolCallStarted(toolName: call.name, summary: summary))
+            debugLogger?.logToolCallStarted(toolName: call.name, summary: summary)
 
             // 取消檢查點：工具執行前確認任務仍有效
             if Task.isCancelled {
+              debugLogger?.logCancelled()
               onEvent(.modelThinkingFinished)
               throw CancellationError()
             }
@@ -236,6 +262,7 @@ public actor AgentLoop {
 
             // 取消檢查點：工具執行期間若任務被中斷，立即結束
             if Task.isCancelled {
+              debugLogger?.logCancelled()
               onEvent(.modelThinkingFinished)
               throw CancellationError()
             }
@@ -244,6 +271,11 @@ public actor AgentLoop {
             let ms = Int(
               elapsed.components.seconds * 1000
                 + elapsed.components.attoseconds / 1_000_000_000_000_000)
+
+            debugLogger?.logToolCallFinished(
+              toolName: call.name,
+              success: result.success,
+              durationMs: ms)
 
             let isFullRead =
               (call.name == "read" || call.name == "view_file")
@@ -268,6 +300,11 @@ public actor AgentLoop {
                 isFullRead: isFullRead
               ))
 
+            debugLogger?.logToolCallFinished(
+              toolName: call.name,
+              success: result.success,
+              durationMs: ms)
+
             messages.append(
               ChatMessage(
                 role: .tool,
@@ -279,8 +316,10 @@ public actor AgentLoop {
       }
 
       previousTurnMessagesCount = snapshotMessages.count
+      debugLogger?.logStepEnd(step: step, reason: "max steps exceeded")
       return "Max turn steps exceeded."
     } catch {
+      debugLogger?.logError("\(error.localizedDescription)")
       messages = snapshotMessages
       lastTurnWasReadOnly = previousTurnWasReadOnly
       previousTurnMessagesCount = nil
