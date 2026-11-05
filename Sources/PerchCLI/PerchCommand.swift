@@ -87,6 +87,7 @@ struct RunCommand: AsyncParsableCommand {
 
     let isTracing = common.tracing || (settings.enableTracing == true)
     let showTokens = common.tokens || (settings.showTokenUsage == true)
+    let showCompletionSound = settings.enableTaskCompletionSound == true
     let activeModel = common.model ?? settings.defaultModel ?? "mock-local"
 
     let traceLogger = TraceLogger(workspaceURL: workspaceURL, isEnabled: isTracing)
@@ -128,7 +129,8 @@ struct RunCommand: AsyncParsableCommand {
 
     do {
       _ = try await loop.runTurn(prompt: actualPrompt, isReadOnly: isReadOnly) { event in
-        handleAgentEvent(event, isTokensEnabled: showTokens)
+        handleAgentEvent(
+          event, isTokensEnabled: showTokens, playCompletionSound: showCompletionSound)
       }
     } catch {
       let friendly = FriendlyErrorFormatter.format(error)
@@ -777,6 +779,11 @@ struct InteractiveCommand: AsyncParsableCommand {
                 reason: reason
               )
               spinner.updateMessage("\(reason), retrying (\(attempt)/\(maxRetries))...")
+
+            case .taskCompleted:
+              if settings.enableTaskCompletionSound == true {
+                SoundPlayer.play()
+              }
             }
           }
         } catch {
@@ -1125,6 +1132,18 @@ struct InteractiveCommand: AsyncParsableCommand {
             continue
           }
 
+          if submitted == "/tracing clear" || submitted == "/trace clear" {
+            do {
+              try session.traceLogger.clearAllLogs()
+              session.printAbovePrompt(
+                "✔ 已清除所有追蹤日誌（\(session.traceLogger.relativeLatestLogPath)）".green)
+            } catch {
+              session.printAbovePrompt(
+                "✖ 清除追蹤日誌失敗：\(error.localizedDescription)".red)
+            }
+            continue
+          }
+
           if submitted == "/tracing" || submitted == "/trace" {
             let status = session.isTracingEnabled ? "ON".bold.green : "OFF".bold.red
             let traceText = """
@@ -1133,6 +1152,7 @@ struct InteractiveCommand: AsyncParsableCommand {
                 Session Log:    \(session.traceLogger.sessionLogURL.lastPathComponent.dim)
                 Logged Events:  \(session.traceLogger.entryCount)
                 Use '/tracing on' or '/tracing off' to toggle.
+                Use '/tracing clear' to remove all tracing logs.
               """
             session.printAbovePrompt(traceText)
             continue
@@ -1231,7 +1251,9 @@ private func localizedHelpText(language: String?) -> String {
     """
 }
 
-private func handleAgentEvent(_ event: AgentEvent, isTokensEnabled: Bool = false) {
+private func handleAgentEvent(
+  _ event: AgentEvent, isTokensEnabled: Bool = false, playCompletionSound: Bool = false
+) {
   switch event {
   case .modelThinkingStarted, .modelThinkingFinished, .assistantMessagePendingTokens:
     break
@@ -1274,5 +1296,10 @@ private func handleAgentEvent(_ event: AgentEvent, isTokensEnabled: Bool = false
 
   case .modelRetry(let attempt, let maxRetries, let reason):
     print("  [Perch] \(reason), retrying (\(attempt)/\(maxRetries))...".yellow)
+
+  case .taskCompleted:
+    if playCompletionSound {
+      SoundPlayer.play()
+    }
   }
 }

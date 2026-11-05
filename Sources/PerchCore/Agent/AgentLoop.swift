@@ -15,6 +15,7 @@ public enum AgentEvent: Sendable {
   case modelThinkingFinished
   case usageRecorded(TokenUsage)
   case modelRetry(attempt: Int, maxRetries: Int, reason: String)
+  case taskCompleted
 
   public var description: String {
     switch self {
@@ -34,6 +35,8 @@ public enum AgentEvent: Sendable {
       return "UsageRecorded(\(u.summaryString))"
     case .modelRetry(let a, let m, let r):
       return "ModelRetry(\(a)/\(m), \(r))"
+    case .taskCompleted:
+      return "TaskCompleted"
     }
   }
 }
@@ -189,6 +192,7 @@ public actor AgentLoop {
           }
 
           previousTurnMessagesCount = snapshotMessages.count
+          onEvent(.taskCompleted)
           return text
 
         case .toolCalls(let calls):

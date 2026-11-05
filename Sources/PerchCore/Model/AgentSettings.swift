@@ -8,6 +8,7 @@ public struct AgentSettings: Sendable, Equatable {
   public var reasoningTier: String?
   public var enableTracing: Bool?
   public var showTokenUsage: Bool?
+  public var enableTaskCompletionSound: Bool?
 
   public init(
     defaultModel: String? = nil,
@@ -15,7 +16,8 @@ public struct AgentSettings: Sendable, Equatable {
     language: String? = nil,
     reasoningTier: String? = nil,
     enableTracing: Bool? = nil,
-    showTokenUsage: Bool? = nil
+    showTokenUsage: Bool? = nil,
+    enableTaskCompletionSound: Bool? = nil
   ) {
     self.defaultModel = defaultModel
     self.defaultProvider = defaultProvider
@@ -23,6 +25,7 @@ public struct AgentSettings: Sendable, Equatable {
     self.reasoningTier = reasoningTier
     self.enableTracing = enableTracing
     self.showTokenUsage = showTokenUsage
+    self.enableTaskCompletionSound = enableTaskCompletionSound
   }
 
   /// System prompt directive specifying user's preferred communication language
@@ -112,13 +115,19 @@ public struct AgentSettings: Sendable, Equatable {
       ?? (json["tokens"] as? Bool)
       ?? (json["showTokens"] as? Bool)
 
+    let sound =
+      (json["enableTaskCompletionSound"] as? Bool)
+      ?? (json["taskCompletionSound"] as? Bool)
+      ?? (json["completionSound"] as? Bool)
+
     return AgentSettings(
       defaultModel: model,
       defaultProvider: provider,
       language: lang,
       reasoningTier: reasoning,
       enableTracing: tracing,
-      showTokenUsage: tokens
+      showTokenUsage: tokens,
+      enableTaskCompletionSound: sound
     )
   }
 }

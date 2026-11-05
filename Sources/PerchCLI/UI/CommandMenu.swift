@@ -74,6 +74,11 @@ public struct CommandMenuState: Sendable, Equatable {
       insertText: "/tracing off"
     ),
     PerchCommandItem(
+      name: "/tracing clear",
+      description: "Clear all tracing log files",
+      insertText: "/tracing clear"
+    ),
+    PerchCommandItem(
       name: "/skills",
       description: "List loaded skills and instructions",
       insertText: "/skills"

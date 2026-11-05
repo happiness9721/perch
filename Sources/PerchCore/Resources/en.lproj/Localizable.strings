@@ -7,7 +7,7 @@
 "perch.command.skills" = "/skills                 - List all loaded project and global skills";
 "perch.command.skill" = "/skill <name>           - Inspect instructions of a specific skill";
 "perch.command.tokens" = "/tokens [on/off]        - Inspect and toggle token usage statistics";
-"perch.command.tracing" = "/tracing [on/off]       - Inspect harness <-> model communication";
+"perch.command.tracing" = "/tracing [on/off/clear] - Inspect and clear harness <-> model communication logs";
 "perch.command.clear" = "/clear                  - Clear terminal screen";
 "perch.command.help" = "/help                   - Show this help";
 "perch.command.exit" = "exit                    - Exit interactive mode";

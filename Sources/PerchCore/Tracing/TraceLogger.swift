@@ -157,6 +157,21 @@ public final class TraceLogger: @unchecked Sendable {
     writeLine(entry)
   }
 
+  /// 清除 Workspace 內所有追蹤日誌（包含 .perch/logs 目錄與 latest.jsonl 連結）。
+  /// 若日誌目錄不存在，則靜默忽略，不拋出錯誤。
+  public func clearAllLogs() throws {
+    lock.withLock {
+      try? sessionFileHandle?.close()
+      sessionFileHandle = nil
+
+      if FileManager.default.fileExists(atPath: logsDirectoryURL.path) {
+        try? FileManager.default.removeItem(at: logsDirectoryURL)
+      }
+
+      _entryCount = 0
+    }
+  }
+
   // MARK: - Private File I/O & Parsing Helpers
 
   private func writeLine(_ jsonObject: [String: Any]) {

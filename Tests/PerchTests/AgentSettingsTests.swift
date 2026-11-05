@@ -79,6 +79,33 @@ struct AgentSettingsTests {
     #expect(emptySettings.languageInstruction == nil)
   }
 
+  @Test("✅ 解析 enableTaskCompletionSound 欄位與別名")
+  func testParseTaskCompletionSound() throws {
+    let jsonString = """
+      {
+        "enableTaskCompletionSound": true
+      }
+      """
+    let data = Data(jsonString.utf8)
+    let settings = AgentSettings.parse(data: data)
+
+    #expect(settings?.enableTaskCompletionSound == true)
+  }
+
+  @Test("✅ enableTaskCompletionSound 支援別名 taskCompletionSound 與 completionSound")
+  func testParseTaskCompletionSoundAliases() throws {
+    let json1 = Data("{\"taskCompletionSound\": true}".utf8)
+    let json2 = Data("{\"completionSound\": true}".utf8)
+    #expect(AgentSettings.parse(data: json1)?.enableTaskCompletionSound == true)
+    #expect(AgentSettings.parse(data: json2)?.enableTaskCompletionSound == true)
+  }
+
+  @Test("✅ enableTaskCompletionSound 預設為 nil（關閉）")
+  func testTaskCompletionSoundDefaultNil() {
+    let settings = AgentSettings()
+    #expect(settings.enableTaskCompletionSound == nil)
+  }
+
   @Test("✅ load 從指定 home 目錄載入 .perch/agent/settings.json")
   func testLoadFromHomeDirectory() throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(

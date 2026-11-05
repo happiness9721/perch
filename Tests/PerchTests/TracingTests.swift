@@ -244,4 +244,47 @@ struct TracingTests {
     #expect(logger.entryCount == 0)
     #expect(!FileManager.default.fileExists(atPath: logger.latestLogURL.path))
   }
+
+  @Test("🗑️ TraceLogger.clearAllLogs() 移除所有追蹤日誌檔案與最新連結")
+  func testTraceLoggerClearAllLogs() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_trace_clear_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: true)
+    logger.log(title: "TRACE → MODEL: gpt-4o", content: "{\"msg\":\"hello\"}")
+    logger.log(title: "TRACE ← MODEL: gpt-4o", content: "{\"msg\":\"world\"}")
+
+    #expect(logger.entryCount == 2)
+    #expect(FileManager.default.fileExists(atPath: logger.latestLogURL.path))
+    #expect(FileManager.default.fileExists(atPath: logger.sessionLogURL.path))
+    #expect(FileManager.default.fileExists(atPath: logger.logsDirectoryURL.path))
+
+    // 執行清除
+    try logger.clearAllLogs()
+
+    // 日誌目錄應被移除
+    #expect(!FileManager.default.fileExists(atPath: logger.logsDirectoryURL.path))
+    // 最新連結應不存在
+    #expect(!FileManager.default.fileExists(atPath: logger.latestLogURL.path))
+    // session 檔案應不存在
+    #expect(!FileManager.default.fileExists(atPath: logger.sessionLogURL.path))
+    // 計數應重置
+    #expect(logger.entryCount == 0)
+  }
+
+  @Test("🗑️ TraceLogger.clearAllLogs() 於日誌目錄不存在時不應拋出錯誤")
+  func testTraceLoggerClearAllLogsWhenNoLogsDirectory() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_trace_clear_none_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: true)
+
+    // 不存在時呼叫 clearAllLogs 應不拋出錯誤
+    try logger.clearAllLogs()
+    #expect(logger.entryCount == 0)
+  }
 }
