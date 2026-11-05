@@ -620,11 +620,13 @@ struct InteractiveCommand: AsyncParsableCommand {
               session.cumulativeTokens = session.cumulativeTokens + usage
               if session.isTokensEnabled {
                 if session.pendingAssistantMessage {
+                  // 純文字回覆（step 結束）：token 緊接在訊息下方立即顯示
                   session.pendingAssistantMessage = false
                   let cols = TerminalWindow.size().cols
                   session.printAbovePrompt(
                     PerchTheme.tokenAndCompletionString(usage, completionMs: nil, maxCols: cols))
                 } else {
+                  // 工具調用後的 token：暫存，等待最後一個 toolCallFinished 與 ✔ completed 合併
                   session.pendingTokenUsage = usage
                 }
               }

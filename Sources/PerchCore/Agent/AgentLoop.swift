@@ -175,7 +175,7 @@ public actor AgentLoop {
         case .toolCalls(let calls):
           messages.append(ChatMessage(role: .assistant, content: "", toolCalls: calls))
 
-          for call in calls {
+          for (callIndex, call) in calls.enumerated() {
             let summary: String
             if let p = call.arguments["path"] as? String {
               summary = p
@@ -214,6 +214,15 @@ public actor AgentLoop {
               (call.name == "read" || call.name == "view_file")
               && (call.arguments["start_line"] == nil && call.arguments["end_line"] == nil
                 && call.arguments["startLine"] == nil && call.arguments["endLine"] == nil)
+
+            // 若這是該 step 的最後一個 tool call，先發送 token 使用量，
+            // 讓 CLI 端可將 token 與這個 tool call 的 ✔ completed 合併成單一行輸出
+            let isLastCall = callIndex == calls.indices.last
+            if isLastCall, let usage = client.latestUsage {
+              latestTurnUsage = usage
+              cumulativeUsage = cumulativeUsage + usage
+              onEvent(.usageRecorded(usage))
+            }
 
             onEvent(
               .toolCallFinished(
