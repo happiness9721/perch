@@ -675,7 +675,8 @@ struct InteractiveCommand: AsyncParsableCommand {
         } catch {
           // 使用者主動中斷（ESC / Ctrl+C）：key handler 已印出「Task interrupted by user」，
           // 此處不得再顯示「網路連線異常：cancelled」等重複錯誤。
-          let isUserCancellation = error is CancellationError
+          let isUserCancellation =
+            error is CancellationError
             || (error as? URLError)?.code == .cancelled
           if !isUserCancellation {
             let friendly = FriendlyErrorFormatter.format(error)
@@ -701,8 +702,9 @@ struct InteractiveCommand: AsyncParsableCommand {
     if isInteractive {
       let (keyStream, keyContinuation) = AsyncStream<TerminalKey>.makeStream()
       let readerThread = Thread {
+        let reader = TerminalKeyReader()
         while true {
-          let key = TerminalKeyReader.readKey()
+          let key = reader.readKey()
           keyContinuation.yield(key)
           if key == .ctrlD { break }
         }
@@ -714,6 +716,13 @@ struct InteractiveCommand: AsyncParsableCommand {
         switch key {
         case .char(let ch):
           session.textInput.insertCharacter(ch)
+          if !session.isExecuting {
+            session.commandMenu.update(query: session.textInput.currentLine)
+          }
+          session.renderPrompt()
+
+        case .paste(let text):
+          session.textInput.insertText(text)
           if !session.isExecuting {
             session.commandMenu.update(query: session.textInput.currentLine)
           }

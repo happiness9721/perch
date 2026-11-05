@@ -199,11 +199,19 @@ public final class TerminalRawMode: @unchecked Sendable {
 
     if tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) == 0 {
       isRaw = true
+      let enablePaste = "\u{001B}[?2004h"
+      enablePaste.withCString { ptr in
+        _ = write(STDOUT_FILENO, ptr, strlen(ptr))
+      }
     }
   }
 
   public func disable() {
     guard isRaw else { return }
+    let disablePaste = "\u{001B}[?2004l"
+    disablePaste.withCString { ptr in
+      _ = write(STDOUT_FILENO, ptr, strlen(ptr))
+    }
     tcsetattr(STDIN_FILENO, TCSAFLUSH, &originalTermios)
     isRaw = false
   }
@@ -231,14 +239,160 @@ public enum TerminalKey: Equatable, Sendable {
   case ctrlO
   case ctrlP
   case ctrlU
+  case paste(String)
   case unknown
 }
 
-public struct TerminalKeyReader {
-  public static func readKey() -> TerminalKey {
-    var firstByte: UInt8 = 0
-    let n = read(STDIN_FILENO, &firstByte, 1)
-    guard n == 1 else { return .unknown }
+public final class TerminalKeyReader: @unchecked Sendable {
+  public static let shared = TerminalKeyReader()
+
+  public static func readKey(from fd: Int32 = STDIN_FILENO) -> TerminalKey {
+    shared.readKey(from: fd)
+  }
+
+  public static func resetBuffer() {
+    shared.resetBuffer()
+  }
+
+  private let lock = NSLock()
+  private var unreadBuffer: [UInt8] = []
+
+  public init() {}
+
+  public func resetBuffer() {
+    lock.lock()
+    unreadBuffer.removeAll()
+    lock.unlock()
+  }
+
+  private func readByte(from fd: Int32) -> UInt8? {
+    lock.lock()
+    if !unreadBuffer.isEmpty {
+      let byte = unreadBuffer.removeFirst()
+      lock.unlock()
+      return byte
+    }
+    lock.unlock()
+
+    var b: UInt8 = 0
+    let n = read(fd, &b, 1)
+    return n == 1 ? b : nil
+  }
+
+  private func hasPendingInput(from fd: Int32, timeoutMs: Int32) -> Bool {
+    lock.lock()
+    if !unreadBuffer.isEmpty {
+      lock.unlock()
+      return true
+    }
+    lock.unlock()
+
+    var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+    guard poll(&pfd, 1, timeoutMs) > 0, (pfd.revents & Int16(POLLIN)) != 0 else {
+      return false
+    }
+
+    var peekByte: UInt8 = 0
+    let n = read(fd, &peekByte, 1)
+    if n == 1 {
+      lock.lock()
+      unreadBuffer.insert(peekByte, at: 0)
+      lock.unlock()
+      return true
+    }
+    return false
+  }
+
+  private func findSequence(_ needle: [UInt8], in haystack: [UInt8]) -> Range<Int>? {
+    guard !needle.isEmpty, haystack.count >= needle.count else { return nil }
+    let maxStart = haystack.count - needle.count
+    for i in 0...maxStart {
+      var match = true
+      for j in 0..<needle.count {
+        if haystack[i + j] != needle[j] {
+          match = false
+          break
+        }
+      }
+      if match {
+        return i..<(i + needle.count)
+      }
+    }
+    return nil
+  }
+
+  private func readBracketedPaste(from fd: Int32) -> TerminalKey {
+    let endMarker: [UInt8] = [
+      0x1B,
+      UInt8(ascii: "["),
+      UInt8(ascii: "2"),
+      UInt8(ascii: "0"),
+      UInt8(ascii: "1"),
+      UInt8(ascii: "~"),
+    ]
+    var pasteBytes: [UInt8] = []
+
+    lock.lock()
+    if !unreadBuffer.isEmpty {
+      pasteBytes.append(contentsOf: unreadBuffer)
+      unreadBuffer.removeAll()
+    }
+    lock.unlock()
+
+    var chunk = [UInt8](repeating: 0, count: 1024)
+    while true {
+      if let range = findSequence(endMarker, in: pasteBytes) {
+        let contentBytes = Array(pasteBytes[..<range.lowerBound])
+        let trailingBytes = Array(pasteBytes[range.upperBound...])
+        if !trailingBytes.isEmpty {
+          lock.lock()
+          unreadBuffer.append(contentsOf: trailingBytes)
+          lock.unlock()
+        }
+        let rawText = String(decoding: contentBytes, as: UTF8.self)
+        let normalized =
+          rawText
+          .replacingOccurrences(of: "\r\n", with: "\n")
+          .replacingOccurrences(of: "\r", with: "\n")
+        return .paste(normalized)
+      }
+
+      var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+      if poll(&pfd, 1, 1000) <= 0 {
+        break
+      }
+
+      let n = read(fd, &chunk, chunk.count)
+      guard n > 0 else { break }
+      pasteBytes.append(contentsOf: chunk[0..<n])
+    }
+
+    if let range = findSequence(endMarker, in: pasteBytes) {
+      let contentBytes = Array(pasteBytes[..<range.lowerBound])
+      let trailingBytes = Array(pasteBytes[range.upperBound...])
+      if !trailingBytes.isEmpty {
+        lock.lock()
+        unreadBuffer.append(contentsOf: trailingBytes)
+        lock.unlock()
+      }
+      let rawText = String(decoding: contentBytes, as: UTF8.self)
+      let normalized =
+        rawText
+        .replacingOccurrences(of: "\r\n", with: "\n")
+        .replacingOccurrences(of: "\r", with: "\n")
+      return .paste(normalized)
+    }
+
+    let rawText = String(decoding: pasteBytes, as: UTF8.self)
+    let normalized =
+      rawText
+      .replacingOccurrences(of: "\r\n", with: "\n")
+      .replacingOccurrences(of: "\r", with: "\n")
+    return .paste(normalized)
+  }
+
+  public func readKey(from fd: Int32 = STDIN_FILENO) -> TerminalKey {
+    guard let firstByte = readByte(from: fd) else { return .unknown }
 
     switch firstByte {
     case 3:
@@ -256,28 +410,28 @@ public struct TerminalKeyReader {
     case 10:
       return .newline
     case 13:
+      if hasPendingInput(from: fd, timeoutMs: 15) {
+        return .newline
+      }
       return .enter
     case 127, 8:
       return .backspace
     case 27:
-      var pfd = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
-      if poll(&pfd, 1, 25) <= 0 {
+      if !hasPendingInput(from: fd, timeoutMs: 25) {
         return .escape
       }
 
-      var seqByte1: UInt8 = 0
-      guard read(STDIN_FILENO, &seqByte1, 1) == 1 else { return .escape }
+      guard let seqByte1 = readByte(from: fd) else { return .escape }
 
       if seqByte1 == 13 || seqByte1 == 10 {
         return .newline
       }
 
       if seqByte1 == UInt8(ascii: "[") || seqByte1 == UInt8(ascii: "O") {
-        if poll(&pfd, 1, 25) <= 0 {
+        if !hasPendingInput(from: fd, timeoutMs: 25) {
           return .unknown
         }
-        var seqByte2: UInt8 = 0
-        guard read(STDIN_FILENO, &seqByte2, 1) == 1 else { return .unknown }
+        guard let seqByte2 = readByte(from: fd) else { return .unknown }
 
         switch seqByte2 {
         case UInt8(ascii: "A"): return .up
@@ -289,13 +443,11 @@ public struct TerminalKeyReader {
         case UInt8(ascii: "Z"): return .tab
         default:
           var tail: [UInt8] = [seqByte2]
-          while poll(&pfd, 1, 15) > 0 {
-            var b: UInt8 = 0
-            if read(STDIN_FILENO, &b, 1) == 1 {
-              tail.append(b)
-              if b == UInt8(ascii: "~") || b == UInt8(ascii: "u") {
-                break
-              }
+          while hasPendingInput(from: fd, timeoutMs: 15) {
+            guard let b = readByte(from: fd) else { break }
+            tail.append(b)
+            if b == UInt8(ascii: "~") || b == UInt8(ascii: "u") {
+              break
             }
           }
           let tailStr = String(decoding: tail, as: UTF8.self)
@@ -304,6 +456,9 @@ public struct TerminalKeyReader {
           }
           if tailStr.contains("13;2") || tailStr.contains("27;2") {
             return .newline
+          }
+          if tailStr == "200~" {
+            return readBracketedPaste(from: fd)
           }
           return .unknown
         }
@@ -327,8 +482,7 @@ public struct TerminalKeyReader {
       var bytes = [firstByte]
       if expectedBytes > 1 {
         for _ in 1..<expectedBytes {
-          var b: UInt8 = 0
-          if read(STDIN_FILENO, &b, 1) == 1 {
+          if let b = readByte(from: fd) {
             bytes.append(b)
           }
         }

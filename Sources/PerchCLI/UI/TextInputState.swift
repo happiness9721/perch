@@ -30,6 +30,10 @@ public struct TextInputState: Sendable, Equatable {
   }
 
   public mutating func insertCharacter(_ char: Character) {
+    if char == "\n" || char == "\r" {
+      insertNewline()
+      return
+    }
     var line = currentLine
     let index =
       line.index(line.startIndex, offsetBy: cursorCol, limitedBy: line.endIndex) ?? line.endIndex
@@ -39,14 +43,18 @@ public struct TextInputState: Sendable, Equatable {
   }
 
   public mutating func insertText(_ text: String) {
-    let parts = text.components(separatedBy: "\n")
+    let normalized =
+      text
+      .replacingOccurrences(of: "\r\n", with: "\n")
+      .replacingOccurrences(of: "\r", with: "\n")
+    let parts = normalized.components(separatedBy: "\n")
     if parts.count == 1 {
       var line = currentLine
       let index =
         line.index(line.startIndex, offsetBy: cursorCol, limitedBy: line.endIndex) ?? line.endIndex
-      line.insert(contentsOf: text, at: index)
+      line.insert(contentsOf: normalized, at: index)
       lines[cursorLine] = line
-      cursorCol += text.count
+      cursorCol += normalized.count
     } else {
       let current = currentLine
       let index =
