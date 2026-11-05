@@ -39,8 +39,8 @@ struct SkillRegistryTests {
     #expect(skill?.description.contains("Git Workflow") == true)
   }
 
-  @Test("✅ 掃描專案目錄並成功載入專案層級 Skills")
-  func testScanProjectSkills() throws {
+  @Test("✅ 初始化時只掃描索引，不預先載入完整技能內容 (lazy-load)")
+  func testInitOnlyScansIndicesDoesNotLoadContent() throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let skillsDir = tempDir.appendingPathComponent(".agents/skills/code-review")
     try FileManager.default.createDirectory(at: skillsDir, withIntermediateDirectories: true)
@@ -57,32 +57,98 @@ struct SkillRegistryTests {
     try skillContent.write(to: skillFile, atomically: true, encoding: .utf8)
 
     let registry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
-    let skills = registry.loadedSkills
-    #expect(skills.count == 1)
-    #expect(skills[0].name == "code-review")
-    #expect(skills[0].isProjectScope == true)
 
+    // 初始化後 skillIndices 應已掃描到，但 loadedSkills 應為空（尚未 lazy-load）
+    #expect(registry.skillIndices.count == 1)
+    #expect(registry.skillIndices[0].name == "code-review")
+    #expect(registry.skillIndices[0].isProjectScope == true)
+    #expect(registry.loadedSkills.isEmpty)
+
+    // 系統摘要僅使用索引中繼資料，不需讀取完整內容
     let summary = registry.systemPromptSummary
     #expect(summary.contains("code-review: Automated code review checklist"))
   }
 
+  @Test("✅ 按需 lazy-load 特定技能，首次讀取後快取")
+  func testLoadSkillLazyLoadsAndCaches() throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let skillsDir = tempDir.appendingPathComponent(".agents/skills/code-review")
+    try FileManager.default.createDirectory(at: skillsDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let skillFile = skillsDir.appendingPathComponent("SKILL.md")
+    let skillContent = """
+      ---
+      name: code-review
+      description: Automated code review checklist
+      ---
+      Check for clean code and tests.
+      """
+    try skillContent.write(to: skillFile, atomically: true, encoding: .utf8)
+
+    let registry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
+
+    // 未呼叫 loadSkill 前，loadedSkills 應為空
+    #expect(registry.loadedSkills.isEmpty)
+
+    // 首次按需載入
+    let skill = registry.loadSkill(named: "code-review")
+    #expect(skill != nil)
+    #expect(skill?.name == "code-review")
+    #expect(skill?.content.contains("Check for clean code and tests.") == true)
+
+    // 載入後應進入快取，loadedSkills 可取得
+    #expect(registry.loadedSkills.count == 1)
+    #expect(registry.loadedSkills.first?.name == "code-review")
+
+    // 第二次呼叫應命中快取，回傳相等內容
+    let skillAgain = registry.loadSkill(named: "code-review")
+    #expect(skillAgain == skill)
+
+    // 不存在的技能應回傳 nil
+    #expect(registry.loadSkill(named: "non-existent") == nil)
+    #expect(registry.loadedSkills.count == 1) // 非存在的技能不應增加快取
+  }
+
+  @Test("✅ 掃描專案目錄並成功載入專案層級 Skill 索引")
+  func testScanProjectSkillsIndices() throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let skillsDir = tempDir.appendingPathComponent(".agents/skills/code-review")
+    try FileManager.default.createDirectory(at: skillsDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let skillFile = skillsDir.appendingPathComponent("SKILL.md")
+    let skillContent = """
+      ---
+      name: code-review
+      description: Automated code review checklist
+      ---
+      Check for clean code and tests.
+      """
+    try skillContent.write(to: skillFile, atomically: true, encoding: .utf8)
+
+    let registry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
+    #expect(registry.skillIndices.count == 1)
+    #expect(registry.skillIndices[0].name == "code-review")
+    #expect(registry.skillIndices[0].isProjectScope == true)
+  }
+
   @Test("✅ 支援以 /skills 指令產生格式化清單輸出")
   func testFormatSkillsList() {
-    let skill = Skill(
+    let index = SkillIndex(
       name: "demo-skill",
       description: "Demonstration skill",
-      content: "instructions",
       sourcePath: ".agents/skills/demo-skill/SKILL.md",
       isProjectScope: true
     )
-    let output = SkillRegistry.formatSkillsList([skill])
+    let output = SkillRegistry.formatSkillsList([index])
     #expect(output.contains("demo-skill"))
     #expect(output.contains("Demonstration skill"))
     #expect(output.contains("[project]"))
   }
 
-  @Test("✅ Skill 僅從 .agents/skills 載入，不讀取 .perch/skills")
-  func testSkillsOnlyLoadedFromAgentDir() throws {
+  @Test("✅ Skill 僅從 .agents/skills 掃描索引，不讀取 .perch/skills")
+  func testSkillsOnlyScannedFromAgentDir() throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let agentSkillDir = tempDir.appendingPathComponent(".agents/skills/valid-skill")
     let perchSkillDir = tempDir.appendingPathComponent(".perch/skills/ignored-skill")
@@ -96,8 +162,32 @@ struct SkillRegistryTests {
       to: perchSkillDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
 
     let registry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
-    let loaded = registry.loadedSkills
-    #expect(loaded.contains { $0.name == "valid-skill" || $0.name == "valid" })
-    #expect(!loaded.contains { $0.name == "ignored-skill" || $0.name == "ignored" })
+    let names = registry.skillIndices.map { $0.name }
+    #expect(names.contains { $0 == "valid-skill" || $0 == "valid" })
+    #expect(!names.contains { $0 == "ignored-skill" || $0 == "ignored" })
+  }
+
+  @Test("✅ loadAllSkills 可一次載入全部技能內容（適合確實需要全部內容的場景）")
+  func testLoadAllSkills() throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let skillsDir = tempDir.appendingPathComponent(".agents/skills/skill-a")
+    try FileManager.default.createDirectory(at: skillsDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    try """
+      ---
+      name: skill-a
+      description: Skill A description
+      ---
+      Content A
+      """.write(to: skillsDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+
+    let registry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
+    #expect(registry.loadedSkills.isEmpty) // 初始為空
+
+    let all = registry.loadAllSkills()
+    #expect(all.count == 1)
+    #expect(all.first?.name == "skill-a")
+    #expect(registry.loadedSkills.count == 1) // 全部快取後可取得
   }
 }

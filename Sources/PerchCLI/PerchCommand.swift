@@ -584,12 +584,12 @@ struct InteractiveCommand: AsyncParsableCommand {
     let combinedSystemPrompt = systemPrompts.isEmpty ? nil : systemPrompts.joined(separator: "\n\n")
 
     var skillItems: [PerchCommandItem] = []
-    for skill in skillRegistry.loadedSkills {
+    for index in skillRegistry.skillIndices {
       skillItems.append(
         PerchCommandItem(
-          name: "/skill \(skill.name)",
-          description: skill.description,
-          insertText: "/skill \(skill.name)"
+          name: "/skill \(index.name)",
+          description: index.description,
+          insertText: "/skill \(index.name)"
         ))
     }
     session.commandMenu.addCommands(skillItems)
@@ -613,8 +613,8 @@ struct InteractiveCommand: AsyncParsableCommand {
     if agentsContext != nil {
       print("  [Loaded AGENTS.md project instructions]".bold.green)
     }
-    if !skillRegistry.loadedSkills.isEmpty {
-      print("  [Loaded \(skillRegistry.loadedSkills.count) skills]".bold.cyan)
+    if !skillRegistry.skillIndices.isEmpty {
+      print("  [Loaded \(skillRegistry.skillIndices.count) skills]".bold.cyan)
     }
     if let lang = settings.language {
       print("  [Preferred language: \(lang)]".bold.magenta)
@@ -624,7 +624,7 @@ struct InteractiveCommand: AsyncParsableCommand {
       let (rows, _) = TerminalWindow.size()
       var headerRows = 5
       if agentsContext != nil { headerRows += 1 }
-      if !skillRegistry.loadedSkills.isEmpty { headerRows += 1 }
+      if !skillRegistry.skillIndices.isEmpty { headerRows += 1 }
       if settings.language != nil { headerRows += 1 }
       let initialPadding = max(0, rows - headerRows - 4)
       for _ in 0..<initialPadding {
@@ -1020,8 +1020,8 @@ struct InteractiveCommand: AsyncParsableCommand {
             if agentsContext != nil {
               print("  [Loaded AGENTS.md project instructions]".bold.green)
             }
-            if !skillRegistry.loadedSkills.isEmpty {
-              print("  [Loaded \(skillRegistry.loadedSkills.count) skills]".bold.cyan)
+            if !skillRegistry.skillIndices.isEmpty {
+              print("  [Loaded \(skillRegistry.skillIndices.count) skills]".bold.cyan)
             }
             if let lang = settings.language {
               print("  [Preferred language: \(lang)]".bold.magenta)
@@ -1087,13 +1087,13 @@ struct InteractiveCommand: AsyncParsableCommand {
           }
 
           if submitted == "/skills" || submitted == "/skills list" {
-            session.printAbovePrompt(SkillRegistry.formatSkillsList(skillRegistry.loadedSkills))
+            session.printAbovePrompt(SkillRegistry.formatSkillsList(skillRegistry.skillIndices))
             continue
           }
 
           if submitted.hasPrefix("/skill ") {
             let skillName = String(submitted.dropFirst(7)).trimmingCharacters(in: .whitespaces)
-            if let match = skillRegistry.loadedSkills.first(where: { $0.name == skillName }) {
+            if let match = skillRegistry.loadSkill(named: skillName) {
               let scope = match.isProjectScope ? "project" : "global"
               let skillText =
                 "── Skill: \(match.name) [\(scope)] ──\n"
