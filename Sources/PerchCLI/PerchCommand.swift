@@ -673,11 +673,17 @@ struct InteractiveCommand: AsyncParsableCommand {
             }
           }
         } catch {
+          // 使用者主動中斷（ESC / Ctrl+C）：key handler 已印出「Task interrupted by user」，
+          // 此處不得再顯示「網路連線異常：cancelled」等重複錯誤。
+          let isUserCancellation = error is CancellationError
+            || (error as? URLError)?.code == .cancelled
+          if !isUserCancellation {
+            let friendly = FriendlyErrorFormatter.format(error)
+            session.printAbovePrompt(PerchTheme.errorString(friendly))
+          }
           spinner.stop()
           session.isExecuting = false
           session.executionStatus = nil
-          let friendly = FriendlyErrorFormatter.format(error)
-          session.printAbovePrompt(PerchTheme.errorString(friendly))
         }
 
         runner.currentTurnTask = nil
