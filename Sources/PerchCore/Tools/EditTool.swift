@@ -165,10 +165,7 @@ public struct EditTool: AgentTool {
       diffRows.append("  \(lineNum) │ \(allOriginalLines[afterIdx])")
     }
 
-    var outputLines: [String] = [
-      "--- a/\(path)",
-      "+++ b/\(path)",
-    ]
+    var outputLines: [String] = []
 
     if diffRows.count > maxDiffLines {
       outputLines.append(contentsOf: diffRows.prefix(maxDiffLines))
