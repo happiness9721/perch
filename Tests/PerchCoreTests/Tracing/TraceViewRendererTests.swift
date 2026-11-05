@@ -118,6 +118,137 @@ struct TraceViewRendererTests {
     }
   }
 
+  @Test("✅ HTML 分為 Trace 與 Debug 兩個 Tab（JSONL 與 log 分離）")
+  func testRenderHasSeparateTabs() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_trace_view_tabs_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+
+    let sessionLog = logsDir.appendingPathComponent("trace_20261105_000000.jsonl")
+    let jsonlLine =
+      #"{"timestamp":"2026-11-05T00:00:00.000Z","title":"TRACE → MODEL: gpt-4o","event":"request","direction":"outgoing","model":"gpt-4o","payload":{"messages":[{"role":"user","content":"Hello"}]}}"#
+    try jsonlLine.data(using: .utf8)?.write(to: sessionLog)
+
+    let latestJSONL = logsDir.appendingPathComponent("latest.jsonl")
+    try FileManager.default.createSymbolicLink(
+      atPath: latestJSONL.path, withDestinationPath: sessionLog.lastPathComponent)
+
+    let renderer = TraceViewRenderer(workspaceURL: tempDir)
+    let htmlURL = try renderer.renderHTML(autoOpen: false)
+
+    let html = try String(contentsOf: htmlURL, encoding: .utf8)
+    // Tab 切換用的 radio input
+    #expect(html.contains("tab-trace"))
+    #expect(html.contains("tab-debug"))
+    // Tab 標籤
+    #expect(html.contains("Trace (JSONL)"))
+    #expect(html.contains("Debug (Log)"))
+    // Tab 面板
+    #expect(html.contains("panel-trace"))
+    #expect(html.contains("panel-debug"))
+  }
+
+  @Test("✅ 每個 row 預設皆為收合狀態（details 沒有 open 屬性）")
+  func testRenderRowsAreCollapsedByDefault() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_trace_view_collapsed_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+
+    // 建立一個 trace event
+    let sessionLog = logsDir.appendingPathComponent("trace_20261105_000000.jsonl")
+    let jsonlLine =
+      #"{"timestamp":"2026-11-05T00:00:00.000Z","title":"TRACE → MODEL: gpt-4o","event":"request","direction":"outgoing","model":"gpt-4o","payload":{"messages":[{"role":"user","content":"Hello"}]}}"#
+    try jsonlLine.data(using: .utf8)?.write(to: sessionLog)
+    let latestJSONL = logsDir.appendingPathComponent("latest.jsonl")
+    try FileManager.default.createSymbolicLink(
+      atPath: latestJSONL.path, withDestinationPath: sessionLog.lastPathComponent)
+
+    // 建立一個 debug event
+    let debugLog = logsDir.appendingPathComponent("debug_20261105_000000.log")
+    let debugContent = "[2026-11-05T00:00:00.500Z] [step] Step 1 started\n"
+    try debugContent.data(using: .utf8)?.write(to: debugLog)
+    let latestLog = logsDir.appendingPathComponent("latest.log")
+    try FileManager.default.createSymbolicLink(
+      atPath: latestLog.path, withDestinationPath: debugLog.lastPathComponent)
+
+    let renderer = TraceViewRenderer(workspaceURL: tempDir)
+    let htmlURL = try renderer.renderHTML(autoOpen: false)
+
+    let html = try String(contentsOf: htmlURL, encoding: .utf8)
+
+    // 每個 row 都是 <details class="row">，預設不應有 open 屬性
+    let rowCount = html.components(separatedBy: "<details class=\"row").count - 1
+    #expect(rowCount == 2, "應有 2 個 row（1 trace + 1 debug），實際 \(rowCount)")
+
+    // 沒有任何 row 應預設展開（不應包含 <details ... open）
+    #expect(!html.contains("<details class=\"row\" open"))
+    #expect(!html.contains("<details class=\"row trace-row\" open"))
+    #expect(!html.contains("<details class=\"row debug-row\" open"))
+  }
+
+  @Test("✅ HTML 結構合法且具備正確的獨立 Tab CSS 選擇器與單行精簡預覽")
+  func testRenderValidHTMLStructureAndConciseSummary() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_trace_view_valid_html_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+
+    let sessionLog = logsDir.appendingPathComponent("trace_20261105_000000.jsonl")
+    let jsonlLines = [
+      #"{"timestamp":"2026-11-05T00:00:00.000Z","title":"TRACE → MODEL: gpt-4o","event":"request","direction":"outgoing","model":"gpt-4o","payload":{"messages":[{"role":"system","content":"System prompt"},{"role":"user","content":"Fix the tracing view layout"}],"tools":[{"type":"function","function":{"name":"read"}}]}}"#,
+      #"{"timestamp":"2026-11-05T00:00:01.200Z","title":"TRACE ← MODEL: gpt-4o [HTTP 200, duration: 1200ms]","event":"response","direction":"incoming","model":"gpt-4o","status_code":200,"duration_ms":1200,"response":{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"path\":\"README.md\"}"}}]}}],"usage":{"prompt_tokens":100,"completion_tokens":25,"total_tokens":125}}}"#,
+      #"{"timestamp":"2026-11-05T00:00:02.000Z","event":"retry","attempt":1,"max_retries":3,"reason":"Rate limit","model":"gpt-4o"}"#,
+    ]
+    try (jsonlLines.joined(separator: "\n") + "\n").data(using: .utf8)?.write(to: sessionLog)
+    let latestJSONL = logsDir.appendingPathComponent("latest.jsonl")
+    try FileManager.default.createSymbolicLink(
+      atPath: latestJSONL.path, withDestinationPath: sessionLog.lastPathComponent)
+
+    // 建立含多行訊息的 debug log
+    let debugLog = logsDir.appendingPathComponent("debug_20261105_000000.log")
+    let debugContent = """
+      [2026-11-05T00:00:00.500Z] [tool] Tool call started: bash | cat << 'EOF'
+      line 2 of command
+      EOF
+      [2026-11-05T00:00:01.000Z] [task] Task completed
+      """
+    try debugContent.data(using: .utf8)?.write(to: debugLog)
+    let latestLog = logsDir.appendingPathComponent("latest.log")
+    try FileManager.default.createSymbolicLink(
+      atPath: latestLog.path, withDestinationPath: debugLog.lastPathComponent)
+
+    let renderer = TraceViewRenderer(workspaceURL: tempDir)
+    let htmlURL = try renderer.renderHTML(autoOpen: false)
+    let html = try String(contentsOf: htmlURL, encoding: .utf8)
+
+    // 1. 不應將 <details> 塞在 <tbody> 內或將 <td> 塞在 <summary> 內（非法 HTML）
+    #expect(!html.contains("<summary class=\"row-summary\">  <td"))
+    #expect(!html.contains("<td><span class=\"source"))
+
+    // 2. 應針對個別 tab 設定專屬顯示規則，而非通用的 input:checked ~ .tab-panel
+    #expect(html.contains("#tab-trace:checked ~ #panel-trace"))
+    #expect(html.contains("#tab-debug:checked ~ #panel-debug"))
+    #expect(!html.contains(".tabs > input[type=\"radio\"]:checked ~ .tab-panel"))
+
+    // 3. 多行 debug 訊息應合併為同一筆 debug-row（共 2 筆 debug 事件，而非 4 筆）
+    let debugRowCount = html.components(separatedBy: "<details class=\"row debug-row").count - 1
+    #expect(debugRowCount == 2, "多行 debug log 應合併為 2 筆 debug-row，實際 \(debugRowCount)")
+
+    // 4. 不應包含亂碼字元 𔃲
+    #expect(!html.contains("𔃲"))
+  }
+
   @Test("✅ TraceViewRenderer HTML 包含遮蔽後的金鑰（不洩漏完整 API Key）")
   func testRenderMasksCredentials() throws {
     let tempDir = FileManager.default.temporaryDirectory
