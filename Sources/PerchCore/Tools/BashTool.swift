@@ -173,19 +173,20 @@ public struct BashTool: AgentTool {
     let stdoutBuffer = PipeBuffer(limit: maxOutputBytes)
     let stderrBuffer = PipeBuffer(limit: maxOutputBytes)
 
+    // 注意：不要在 `availableData` 回傳空 `Data` 時就移除 `readabilityHandler`。
+    // Foundation 的 `availableData` 在 Pipe 上回傳空資料不一定代表 EOF，
+    // 可能只是暫時沒有資料可讀。過早移除 handler 會導致後續輸入不再被讀取，
+    // Pipe 緩衝區塞滿後子行程會因 write() 阻塞而無法結束，進而造成
+    // `waitUntilExit()` 偶發性卡死（見 M4 相關修復）。
     stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
       let chunk = handle.availableData
-      if chunk.isEmpty {
-        handle.readabilityHandler = nil
-      } else {
+      if !chunk.isEmpty {
         stdoutBuffer.append(chunk)
       }
     }
     stderrPipe.fileHandleForReading.readabilityHandler = { handle in
       let chunk = handle.availableData
-      if chunk.isEmpty {
-        handle.readabilityHandler = nil
-      } else {
+      if !chunk.isEmpty {
         stderrBuffer.append(chunk)
       }
     }
