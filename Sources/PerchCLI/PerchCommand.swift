@@ -356,8 +356,9 @@ final class InteractiveSession: @unchecked Sendable {
   }
 
   /// 從輸入文字中提取所有 @路徑 標記的相對路徑（不含 @ 字元）
+  /// 只有位於行首或前方緊鄰空白的 @路徑 才會被提取（例如避免誤將 email 當成附件）
   /// 例如輸入 "請看 @README.md 和 @Sources/Foo.swift" 會回傳 ["README.md", "Sources/Foo.swift"]
-  func extractAttachedFilePaths(from text: String) -> [String] {
+  static func extractAttachedFilePaths(from text: String) -> [String] {
     var paths: [String] = []
     let nsText = text as NSString
     var searchRange = NSRange(location: 0, length: nsText.length)
@@ -365,6 +366,22 @@ final class InteractiveSession: @unchecked Sendable {
     while searchRange.location < nsText.length {
       let atRange = nsText.range(of: "@", options: [], range: searchRange)
       guard atRange.location != NSNotFound else { break }
+
+      let charBeforeAt: unichar?
+      if atRange.location > 0 {
+        charBeforeAt = nsText.character(at: atRange.location - 1)
+      } else {
+        charBeforeAt = nil
+      }
+
+      // @ 前面必須是行首或空白字元 (space, tab, LF, CR)
+      let isPrecededByWhitespaceOrStart: Bool
+      if let ch = charBeforeAt {
+        isPrecededByWhitespaceOrStart =
+          (ch == 0x0020 || ch == 0x0009 || ch == 0x000A || ch == 0x000D)
+      } else {
+        isPrecededByWhitespaceOrStart = true
+      }
 
       let pathStart = atRange.location + atRange.length
       guard pathStart < nsText.length else { break }
@@ -383,16 +400,22 @@ final class InteractiveSession: @unchecked Sendable {
         break
       }
 
-      let relPath = nsText.substring(
-        with: NSRange(location: pathStart, length: pathEnd - pathStart))
-      if !relPath.isEmpty {
-        paths.append(relPath)
+      if isPrecededByWhitespaceOrStart {
+        let relPath = nsText.substring(
+          with: NSRange(location: pathStart, length: pathEnd - pathStart))
+        if !relPath.isEmpty {
+          paths.append(relPath)
+        }
       }
 
       searchRange = NSRange(location: pathEnd, length: nsText.length - pathEnd)
     }
 
     return paths
+  }
+
+  func extractAttachedFilePaths(from text: String) -> [String] {
+    Self.extractAttachedFilePaths(from: text)
   }
 
   func printAbovePrompt(_ text: String) {
@@ -902,9 +925,9 @@ struct InteractiveCommand: AsyncParsableCommand {
         case .char(let ch):
           session.textInput.insertCharacter(ch)
           if !session.isExecuting {
-            session.commandMenu.update(query: session.textInput.currentLine)
-            // 若輸入 @，自動刷新檔案清單供 @ 自動補完使用
-            if session.textInput.currentLine.hasPrefix("@") {
+            session.commandMenu.update(
+              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
+            if session.commandMenu.activeTrigger == .file {
               session.refreshFileAttachments()
             }
           }
@@ -913,8 +936,9 @@ struct InteractiveCommand: AsyncParsableCommand {
         case .paste(let text):
           session.textInput.insertText(text)
           if !session.isExecuting {
-            session.commandMenu.update(query: session.textInput.currentLine)
-            if session.textInput.currentLine.hasPrefix("@") {
+            session.commandMenu.update(
+              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
+            if session.commandMenu.activeTrigger == .file {
               session.refreshFileAttachments()
             }
           }
@@ -927,7 +951,8 @@ struct InteractiveCommand: AsyncParsableCommand {
         case .backspace:
           session.textInput.deleteBackward()
           if !session.isExecuting {
-            session.commandMenu.update(query: session.textInput.currentLine)
+            session.commandMenu.update(
+              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
           }
           session.renderPrompt()
 
@@ -935,8 +960,14 @@ struct InteractiveCommand: AsyncParsableCommand {
           if !session.isExecuting, session.commandMenu.isVisible,
             let selected = session.commandMenu.selectedCommand
           {
-            session.textInput.setLine(selected.insertText)
-            session.commandMenu.update(query: session.textInput.currentLine)
+            let (newLine, newCol) = session.commandMenu.applyCompletion(
+              selected: selected,
+              currentLine: session.textInput.currentLine,
+              cursorCol: session.textInput.cursorCol
+            )
+            session.textInput.replaceCurrentLine(newLine, cursorOffset: newCol)
+            session.commandMenu.update(
+              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
             session.renderPrompt()
           }
 
@@ -970,18 +1001,34 @@ struct InteractiveCommand: AsyncParsableCommand {
 
         case .left:
           session.textInput.moveCursorLeft()
+          if !session.isExecuting {
+            session.commandMenu.update(
+              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
+          }
           session.renderPrompt()
 
         case .right:
           session.textInput.moveCursorRight()
+          if !session.isExecuting {
+            session.commandMenu.update(
+              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
+          }
           session.renderPrompt()
 
         case .home:
           session.textInput.moveCursorHome()
+          if !session.isExecuting {
+            session.commandMenu.update(
+              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
+          }
           session.renderPrompt()
 
         case .end:
           session.textInput.moveCursorEnd()
+          if !session.isExecuting {
+            session.commandMenu.update(
+              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
+          }
           session.renderPrompt()
 
         case .escape:
@@ -1021,7 +1068,8 @@ struct InteractiveCommand: AsyncParsableCommand {
         case .ctrlU:
           session.textInput.deleteCurrentLine()
           if !session.isExecuting {
-            session.commandMenu.update(query: session.textInput.currentLine)
+            session.commandMenu.update(
+              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
           }
           session.renderPrompt()
 

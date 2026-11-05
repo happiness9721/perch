@@ -145,45 +145,70 @@ public struct CommandMenuState: Sendable, Equatable {
     }
   }
 
-  public mutating func update(query: String) {
-    let trimmed = query.trimmingCharacters(in: .whitespaces)
+  public mutating func update(query: String, cursorCol: Int? = nil) {
+    let line = query
+    let col = cursorCol ?? line.count
+    guard col >= 0, col <= line.count else { return }
 
-    // 檢查觸發字元
-    if trimmed.hasPrefix("@") {
-      activeTrigger = .file
-      if trimmed == "@" {
-        // 顯示所有檔案
-        filteredCommands = allFileItems
+    let cursorIndex =
+      line.index(line.startIndex, offsetBy: col, limitedBy: line.endIndex) ?? line.endIndex
+    let textBeforeCursor = String(line[..<cursorIndex])
+
+    // 檢查 @ 觸發點：游標前的最後一個 @，且 @ 前面必須是空白或行首
+    if let atIndex = textBeforeCursor.lastIndex(of: "@") {
+      let charBeforeAt: Character?
+      if atIndex == textBeforeCursor.startIndex {
+        charBeforeAt = nil
       } else {
-        let lowerQuery = trimmed.lowercased()
-        // 查詢字串包含前導 "@"，比較時去掉觸發字元前綴
-        let fileQuery = lowerQuery.dropFirst()
+        charBeforeAt = textBeforeCursor[textBeforeCursor.index(before: atIndex)]
+      }
 
-        filteredCommands = allFileItems.filter { item in
-          let lowerName = item.name.lowercased()
+      if charBeforeAt == nil || charBeforeAt!.isWhitespace {
+        let afterAtIndex = textBeforeCursor.index(after: atIndex)
+        let tokenAfterAt = textBeforeCursor[afterAtIndex...]
 
-          // 1. 完整路徑前綴匹配（向後相容：可一層一層輸入目錄路徑）
-          if lowerName.hasPrefix(fileQuery) {
-            return true
+        // 若 @ 與游標之間包含空白，表示該標記已經輸入完畢，不觸發選單
+        if !tokenAfterAt.contains(where: { $0.isWhitespace }) {
+          activeTrigger = .file
+          let fileQuery = "@" + String(tokenAfterAt)
+
+          if fileQuery == "@" {
+            // 顯示所有檔案
+            filteredCommands = allFileItems
+          } else {
+            let lowerQuery = fileQuery.lowercased()
+            // 查詢字串包含前導 "@"，比較時去掉觸發字元前綴
+            let fileQueryLower = lowerQuery.dropFirst()
+
+            filteredCommands = allFileItems.filter { item in
+              let lowerName = item.name.lowercased()
+
+              // 1. 完整路徑前綴匹配（向後相容：可一層一層輸入目錄路徑）
+              if lowerName.hasPrefix(fileQueryLower) {
+                return true
+              }
+
+              // 2. 檔名片段匹配（可直接輸入檔名片段，不需從根目錄開始）
+              // 例如輸入 "@PerchCommand" 即可匹配 "Sources/PerchCLI/PerchCommand.swift"
+              let fileName = URL(fileURLWithPath: item.name).lastPathComponent.lowercased()
+              if fileName.contains(fileQueryLower) {
+                return true
+              }
+
+              return false
+            }
           }
-
-          // 2. 檔名片段匹配（新增：可直接輸入檔名片段，不需從根目錄開始）
-          // 例如輸入 "@PerchCommand" 即可匹配 "Sources/PerchCLI/PerchCommand.swift"
-          let fileName = URL(fileURLWithPath: item.name).lastPathComponent.lowercased()
-          if fileName.contains(fileQuery) {
-            return true
+          isVisible = !filteredCommands.isEmpty
+          if selectedIndex >= filteredCommands.count {
+            selectedIndex = max(0, filteredCommands.count - 1)
           }
-
-          return false
+          return
         }
       }
-      isVisible = !filteredCommands.isEmpty
-      if selectedIndex >= filteredCommands.count {
-        selectedIndex = max(0, filteredCommands.count - 1)
-      }
-      return
     }
 
+    // 沒有有效的 @ 觸發點，檢查 / 指令（僅行首）
+    let trimmed = line.trimmingCharacters(in: .whitespaces)
     guard trimmed.hasPrefix("/") else {
       isVisible = false
       filteredCommands = []
@@ -222,6 +247,40 @@ public struct CommandMenuState: Sendable, Equatable {
     isVisible = !filteredCommands.isEmpty
     if selectedIndex >= filteredCommands.count {
       selectedIndex = max(0, filteredCommands.count - 1)
+    }
+  }
+
+  /// 根據當前觸發模式與選中項目，計算補完後的行內容與游標新位置
+  /// - Parameters:
+  ///   - selected: 選中的補完項目
+  ///   - currentLine: 當前行文字
+  ///   - cursorCol: 游標所在 column（相對於 currentLine）
+  /// - Returns: (newLine: 替換後的完整行內容, newCursorCol: 補完後游標位置)
+  public func applyCompletion(
+    selected: PerchCommandItem,
+    currentLine: String,
+    cursorCol: Int
+  ) -> (newLine: String, newCursorCol: Int) {
+    switch activeTrigger {
+    case .file:
+      let col = max(0, min(cursorCol, currentLine.count))
+      let cursorIndex =
+        currentLine.index(currentLine.startIndex, offsetBy: col, limitedBy: currentLine.endIndex)
+        ?? currentLine.endIndex
+      let textBeforeCursor = currentLine[..<cursorIndex]
+
+      if let atIndex = textBeforeCursor.lastIndex(of: "@") {
+        let prefix = String(currentLine[..<atIndex])
+        let suffix = String(currentLine[cursorIndex...])
+        let replacement = selected.insertText
+        let newLine = prefix + replacement + suffix
+        let newCursorCol = prefix.count + replacement.count
+        return (newLine, newCursorCol)
+      }
+      return (selected.insertText, selected.insertText.count)
+
+    case .command, .none:
+      return (selected.insertText, selected.insertText.count)
     }
   }
 

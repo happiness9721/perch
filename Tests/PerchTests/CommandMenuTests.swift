@@ -1,6 +1,7 @@
 import Foundation
-import PerchCLI
 import Testing
+
+@testable import PerchCLI
 
 @Suite("指令選單與自動補完測試 (CommandMenu)")
 struct CommandMenuTests {
@@ -185,5 +186,97 @@ struct CommandMenuTests {
     #expect(!menu.isVisible)
     #expect(menu.filteredCommands.isEmpty)
     #expect(menu.activeTrigger == .none)
+  }
+
+  @Test("✅ 非行首處，只要前面有空白後輸入 '@' 即觸發檔案選單")
+  func testMenuActivationOnAtAfterSpace() {
+    var menu = CommandMenuState()
+    menu.setFileItems(["README.md", "Package.swift"])
+
+    // 行中空白後輸入 @
+    let query1 = "請幫我看 @"
+    menu.update(query: query1, cursorCol: query1.count)
+    #expect(menu.isVisible)
+    #expect(menu.activeTrigger == .file)
+    #expect(menu.filteredCommands.count == 2)
+
+    // 輸入部分檔名過濾
+    let query2 = "請幫我看 @REA"
+    menu.update(query: query2, cursorCol: query2.count)
+    #expect(menu.isVisible)
+    #expect(menu.activeTrigger == .file)
+    #expect(menu.filteredCommands.count == 1)
+    #expect(menu.selectedCommand?.name == "README.md")
+  }
+
+  @Test("✅ 非行首處若前面沒有空白，輸入 '@' 不得觸發選單（例如 email）")
+  func testMenuNotActivatedOnAtWithoutLeadingSpace() {
+    var menu = CommandMenuState()
+    menu.setFileItems(["README.md", "Package.swift"])
+
+    // 前面非空白字元
+    let emailQuery = "聯絡 user@example.com"
+    menu.update(query: emailQuery, cursorCol: emailQuery.count)
+    #expect(!menu.isVisible)
+    #expect(menu.activeTrigger == .none)
+
+    let inlineAt = "foo@bar"
+    menu.update(query: inlineAt, cursorCol: inlineAt.count)
+    #expect(!menu.isVisible)
+    #expect(menu.activeTrigger == .none)
+  }
+
+  @Test("✅ Tab 補完僅替換游標處之 @query，完整保留前綴與後綴文字")
+  func testTabCompletionPreservesPrefixAndSuffix() {
+    var menu = CommandMenuState()
+    menu.setFileItems(["README.md", "Package.swift"])
+
+    let fullLine = "請幫我確認 @REA 的內容並回覆"
+    // 游標在 @REA 後面（即字串 index 10）
+    let cursorCol = "請幫我確認 @REA".count
+    menu.update(query: fullLine, cursorCol: cursorCol)
+    #expect(menu.isVisible)
+    #expect(menu.activeTrigger == .file)
+
+    let selected = menu.selectedCommand
+    #expect(selected != nil)
+    #expect(selected?.name == "README.md")
+
+    let (newLine, newCursorCol) = menu.applyCompletion(
+      selected: selected!,
+      currentLine: fullLine,
+      cursorCol: cursorCol
+    )
+
+    // 補完結果必須保留前綴 "請幫我確認 " 與後綴 " 的內容並回覆"
+    #expect(newLine == "請幫我確認 @README.md  的內容並回覆")
+    // 游標位置必須落在補完項目末尾（"請幫我確認 " 的長度 + "@README.md " 的長度）
+    #expect(newCursorCol == "請幫我確認 ".count + "@README.md ".count)
+  }
+
+  @Test("✅ @ 後方已有空白字元時（游標離開標記）選單自動隱藏")
+  func testMenuHiddenWhenSpaceAfterAt() {
+    var menu = CommandMenuState()
+    menu.setFileItems(["README.md", "Package.swift"])
+
+    // 游標在空白後面
+    let lineWithSpace = "請看 @README.md "
+    menu.update(query: lineWithSpace, cursorCol: lineWithSpace.count)
+    #expect(!menu.isVisible)
+
+    // 後續繼續輸入其他文字
+    let lineWithMoreText = "請看 @README.md 已經完成"
+    menu.update(query: lineWithMoreText, cursorCol: lineWithMoreText.count)
+    #expect(!menu.isVisible)
+  }
+
+  @Test("✅ 附加檔案提取 (extractAttachedFilePaths) 正確過濾非附件標記並抓取合法檔案路徑")
+  func testExtractAttachedFilePathsFiltersEmail() {
+    let text = "請寄給 dev@example.com 並參考 @README.md 以及 @Sources/PerchCLI/PerchCommand.swift"
+    let paths = InteractiveSession.extractAttachedFilePaths(from: text)
+    #expect(paths.count == 2)
+    #expect(paths.contains("README.md"))
+    #expect(paths.contains("Sources/PerchCLI/PerchCommand.swift"))
+    #expect(!paths.contains("example.com"))
   }
 }
