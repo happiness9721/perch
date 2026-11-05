@@ -10,6 +10,7 @@ public enum AgentEvent: Sendable {
     isFullRead: Bool = false
   )
   case assistantMessage(String)
+  case assistantMessagePendingTokens
   case modelThinkingStarted
   case modelThinkingFinished
   case usageRecorded(TokenUsage)
@@ -23,6 +24,8 @@ public enum AgentEvent: Sendable {
       return "ToolFinished(\(name), success: \(success), \(ms)ms)"
     case .assistantMessage(let msg):
       return "AssistantMessage(\(msg))"
+    case .assistantMessagePendingTokens:
+      return "AssistantMessagePendingTokens"
     case .modelThinkingStarted:
       return "ModelThinkingStarted"
     case .modelThinkingFinished:
@@ -152,16 +155,20 @@ public actor AgentLoop {
         onEvent(.modelThinkingFinished)
         guard let response else { break }
 
-        if let usage = client.latestUsage {
-          latestTurnUsage = usage
-          cumulativeUsage = cumulativeUsage + usage
-          onEvent(.usageRecorded(usage))
-        }
-
         switch response {
         case .message(let text):
           messages.append(ChatMessage(role: .assistant, content: text))
+          // 標記接下來的 token 訊息應緊接在模型回覆文字下方
+          onEvent(.assistantMessagePendingTokens)
           onEvent(.assistantMessage(text))
+
+          // 將 token 使用資訊放在模型回覆文字下方
+          if let usage = client.latestUsage {
+            latestTurnUsage = usage
+            cumulativeUsage = cumulativeUsage + usage
+            onEvent(.usageRecorded(usage))
+          }
+
           previousTurnMessagesCount = snapshotMessages.count
           return text
 

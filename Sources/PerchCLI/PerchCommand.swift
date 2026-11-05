@@ -335,13 +335,17 @@ final class InteractiveSession: @unchecked Sendable {
 
   var lastToolName: String?
   var lastToolFullOutput: String?
+  var lastToolDurationMs: Int?
+  var pendingTokenUsage: TokenUsage?
+  var pendingAssistantMessage: Bool = false
   var isLastOutputExpanded: Bool = false
 
-  func recordToolOutput(name: String, fullOutput: String) {
+  func recordToolOutput(name: String, fullOutput: String, durationMs: Int? = nil) {
     lock.lock()
     defer { lock.unlock() }
     self.lastToolName = name
     self.lastToolFullOutput = fullOutput
+    self.lastToolDurationMs = durationMs
     self.isLastOutputExpanded = false
   }
 
@@ -615,8 +619,14 @@ struct InteractiveCommand: AsyncParsableCommand {
               session.currentContextTokens = usage.totalTokens
               session.cumulativeTokens = session.cumulativeTokens + usage
               if session.isTokensEnabled {
-                let cols = TerminalWindow.size().cols
-                session.printAbovePrompt(PerchTheme.tokenSummaryString(usage, maxCols: cols))
+                if session.pendingAssistantMessage {
+                  session.pendingAssistantMessage = false
+                  let cols = TerminalWindow.size().cols
+                  session.printAbovePrompt(
+                    PerchTheme.tokenAndCompletionString(usage, completionMs: nil, maxCols: cols))
+                } else {
+                  session.pendingTokenUsage = usage
+                }
               }
 
             case .toolCallStarted(let name, let summary):
@@ -631,7 +641,17 @@ struct InteractiveCommand: AsyncParsableCommand {
                 ? PerchTheme.successString(elapsedMs: durationMs)
                 : PerchTheme.errorString("Blocked or failed")
 
-              session.recordToolOutput(name: name, fullOutput: output)
+              session.recordToolOutput(name: name, fullOutput: output, durationMs: durationMs)
+
+              // 若此前有暫存的 token 使用量（非 assistant 訊息後的即時 token），
+              // 將 token 與 completed 耗時合併成單一行輸出
+              if session.isTokensEnabled, let pending = session.pendingTokenUsage {
+                session.pendingTokenUsage = nil
+                let cols = TerminalWindow.size().cols
+                session.printAbovePrompt(
+                  PerchTheme.tokenAndCompletionString(
+                    pending, completionMs: success ? durationMs : nil, maxCols: cols))
+              }
 
               if (name == "read" || name == "view_file") && isFullRead && success {
                 let lineCount = output.components(separatedBy: "\n").count
@@ -658,6 +678,9 @@ struct InteractiveCommand: AsyncParsableCommand {
                 session.printAbovePrompt(toolBlock)
               }
               spinner.updateMessage("Thinking...")
+
+            case .assistantMessagePendingTokens:
+              session.pendingAssistantMessage = true
 
             case .assistantMessage(let message):
               let rendered = MarkdownRenderer.render(message)
@@ -1062,7 +1085,7 @@ struct InteractiveCommand: AsyncParsableCommand {
 
 private func handleAgentEvent(_ event: AgentEvent, isTokensEnabled: Bool = false) {
   switch event {
-  case .modelThinkingStarted, .modelThinkingFinished:
+  case .modelThinkingStarted, .modelThinkingFinished, .assistantMessagePendingTokens:
     break
 
   case .usageRecorded(let usage):

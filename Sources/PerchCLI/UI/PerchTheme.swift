@@ -322,6 +322,25 @@ public enum PerchTheme {
     return String(repeating: " ", count: padding) + label.yellow.bold + summary.dim
   }
 
+  /// 將 token 使用量與工具完成耗時合併成單一行（放在模型回覆下方）
+  public static func tokenAndCompletionString(
+    _ usage: TokenUsage,
+    completionMs: Int? = nil,
+    maxCols: Int = 80
+  ) -> String {
+    let label = "⚡ tokens: "
+    let summary = usage.summaryString
+    let completionPart =
+      completionMs.map { "  •  ✔ completed in \($0)ms" } ?? ""
+    let plain = label + summary + completionPart
+    let width = plain.displayWidth
+    let padding = max(0, maxCols - width)
+    return String(repeating: " ", count: padding)
+      + label.yellow.bold
+      + summary.dim
+      + completionPart.dim
+  }
+
   // MARK: - Legacy Fullscreen (retained for backward compatibility)
 
   public static func renderFullScreen(
