@@ -350,4 +350,20 @@ public actor AgentLoop {
     previousTurnMessagesCount = nil
     return true
   }
+
+  /// 重置對話歷史，僅保留系統提示詞（system prompt）。
+  /// 適用於 `/new` 指令，開啟全新對話輪次。
+  public func resetConversation() {
+    // 保留 system prompt（若第一條訊息為 system），移除其後所有對話訊息
+    if !messages.isEmpty, messages[0].role == .system {
+      messages = Array(messages.prefix(1))
+    } else {
+      messages = []
+    }
+    latestTurnUsage = nil
+    cumulativeUsage = TokenUsage()
+    lastTurnWasReadOnly = false
+    previousTurnMessagesCount = nil
+    debugLogger?.log("Conversation reset (system prompt retained: \(messages.count == 1))")
+  }
 }

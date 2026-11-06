@@ -9,6 +9,7 @@
 "perch.command.tokens" = "/tokens [on/off]        - Inspect and toggle token usage statistics";
 "perch.command.tracing" = "/tracing [on/off/clear/view] - Inspect, clear, or view harness <-> model communication logs in HTML";
 "perch.command.clear" = "/clear                  - Clear terminal screen";
+"perch.command.new" = "/new                    - Start a new conversation (reset chat history)";
 "perch.command.help" = "/help                   - Show this help";
 "perch.command.exit" = "exit                    - Exit interactive mode";
 "perch.shortcuts.header" = "Shortcuts:";

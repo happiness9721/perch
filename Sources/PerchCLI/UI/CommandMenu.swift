@@ -104,6 +104,11 @@ public struct CommandMenuState: Sendable, Equatable {
       insertText: "/clear"
     ),
     PerchCommandItem(
+      name: "/new",
+      description: "Start a new conversation (reset chat history)",
+      insertText: "/new"
+    ),
+    PerchCommandItem(
       name: "/exit",
       description: "Exit interactive harness",
       insertText: "/exit"

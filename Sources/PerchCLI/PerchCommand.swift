@@ -1363,6 +1363,20 @@ struct InteractiveCommand: AsyncParsableCommand {
             continue
           }
 
+          if submitted == "/new" {
+            await runner.loop.resetConversation()
+            session.clearAttachedFiles()
+            session.lastToolFullOutput = nil
+            session.lastToolName = nil
+            session.lastToolDurationMs = nil
+            session.isLastOutputExpanded = false
+            session.cumulativeTokens = TokenUsage()
+            session.currentContextTokens = 0
+            session.printAbovePrompt("  [✔ 已開啟全新對話，對話歷史已重置]".green)
+            session.renderPrompt()
+            continue
+          }
+
           if submitted.hasPrefix("/model ") {
             let newModel = String(submitted.dropFirst(7)).trimmingCharacters(in: .whitespaces)
             if !newModel.isEmpty {
@@ -1591,6 +1605,7 @@ private func localizedHelpText(language: String?) -> String {
   let tokensDesc = LocalizedString.localized("perch.command.tokens", language: language)
   let tracingDesc = LocalizedString.localized("perch.command.tracing", language: language)
   let clearDesc = LocalizedString.localized("perch.command.clear", language: language)
+  let newDesc = LocalizedString.localized("perch.command.new", language: language)
   let helpDesc = LocalizedString.localized("perch.command.help", language: language)
   let exitDesc = LocalizedString.localized("perch.command.exit", language: language)
 
@@ -1618,6 +1633,7 @@ private func localizedHelpText(language: String?) -> String {
         /tokens [on/off]        - \(tokensDesc)
         /tracing [on/off]       - \(tracingDesc)
         /clear                  - \(clearDesc)
+        /new                    - \(newDesc)
         /help                   - \(helpDesc)
         exit                    - \(exitDesc)
       \(shortcutsHeader):

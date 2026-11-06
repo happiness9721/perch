@@ -50,6 +50,51 @@ struct AgentLoopTests {
     #expect(collector.items.contains { $0.contains("read") })
   }
 
+  @Test("✅ /new 重置對話：resetConversation 僅保留 system prompt")
+  func testResetConversationKeepsSystemPrompt() async throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    let registry = ToolRegistry.createDefault()
+    let model = MockLocalModel()
+    let loop = AgentLoop(
+      context: context,
+      registry: registry,
+      client: model,
+      systemPrompt: "You are a helpful assistant."
+    )
+
+    #expect(await loop.messages.count == 1)
+    #expect(await loop.messages[0].role == .system)
+
+    // 執行一輪對話產生訊息
+    _ = try await loop.runTurn(prompt: "Hello") { _ in }
+    #expect(await loop.messages.count > 1)
+
+    // 重置對話
+    await loop.resetConversation()
+    #expect(await loop.messages.count == 1)
+    #expect(await loop.messages[0].role == .system)
+    #expect(await loop.messages[0].content == "You are a helpful assistant.")
+    #expect(await loop.cumulativeUsage.totalTokens == 0)
+  }
+
+  @Test("✅ /new 重置對話：無 system prompt 時清空全部訊息")
+  func testResetConversationWithoutSystemPrompt() async throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    let registry = ToolRegistry.createDefault()
+    let model = MockLocalModel()
+    let loop = AgentLoop(context: context, registry: registry, client: model)
+
+    _ = try await loop.runTurn(prompt: "Hello") { _ in }
+    #expect(await loop.messages.count > 1)
+
+    await loop.resetConversation()
+    #expect(await loop.messages.isEmpty)
+  }
+
   @Test("🛡️ 安全攔截測試：惡意 Tool Call 被沙盒攔截並正確將錯誤反饋給模型")
   func testSecurityInterceptionInLoop() async throws {
     let (context, tempURL) = try createTestContext()
