@@ -12,6 +12,19 @@ public struct SessionInputHistory: Sendable, Equatable {
     self.savedDraft = ""
   }
 
+  /// 載入持久化歷史條目（用於啟動時從檔案還原）。
+  public mutating func load(entries: [String]) {
+    self.entries = entries
+    self.historyIndex = -1
+    self.savedDraft = ""
+  }
+
+  /// 保留最近的 maxEntries 條目，舊的從前方移除。
+  public mutating func trim(to maxEntries: Int) {
+    guard entries.count > maxEntries else { return }
+    entries = Array(entries.suffix(maxEntries))
+  }
+
   public var count: Int {
     entries.count
   }

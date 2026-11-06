@@ -227,12 +227,17 @@ final class InteractiveSession: @unchecked Sendable {
     self.currentContextWindow = contextWindow
     self.isInteractive = isInteractive
     self.language = language
+
+    // 從持久化歷史檔案載入歷史紀錄
+    let persistentEntries = PersistentHistoryManager.shared.load()
+    self.inputHistory.load(entries: persistentEntries)
   }
 
   func recordInput(_ text: String) {
     lock.lock()
     inputHistory.recordInput(text)
     lock.unlock()
+    PersistentHistoryManager.shared.append(text)
   }
 
   func historyPrevious(currentDraft: String) -> String? {
