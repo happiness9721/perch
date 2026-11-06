@@ -92,7 +92,12 @@ struct RunCommand: AsyncParsableCommand {
 
     let traceLogger = TraceLogger(workspaceURL: workspaceURL, isEnabled: isTracing)
     let debugLogger = DebugLogger(workspaceURL: workspaceURL, isEnabled: isDebugLog)
-    let context = try ToolContext(workspaceURL: workspaceURL, debugLogger: debugLogger)
+    let skillRegistry = SkillRegistry(workspaceURL: workspaceURL)
+    let context = try ToolContext(
+      workspaceURL: workspaceURL,
+      debugLogger: debugLogger,
+      skillRegistry: skillRegistry
+    )
     if isTracing {
       print("✔ Tracing enabled: \(traceLogger.relativeLatestLogPath)")
     }
@@ -106,7 +111,6 @@ struct RunCommand: AsyncParsableCommand {
 
     let agentsLoader = AgentsContextLoader(workspaceURL: workspaceURL)
     let agentsContext = agentsLoader.loadContext()
-    let skillRegistry = SkillRegistry(workspaceURL: workspaceURL)
 
     var systemPrompts: [String] = []
     if let ag = agentsContext { systemPrompts.append(ag) }
@@ -205,7 +209,8 @@ final class InteractiveSession: @unchecked Sendable {
         pathResolver: context.pathResolver,
         sandboxProvider: context.sandboxProvider,
         allowUnsandboxedExecution: context.allowUnsandboxedExecution,
-        debugLogger: dl
+        debugLogger: dl,
+        skillRegistry: context.skillRegistry
       )
     } else {
       self.context = context
@@ -630,9 +635,14 @@ struct InteractiveCommand: AsyncParsableCommand {
     let activeReasoning = common.reasoning ?? settings.reasoningTier ?? "standard"
 
     let debugLogger = DebugLogger(workspaceURL: workspaceURL, isEnabled: isDebugLog)
+    let skillRegistry = SkillRegistry(workspaceURL: workspaceURL)
     let context: ToolContext
     do {
-      context = try ToolContext(workspaceURL: workspaceURL, debugLogger: debugLogger)
+      context = try ToolContext(
+        workspaceURL: workspaceURL,
+        debugLogger: debugLogger,
+        skillRegistry: skillRegistry
+      )
     } catch {
       PerchTheme.printError("Failed to initialize workspace: \(error)")
       return
@@ -671,7 +681,6 @@ struct InteractiveCommand: AsyncParsableCommand {
     // Load AGENTS.md, Skills, and Settings language preference
     let agentsLoader = AgentsContextLoader(workspaceURL: workspaceURL)
     let agentsContext = agentsLoader.loadContext()
-    let skillRegistry = SkillRegistry(workspaceURL: workspaceURL)
 
     var systemPrompts: [String] = []
     if let ag = agentsContext { systemPrompts.append(ag) }

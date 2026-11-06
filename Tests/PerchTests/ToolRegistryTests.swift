@@ -33,6 +33,20 @@ struct ToolRegistryTests {
     #expect(registry.tool(named: "bash") != nil)
   }
 
+  @Test("✅ tools 屬性嚴格保留註冊時的順序以確保跨 Session 快取前綴一致")
+  func testToolsPreservesRegistrationOrder() {
+    let defaultRegistry = ToolRegistry.createDefault()
+    #expect(defaultRegistry.tools.map(\.name) == ["read", "write", "edit", "bash"])
+
+    let customOrderRegistry = ToolRegistry(tools: [
+      BashTool(),
+      EditTool(),
+      WriteTool(),
+      ReadTool(),
+    ])
+    #expect(customOrderRegistry.tools.map(\.name) == ["bash", "edit", "write", "read"])
+  }
+
   @Test("✅ 透過 Registry 成功派發並執行工具")
   func testDispatchExecution() async throws {
     let (context, tempURL) = try createTestContext()

@@ -61,21 +61,27 @@ public struct OpenAIClient: LLMClient {
       request.setValue(v, forHTTPHeaderField: k)
     }
 
-    var serializedMessages: [[String: Any]] = []
+    var systemSections: [String] = [
+      "You are Perch, an expert AI coding assistant. You are operating strictly inside the user's workspace. Always use the provided tools (read, write, edit, bash) to explore and modify the workspace as instructed. Be concise and precise."
+    ]
+    for msg in messages where msg.role == .system {
+      let trimmed = msg.content.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty {
+        systemSections.append(trimmed)
+      }
+    }
 
-    serializedMessages.append([
-      "role": "system",
-      "content":
-        "You are Perch, an expert AI coding assistant. You are operating strictly inside the user's workspace. Always use the provided tools (read, write, edit, bash) to explore and modify the workspace as instructed. Be concise and precise.",
-    ])
+    var serializedMessages: [[String: Any]] = [
+      [
+        "role": "system",
+        "content": systemSections.joined(separator: "\n\n"),
+      ]
+    ]
 
     for msg in messages {
       switch msg.role {
       case .system:
-        serializedMessages.append([
-          "role": "system",
-          "content": msg.content,
-        ])
+        continue
       case .user:
         serializedMessages.append([
           "role": "user",

@@ -178,4 +178,91 @@ struct OpenAIClientTests {
       Issue.record("Expected tool calls but got message: \(text)")
     }
   }
+
+  @Test("✅ 將核心身分與所有 .system 訊息合併為單一一段 role: system")
+  func testMergesSystemMessagesIntoSingleBlock() async throws {
+    let testId = UUID().uuidString
+    let mockSession = createMockSession()
+    let capturedBodyBox = NSLock()
+    nonisolated(unsafe) var capturedMessages: [[String: Any]] = []
+
+    MockOpenAIURLProtocol.register(testId: testId) { request in
+      var bodyData = request.httpBody
+      if bodyData == nil, let stream = request.httpBodyStream {
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let bufferSize = 4096
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
+        defer { buffer.deallocate() }
+        while stream.hasBytesAvailable {
+          let readCount = stream.read(buffer, maxLength: bufferSize)
+          if readCount > 0 {
+            data.append(buffer, count: readCount)
+          } else {
+            break
+          }
+        }
+        bodyData = data
+      }
+      if let bodyData,
+        let payload = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any],
+        let msgs = payload["messages"] as? [[String: Any]]
+      {
+        capturedBodyBox.lock()
+        capturedMessages = msgs
+        capturedBodyBox.unlock()
+      }
+
+      let json = """
+        {
+          "id": "chatcmpl-sys-merge",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "OK"
+              },
+              "finish_reason": "stop"
+            }
+          ]
+        }
+        """
+      let response = HTTPURLResponse(
+        url: request.url!,
+        statusCode: 200,
+        httpVersion: nil,
+        headerFields: nil
+      )!
+      return (response, Data(json.utf8))
+    }
+    defer { MockOpenAIURLProtocol.unregister(testId: testId) }
+
+    let client = OpenAIClient(
+      modelId: "gpt-4o",
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: "sk-test",
+      customHeaders: ["X-Test-Id": testId],
+      session: mockSession
+    )
+
+    _ = try await client.generateResponse(
+      messages: [
+        ChatMessage(
+          role: .system, content: "# Project Context (AGENTS.md)\n\n# Available Skills"),
+        ChatMessage(role: .user, content: "Hello"),
+      ],
+      tools: []
+    )
+
+    let systemMessages = capturedMessages.filter { ($0["role"] as? String) == "system" }
+    #expect(systemMessages.count == 1)
+    #expect(capturedMessages.count == 2)
+    #expect((capturedMessages.first?["role"] as? String) == "system")
+    let combinedContent = (systemMessages.first?["content"] as? String) ?? ""
+    #expect(combinedContent.contains("You are Perch, an expert AI coding assistant."))
+    #expect(combinedContent.contains("# Project Context (AGENTS.md)"))
+    #expect(combinedContent.contains("# Available Skills"))
+  }
 }

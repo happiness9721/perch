@@ -64,9 +64,105 @@ struct SkillRegistryTests {
     #expect(registry.skillIndices[0].isProjectScope == true)
     #expect(registry.loadedSkills.isEmpty)
 
-    // 系統摘要僅使用索引中繼資料，不需讀取完整內容
+    // 系統摘要僅使用索引中繼資料，並以 <available_skills> XML 與 skill://<name> 格式輸出
     let summary = registry.systemPromptSummary
-    #expect(summary.contains("code-review: Automated code review checklist"))
+    #expect(summary.contains("<available_skills>"))
+    #expect(summary.contains("<name>code-review</name>"))
+    #expect(summary.contains("<description>Automated code review checklist</description>"))
+    #expect(summary.contains("<location>skill://code-review</location>"))
+    #expect(summary.contains("</available_skills>"))
+  }
+
+  @Test("✅ systemPromptSummary 自動對不可控的 XML 特殊字元 (<, >, &) 進行安全跳脫")
+  func testSystemPromptSummaryEscapesXMLSpecialCharacters() throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let skillsDir = tempDir.appendingPathComponent(".agents/skills/git-commit")
+    try FileManager.default.createDirectory(at: skillsDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let skillFile = skillsDir.appendingPathComponent("SKILL.md")
+    let skillContent = """
+      ---
+      name: git-commit
+      description: Run git add <file> & commit when changes > 0
+      ---
+      Detailed git commit instructions.
+      """
+    try skillContent.write(to: skillFile, atomically: true, encoding: .utf8)
+
+    let registry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
+    let summary = registry.systemPromptSummary
+    #expect(
+      summary.contains(
+        "<description>Run git add &lt;file&gt; &amp; commit when changes &gt; 0</description>"))
+    #expect(summary.contains("<location>skill://git-commit</location>"))
+  }
+
+  @Test("✅ ReadTool 支援透過 skill://<name> 讀取專案與全域技能完整內容並觸發 lazy-load")
+  func testReadToolLoadsSkillProtocol() async throws {
+    let workspaceDir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "ws_" + UUID().uuidString)
+    let globalSkillsRoot = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "global_skills_" + UUID().uuidString)
+    let globalCommitSkillDir = globalSkillsRoot.appendingPathComponent("git-commit")
+
+    try FileManager.default.createDirectory(at: workspaceDir, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(
+      at: globalCommitSkillDir, withIntermediateDirectories: true)
+    defer {
+      try? FileManager.default.removeItem(at: workspaceDir)
+      try? FileManager.default.removeItem(at: globalSkillsRoot)
+    }
+
+    let skillContent = """
+      ---
+      name: git-commit
+      description: Conventional commit workflow
+      ---
+      # Git Commit Workflow
+      Step 1: Run git status and git diff.
+      Step 2: Write conventional commit message.
+      """
+    try skillContent.write(
+      to: globalCommitSkillDir.appendingPathComponent("SKILL.md"),
+      atomically: true,
+      encoding: .utf8
+    )
+
+    let skillRegistry = SkillRegistry(
+      workspaceURL: workspaceDir,
+      globalSearchPaths: [globalSkillsRoot]
+    )
+    #expect(skillRegistry.loadedSkills.isEmpty)
+
+    let context = try ToolContext(
+      workspaceURL: workspaceDir,
+      sandboxProvider: PassthroughSandboxProvider(),
+      allowUnsandboxedExecution: true,
+      skillRegistry: skillRegistry
+    )
+
+    let readTool = ReadTool()
+    let result = try await readTool.execute(
+      arguments: ["path": "skill://git-commit"],
+      context: context
+    )
+    #expect(result.success)
+    #expect(result.output.contains("# Git Commit Workflow"))
+    #expect(result.output.contains("Step 1: Run git status and git diff."))
+    #expect(skillRegistry.loadedSkills.count == 1)
+
+    // 亦支援 skill://git-commit/SKILL.md 寫法與行號範圍
+    let rangedResult = try await readTool.execute(
+      arguments: [
+        "path": "skill://git-commit/SKILL.md",
+        "start_line": 2,
+        "end_line": 2,
+      ],
+      context: context
+    )
+    #expect(rangedResult.success)
+    #expect(rangedResult.output == "Step 1: Run git status and git diff.")
   }
 
   @Test("✅ 按需 lazy-load 特定技能，首次讀取後快取")

@@ -234,12 +234,26 @@ public final class SkillRegistry: @unchecked Sendable {
     guard !skillIndices.isEmpty else { return "" }
     var lines: [String] = [
       "# Available Skills",
-      "The following skills are available to assist with specific tasks. You can reference their knowledge or follow their workflows:",
+      "The following skills provide specialized instructions for specific tasks. When a task matches a skill's description, you MUST first use the `read` tool to load its file from `<location>` (e.g. `skill://<name>`) before executing the task.",
+      "",
+      "<available_skills>",
     ]
     for index in skillIndices {
-      lines.append("- \(index.name): \(index.description)")
+      lines.append("  <skill>")
+      lines.append("    <name>\(Self.escapeXML(index.name))</name>")
+      lines.append("    <description>\(Self.escapeXML(index.description))</description>")
+      lines.append("    <location>skill://\(Self.escapeXML(index.name))</location>")
+      lines.append("  </skill>")
     }
+    lines.append("</available_skills>")
     return lines.joined(separator: "\n")
+  }
+
+  private static func escapeXML(_ text: String) -> String {
+    text
+      .replacingOccurrences(of: "&", with: "&amp;")
+      .replacingOccurrences(of: "<", with: "&lt;")
+      .replacingOccurrences(of: ">", with: "&gt;")
   }
 
   public static func formatSkillsList(_ indices: [SkillIndex]) -> String {

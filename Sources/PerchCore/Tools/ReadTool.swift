@@ -11,7 +11,8 @@ public struct ReadTool: AgentTool {
       "properties": [
         "path": [
           "type": "string",
-          "description": "Path to the file to read (relative to workspace).",
+          "description":
+            "Path to the file to read (relative to workspace), or skill://<name> to load an available skill.",
         ],
         "start_line": [
           "type": "integer",
@@ -53,6 +54,42 @@ public struct ReadTool: AgentTool {
       "ReadTool: reading '\(path)' (start: \(logStart), end: \(logEnd))",
       category: "read")
 
+    let startLine = parseLineNumber(
+      arguments["start_line"] ?? arguments["startLine"] ?? arguments["start"]
+        ?? arguments["offset"] ?? arguments["from_line"])
+    var endLine = parseLineNumber(
+      arguments["end_line"] ?? arguments["endLine"] ?? arguments["end"] ?? arguments["to_line"])
+
+    if endLine == nil,
+      let limit = parseLineNumber(
+        arguments["limit"] ?? arguments["num_lines"] ?? arguments["lines"])
+    {
+      endLine = (startLine ?? 1) + limit - 1
+    }
+
+    // 支援 skill://<name> (或 skill://<name>/SKILL.md) 虛擬協定，唯讀載入已註冊技能
+    let trimmedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmedPath.lowercased().hasPrefix("skill://") {
+      var rawSkillName = String(trimmedPath.dropFirst("skill://".count))
+      while rawSkillName.hasSuffix("/") {
+        rawSkillName.removeLast()
+      }
+      if rawSkillName.lowercased().hasSuffix("/skill.md") {
+        rawSkillName = String(rawSkillName.dropLast("/skill.md".count))
+      }
+      let skillRegistry =
+        context.skillRegistry ?? SkillRegistry(workspaceURL: context.workspaceURL)
+      guard let skill = skillRegistry.loadSkill(named: rawSkillName) else {
+        let available = skillRegistry.skillIndices.map(\.name).joined(separator: ", ")
+        let hint = available.isEmpty ? "none" : available
+        return .failure(
+          "Skill '\(rawSkillName)' not found. Available skills: \(hint)"
+        )
+      }
+      let text = TerminalOutputSanitizer.sanitize(skill.content)
+      return sliceLines(text: text, startLine: startLine, endLine: endLine)
+    }
+
     // C1, C2, H8, M5, M6: 先驗證讀取安全規則，並使用 O_NOFOLLOW + fstat 安全讀取一般檔案
     let fileURL: URL
     do {
@@ -79,20 +116,10 @@ public struct ReadTool: AgentTool {
       return .failure("Unable to decode file content as UTF-8: '\(path)'")
     }
     let text = TerminalOutputSanitizer.sanitize(rawText)
+    return sliceLines(text: text, startLine: startLine, endLine: endLine)
+  }
 
-    let startLine = parseLineNumber(
-      arguments["start_line"] ?? arguments["startLine"] ?? arguments["start"]
-        ?? arguments["offset"] ?? arguments["from_line"])
-    var endLine = parseLineNumber(
-      arguments["end_line"] ?? arguments["endLine"] ?? arguments["end"] ?? arguments["to_line"])
-
-    if endLine == nil,
-      let limit = parseLineNumber(
-        arguments["limit"] ?? arguments["num_lines"] ?? arguments["lines"])
-    {
-      endLine = (startLine ?? 1) + limit - 1
-    }
-
+  private func sliceLines(text: String, startLine: Int?, endLine: Int?) -> ToolResult {
     if startLine == nil && endLine == nil {
       return .success(text)
     }

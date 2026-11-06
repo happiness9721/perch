@@ -2,17 +2,19 @@ import Foundation
 
 public struct ToolRegistry: Sendable {
   private let toolMap: [String: any AgentTool]
-
-  public var tools: [any AgentTool] {
-    Array(toolMap.values)
-  }
+  public let tools: [any AgentTool]
 
   public init(tools: [any AgentTool] = []) {
     var map: [String: any AgentTool] = [:]
+    var orderedNames: [String] = []
     for tool in tools {
+      if map[tool.name] == nil {
+        orderedNames.append(tool.name)
+      }
       map[tool.name] = tool
     }
     self.toolMap = map
+    self.tools = orderedNames.compactMap { map[$0] }
   }
 
   public static func createDefault() -> ToolRegistry {
