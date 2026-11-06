@@ -88,6 +88,7 @@ struct RunCommand: AsyncParsableCommand {
     let isDebugLog = common.tracing || (settings.enableDebugLog == true)
     let showTokens = common.tokens || (settings.showTokenUsage == true)
     let showCompletionSound = settings.enableTaskCompletionSound == true
+    let useSandboxedBash = settings.enableSandboxedBash != false
     let activeModel = common.model ?? settings.defaultModel ?? "mock-local"
 
     let traceLogger = TraceLogger(workspaceURL: workspaceURL, isEnabled: isTracing)
@@ -95,6 +96,7 @@ struct RunCommand: AsyncParsableCommand {
     let skillRegistry = SkillRegistry(workspaceURL: workspaceURL)
     let context = try ToolContext(
       workspaceURL: workspaceURL,
+      useSandboxedBash: useSandboxedBash,
       debugLogger: debugLogger,
       skillRegistry: skillRegistry
     )
@@ -188,6 +190,13 @@ final class InteractiveSession: @unchecked Sendable {
   var attachedAttachments: [Attachment] = []
   /// 圖片/媒體面板是否處於展開檢視狀態
   var isMediaExpanded: Bool = false
+  /// 暫存等待帶入下一輪對話的 Bash 執行結果（由 ! 指令產生）
+  struct PendingBashOutput: Sendable, Equatable {
+    let command: String
+    let output: String
+    let exitCode: Int
+  }
+  var pendingBashOutputs: [PendingBashOutput] = []
   /// 使用者偏好語言（來自 settings.json），用於切換介面語系
   let language: String?
   private let lock = NSLock()
@@ -213,6 +222,7 @@ final class InteractiveSession: @unchecked Sendable {
         pathResolver: context.pathResolver,
         sandboxProvider: context.sandboxProvider,
         allowUnsandboxedExecution: context.allowUnsandboxedExecution,
+        useSandboxedBash: context.useSandboxedBash,
         debugLogger: dl,
         skillRegistry: context.skillRegistry
       )
@@ -485,16 +495,47 @@ final class InteractiveSession: @unchecked Sendable {
     isMediaExpanded = false
   }
 
-  /// 將附加檔案內容前置於提示文字，供模型參考
+  func addPendingBashOutput(command: String, output: String, exitCode: Int) {
+    lock.lock()
+    defer { lock.unlock() }
+    pendingBashOutputs.append(
+      PendingBashOutput(command: command, output: output, exitCode: exitCode)
+    )
+  }
+
+  func clearPendingBashOutputs() {
+    lock.lock()
+    defer { lock.unlock() }
+    pendingBashOutputs.removeAll()
+  }
+
+  /// 將先前透過 ! 執行的 Shell 指令結果與附加檔案內容前置於提示文字，供模型參考
   func buildPromptWithAttachments(_ userPrompt: String) -> String {
-    guard !attachedFiles.isEmpty else { return userPrompt }
+    lock.lock()
+    defer { lock.unlock() }
+
+    guard !attachedFiles.isEmpty || !pendingBashOutputs.isEmpty else { return userPrompt }
 
     var parts: [String] = []
-    parts.append("以下是使用者附加的檔案內容（請參考後續提示）：")
-    for rel in attachedFiles {
-      let content = attachedFileContents[rel] ?? "(內容讀取失敗)"
-      parts.append("\n--- 檔案：\(rel) ---\n\(content)\n--- 結束：\(rel) ---")
+
+    if !pendingBashOutputs.isEmpty {
+      parts.append("以下是使用者先前透過 shell 執行的指令與輸出結果（已納入對話上下文）：")
+      for item in pendingBashOutputs {
+        let trimmedOut = item.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let outText = trimmedOut.isEmpty ? "(無輸出)" : trimmedOut
+        parts.append("\n$ \(item.command)\n\(outText)")
+      }
     }
+
+    if !attachedFiles.isEmpty {
+      if !parts.isEmpty { parts.append("") }
+      parts.append("以下是使用者附加的檔案內容（請參考後續提示）：")
+      for rel in attachedFiles {
+        let content = attachedFileContents[rel] ?? "(內容讀取失敗)"
+        parts.append("\n--- 檔案：\(rel) ---\n\(content)\n--- 結束：\(rel) ---")
+      }
+    }
+
     parts.append("\n使用者提示：\n\(userPrompt)")
     return parts.joined(separator: "\n")
   }
@@ -779,6 +820,7 @@ struct InteractiveCommand: AsyncParsableCommand {
     let isTracing = common.tracing || (settings.enableTracing == true)
     let isDebugLog = common.tracing || (settings.enableDebugLog == true)
     let showTokens = common.tokens || (settings.showTokenUsage == true)
+    let useSandboxedBash = settings.enableSandboxedBash != false
     let activeModel = common.model ?? settings.defaultModel ?? "mock-local"
     let activeReasoning = common.reasoning ?? settings.reasoningTier ?? "standard"
 
@@ -788,6 +830,7 @@ struct InteractiveCommand: AsyncParsableCommand {
     do {
       context = try ToolContext(
         workspaceURL: workspaceURL,
+        useSandboxedBash: useSandboxedBash,
         debugLogger: debugLogger,
         skillRegistry: skillRegistry
       )
@@ -1062,7 +1105,45 @@ struct InteractiveCommand: AsyncParsableCommand {
         session.renderPrompt()
 
         if let queued = session.popQueuedPrompt() {
-          executeTurn(prompt: queued)
+          let trimmed = queued.trimmingCharacters(in: .whitespacesAndNewlines)
+          if trimmed.hasPrefix("!!") {
+            let cmd = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cmd.isEmpty {
+              _ = try? await registry.execute(
+                toolName: "bash",
+                arguments: ["command": cmd],
+                context: session.context
+              )
+            }
+          } else if trimmed.hasPrefix("!") {
+            let cmd = String(trimmed.dropFirst(1)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cmd.isEmpty {
+              do {
+                let res = try await registry.execute(
+                  toolName: "bash",
+                  arguments: ["command": cmd],
+                  context: session.context
+                )
+                session.addPendingBashOutput(
+                  command: cmd,
+                  output: res.output,
+                  exitCode: res.success ? 0 : 1
+                )
+              } catch {
+                session.addPendingBashOutput(
+                  command: cmd,
+                  output: error.localizedDescription,
+                  exitCode: 1
+                )
+              }
+            }
+          } else {
+            let finalPrompt = session.buildPromptWithAttachments(queued)
+            let turnAttachments = session.attachedAttachments
+            session.clearAttachedFiles()
+            session.clearPendingBashOutputs()
+            executeTurn(prompt: finalPrompt, attachments: turnAttachments)
+          }
         }
       }
     }
@@ -1291,6 +1372,8 @@ struct InteractiveCommand: AsyncParsableCommand {
             in: .whitespacesAndNewlines)
           if submitted.isEmpty, !session.attachedAttachments.isEmpty {
             submitted = "請分析或描述此附加圖片"
+          } else if submitted.isEmpty, !session.pendingBashOutputs.isEmpty {
+            submitted = "請分析上述指令執行結果"
           }
           guard !submitted.isEmpty else { continue }
 
@@ -1329,6 +1412,80 @@ struct InteractiveCommand: AsyncParsableCommand {
             session.printAbovePrompt(
               "  [附加檔案：\(newlyAttached.joined(separator: ", "))]".cyan)
             session.renderPrompt()
+          }
+
+          // MARK: - ! 與 !! Bash 快捷指令
+          // ! 會將執行結果放入 context 帶到下一輪對話
+          // !! 則是單純執行指令，不帶入對話
+          if submitted.hasPrefix("!!") {
+            let command = String(submitted.dropFirst(2)).trimmingCharacters(
+              in: .whitespacesAndNewlines)
+            guard !command.isEmpty else {
+              session.printAbovePrompt("  ⚠ 請在 !! 後輸入要執行的 shell 指令".yellow)
+              continue
+            }
+            session.printAbovePrompt("  [!! 執行指令（不帶入對話）：\(command)]".dim)
+            do {
+              let result = try await registry.execute(
+                toolName: "bash",
+                arguments: ["command": command],
+                context: session.context
+              )
+              if result.success {
+                session.printAbovePrompt("  ✔ 結束代碼 0".green)
+                if !result.output.isEmpty {
+                  session.printAbovePrompt(result.output)
+                }
+              } else {
+                session.printAbovePrompt("  ⚠ 執行失敗：\(result.output)".red)
+              }
+            } catch {
+              session.printAbovePrompt("  ⚠ 執行錯誤：\(error.localizedDescription)".red)
+            }
+            continue
+          }
+
+          if submitted.hasPrefix("!") {
+            let command = String(submitted.dropFirst(1)).trimmingCharacters(
+              in: .whitespacesAndNewlines)
+            guard !command.isEmpty else {
+              session.printAbovePrompt("  ⚠ 請在 ! 後輸入要執行的 shell 指令".yellow)
+              continue
+            }
+            session.printAbovePrompt("  [! 執行指令並帶入對話：\(command)]".dim)
+            do {
+              let result = try await registry.execute(
+                toolName: "bash",
+                arguments: ["command": command],
+                context: session.context
+              )
+              if result.success {
+                session.printAbovePrompt("  ✔ 結束代碼 0".green)
+                if !result.output.isEmpty {
+                  session.printAbovePrompt(result.output)
+                }
+                session.addPendingBashOutput(
+                  command: command,
+                  output: result.output,
+                  exitCode: 0
+                )
+              } else {
+                session.printAbovePrompt("  ⚠ 執行失敗：\(result.output)".red)
+                session.addPendingBashOutput(
+                  command: command,
+                  output: result.output,
+                  exitCode: 1
+                )
+              }
+            } catch {
+              session.printAbovePrompt("  ⚠ 執行錯誤：\(error.localizedDescription)".red)
+              session.addPendingBashOutput(
+                command: command,
+                output: error.localizedDescription,
+                exitCode: 1
+              )
+            }
+            continue
           }
 
           if submitted == "exit" || submitted == "quit" || submitted == "/exit"
@@ -1371,6 +1528,7 @@ struct InteractiveCommand: AsyncParsableCommand {
           if submitted == "/new" {
             await runner.loop.resetConversation()
             session.clearAttachedFiles()
+            session.clearPendingBashOutputs()
             session.lastToolFullOutput = nil
             session.lastToolName = nil
             session.lastToolDurationMs = nil
@@ -1576,6 +1734,7 @@ struct InteractiveCommand: AsyncParsableCommand {
           let finalPrompt = session.buildPromptWithAttachments(submitted)
           let turnAttachments = session.attachedAttachments
           session.clearAttachedFiles()
+          session.clearPendingBashOutputs()
           executeTurn(prompt: finalPrompt, attachments: turnAttachments)
 
         case .unknown:
@@ -1586,7 +1745,42 @@ struct InteractiveCommand: AsyncParsableCommand {
       while let line = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines) {
         guard !line.isEmpty else { continue }
         if line == "exit" || line == "quit" { break }
-        executeTurn(prompt: line)
+        if line.hasPrefix("!!") {
+          let command = String(line.dropFirst(2)).trimmingCharacters(in: .whitespacesAndNewlines)
+          guard !command.isEmpty else { continue }
+          _ = try? await registry.execute(
+            toolName: "bash",
+            arguments: ["command": command],
+            context: session.context
+          )
+          continue
+        }
+        if line.hasPrefix("!") {
+          let command = String(line.dropFirst(1)).trimmingCharacters(in: .whitespacesAndNewlines)
+          guard !command.isEmpty else { continue }
+          do {
+            let res = try await registry.execute(
+              toolName: "bash",
+              arguments: ["command": command],
+              context: session.context
+            )
+            session.addPendingBashOutput(
+              command: command,
+              output: res.output,
+              exitCode: res.success ? 0 : 1
+            )
+          } catch {
+            session.addPendingBashOutput(
+              command: command,
+              output: error.localizedDescription,
+              exitCode: 1
+            )
+          }
+          continue
+        }
+        let finalPrompt = session.buildPromptWithAttachments(line)
+        session.clearPendingBashOutputs()
+        executeTurn(prompt: finalPrompt)
         await runner.currentTurnTask?.value
       }
     }
@@ -1626,6 +1820,9 @@ private func localizedHelpText(language: String?) -> String {
   let attachmentsHeader = LocalizedString.localized("perch.attachments.header", language: language)
   let atFileDesc = LocalizedString.localized("perch.attachments.atFile", language: language)
 
+  let bangDesc = LocalizedString.localized("perch.command.bang", language: language)
+  let doubleBangDesc = LocalizedString.localized("perch.command.doubleBang", language: language)
+
   return """
       \(title)
         \(intro)
@@ -1641,6 +1838,8 @@ private func localizedHelpText(language: String?) -> String {
         /new                    - \(newDesc)
         /help                   - \(helpDesc)
         exit                    - \(exitDesc)
+        !<command>              - \(bangDesc)
+        !!<command>             - \(doubleBangDesc)
       \(shortcutsHeader):
         Ctrl+A                  - \(ctrlA)
         Ctrl+E                  - \(ctrlE)

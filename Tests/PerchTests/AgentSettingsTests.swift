@@ -122,6 +122,28 @@ struct AgentSettingsTests {
     #expect(settings.enableDebugLog == nil)
   }
 
+  @Test("✅ 解析 enableSandboxedBash 欄位與值")
+  func testParseEnableSandboxedBash() throws {
+    let jsonTrue = Data("{\"enableSandboxedBash\": true}".utf8)
+    let jsonFalse = Data("{\"enableSandboxedBash\": false}".utf8)
+    #expect(AgentSettings.parse(data: jsonTrue)?.enableSandboxedBash == true)
+    #expect(AgentSettings.parse(data: jsonFalse)?.enableSandboxedBash == false)
+  }
+
+  @Test("✅ enableSandboxedBash 支援別名 sandboxedBash 與 sandboxBash")
+  func testParseEnableSandboxedBashAliases() throws {
+    let json1 = Data("{\"sandboxedBash\": true}".utf8)
+    let json2 = Data("{\"sandboxBash\": false}".utf8)
+    #expect(AgentSettings.parse(data: json1)?.enableSandboxedBash == true)
+    #expect(AgentSettings.parse(data: json2)?.enableSandboxedBash == false)
+  }
+
+  @Test("✅ enableSandboxedBash 預設為 nil")
+  func testEnableSandboxedBashDefaultNil() {
+    let settings = AgentSettings()
+    #expect(settings.enableSandboxedBash == nil)
+  }
+
   @Test("✅ load 從指定 home 目錄載入 .perch/agent/settings.json")
   func testLoadFromHomeDirectory() throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(

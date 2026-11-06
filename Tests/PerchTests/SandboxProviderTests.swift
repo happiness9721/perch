@@ -327,6 +327,24 @@ struct SandboxProviderTests {
     }
   }
 
+  @Test("✅ 當 useSandboxedBash 為 false 時，BashTool 允許無沙盒執行指令")
+  func testBashToolAllowsUnsandboxedWhenSettingDisabled() async throws {
+    let workspace = try createTempWorkspace()
+    defer { cleanup(at: workspace) }
+
+    let context = try ToolContext(
+      workspaceURL: workspace,
+      allowUnsandboxedExecution: false,
+      useSandboxedBash: false
+    )
+    let result = try await BashTool().execute(
+      arguments: ["command": "echo test_unsandboxed_ok"],
+      context: context
+    )
+    #expect(result.success)
+    #expect(result.output.contains("test_unsandboxed_ok"))
+  }
+
   @Test("✅ Passthrough 沙盒在明確授權時可生成指令")
   func testPassthroughSandbox() throws {
     let workspace = try createTempWorkspace()

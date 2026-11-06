@@ -7,6 +7,8 @@ struct MarkdownRendererTests {
 
   @Test("✅ 標題語法 (Headings) 渲染粗體與前綴符號")
   func testHeadings() {
+    TerminalColor.forceColor = false
+    defer { TerminalColor.forceColor = nil }
     let md = """
       # Heading 1
       ## Heading 2

@@ -72,6 +72,7 @@ public actor AgentLoop {
         pathResolver: context.pathResolver,
         sandboxProvider: context.sandboxProvider,
         allowUnsandboxedExecution: context.allowUnsandboxedExecution,
+        useSandboxedBash: context.useSandboxedBash,
         debugLogger: effectiveLogger,
         skillRegistry: context.skillRegistry
       )

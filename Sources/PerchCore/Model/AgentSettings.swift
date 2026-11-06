@@ -10,6 +10,7 @@ public struct AgentSettings: Sendable, Equatable {
   public var showTokenUsage: Bool?
   public var enableTaskCompletionSound: Bool?
   public var enableDebugLog: Bool?
+  public var enableSandboxedBash: Bool?
 
   public init(
     defaultModel: String? = nil,
@@ -19,7 +20,8 @@ public struct AgentSettings: Sendable, Equatable {
     enableTracing: Bool? = nil,
     showTokenUsage: Bool? = nil,
     enableTaskCompletionSound: Bool? = nil,
-    enableDebugLog: Bool? = nil
+    enableDebugLog: Bool? = nil,
+    enableSandboxedBash: Bool? = nil
   ) {
     self.defaultModel = defaultModel
     self.defaultProvider = defaultProvider
@@ -29,6 +31,7 @@ public struct AgentSettings: Sendable, Equatable {
     self.showTokenUsage = showTokenUsage
     self.enableTaskCompletionSound = enableTaskCompletionSound
     self.enableDebugLog = enableDebugLog
+    self.enableSandboxedBash = enableSandboxedBash
   }
 
   /// System prompt directive specifying user's preferred communication language
@@ -128,6 +131,11 @@ public struct AgentSettings: Sendable, Equatable {
       ?? (json["debugLog"] as? Bool)
       ?? (json["enableLogging"] as? Bool)
 
+    let sandboxedBash =
+      (json["enableSandboxedBash"] as? Bool)
+      ?? (json["sandboxedBash"] as? Bool)
+      ?? (json["sandboxBash"] as? Bool)
+
     return AgentSettings(
       defaultModel: model,
       defaultProvider: provider,
@@ -136,7 +144,8 @@ public struct AgentSettings: Sendable, Equatable {
       enableTracing: tracing,
       showTokenUsage: tokens,
       enableTaskCompletionSound: sound,
-      enableDebugLog: debugLog
+      enableDebugLog: debugLog,
+      enableSandboxedBash: sandboxedBash
     )
   }
 }

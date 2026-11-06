@@ -141,21 +141,30 @@ public struct BashTool: AgentTool {
     }
 
     // C6: Fail-closed — 若 SandboxProvider 未強制啟用 OS 沙盒，且未明確授權無沙盒執行，立即拋出安全錯誤
-    if !context.sandboxProvider.isEnforced && !context.allowUnsandboxedExecution {
+    // 當 context.useSandboxedBash 為 false 時（使用者在 settings 關閉沙盒 Bash），允許無沙盒執行。
+    let effectiveProvider: any SandboxProvider =
+      context.useSandboxedBash
+      ? context.sandboxProvider
+      : PassthroughSandboxProvider()
+
+    if !effectiveProvider.isEnforced
+      && !context.allowUnsandboxedExecution
+      && context.useSandboxedBash
+    {
       throw SecurityError.sandboxUnavailable(
         reason:
-          "Provider '\(context.sandboxProvider.name)' does not enforce OS-level isolation and allowUnsandboxedExecution is false"
+          "Provider '\(effectiveProvider.name)' does not enforce OS-level isolation and allowUnsandboxedExecution is false"
       )
     }
 
-    let sandboxed = try context.sandboxProvider.wrapCommand(
+    let sandboxed = try effectiveProvider.wrapCommand(
       command, workspaceURL: context.workspaceURL)
 
     context.debugLogger?.log(
       "BashTool: command: '\(command)' (timeout: \(timeoutSeconds)s, maxOutput: \(maxOutputBytes) bytes)",
       category: "bash")
     context.debugLogger?.log(
-      "BashTool: wrapped by \(context.sandboxProvider.name): \(sandboxed.executableURL.path)",
+      "BashTool: wrapped by \(effectiveProvider.name): \(sandboxed.executableURL.path)",
       category: "bash")
 
     let process = Process()

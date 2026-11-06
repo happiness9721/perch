@@ -12,6 +12,8 @@
 "perch.command.new" = "/new                    - Start a new conversation (reset chat history)";
 "perch.command.help" = "/help                   - Show this help";
 "perch.command.exit" = "exit                    - Exit interactive mode";
+"perch.command.bang" = "!<command>              - Execute shell command via bash, output included in next conversation turn";
+"perch.command.doubleBang" = "!!<command>             - Execute shell command via bash without including output in conversation";
 "perch.shortcuts.header" = "Shortcuts:";
 "perch.shortcut.ctrlA" = "Ctrl+A                  - Move cursor to start of line";
 "perch.shortcut.ctrlE" = "Ctrl+E                  - Move cursor to end of line";

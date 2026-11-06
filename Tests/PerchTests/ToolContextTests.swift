@@ -68,4 +68,22 @@ struct ToolContextTests {
       }
     }
   }
+
+  @Test("✅ useSandboxedBash 為 false 時預設使用 PassthroughSandboxProvider")
+  func testToolContextUseSandboxedBashConfig() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_ctx_sandbox_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let defaultContext = try ToolContext(workspaceURL: tempDir)
+    #expect(defaultContext.useSandboxedBash == true)
+
+    let noSandboxContext = try ToolContext(
+      workspaceURL: tempDir,
+      useSandboxedBash: false
+    )
+    #expect(noSandboxContext.useSandboxedBash == false)
+    #expect(noSandboxContext.sandboxProvider is PassthroughSandboxProvider)
+  }
 }

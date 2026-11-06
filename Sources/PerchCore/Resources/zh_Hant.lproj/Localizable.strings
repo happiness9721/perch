@@ -12,6 +12,8 @@
 "perch.command.new" = "/new                    - 開啟全新對話（重置對話歷史）";
 "perch.command.help" = "/help                   - 顯示此說明訊息";
 "perch.command.exit" = "exit                    - 結束互動模式";
+"perch.command.bang" = "!<command>              - 透過 bash 執行 shell 指令，輸出會帶入下一輪對話";
+"perch.command.doubleBang" = "!!<command>           - 透過 bash 執行 shell 指令，不帶入對話";
 "perch.shortcuts.header" = "快捷鍵：";
 "perch.shortcut.ctrlA" = "Ctrl+A                  - 將游標移至行首";
 "perch.shortcut.ctrlE" = "Ctrl+E                  - 將游標移至行尾";

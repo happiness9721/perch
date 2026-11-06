@@ -5,13 +5,15 @@ public struct ToolContext: Sendable {
   public let pathResolver: SafePathResolver
   public let sandboxProvider: any SandboxProvider
   public let allowUnsandboxedExecution: Bool
+  public let useSandboxedBash: Bool
   public let debugLogger: DebugLogger?
   public let skillRegistry: SkillRegistry?
 
   public init(
     workspaceURL: URL,
-    sandboxProvider: any SandboxProvider = SandboxProviderFactory.createDefault(),
+    sandboxProvider: (any SandboxProvider)? = nil,
     allowUnsandboxedExecution: Bool = false,
+    useSandboxedBash: Bool = true,
     debugLogger: DebugLogger? = nil,
     skillRegistry: SkillRegistry? = nil
   ) throws {
@@ -102,10 +104,16 @@ public struct ToolContext: Sendable {
       }
     }
 
+    let resolvedSandboxProvider =
+      sandboxProvider
+      ?? (useSandboxedBash
+        ? SandboxProviderFactory.createDefault() : PassthroughSandboxProvider())
+
     self.workspaceURL = standardized
     self.pathResolver = SafePathResolver(workspaceURL: standardized)
-    self.sandboxProvider = sandboxProvider
+    self.sandboxProvider = resolvedSandboxProvider
     self.allowUnsandboxedExecution = allowUnsandboxedExecution
+    self.useSandboxedBash = useSandboxedBash
     self.debugLogger = debugLogger
     self.skillRegistry = skillRegistry
   }
@@ -115,6 +123,7 @@ public struct ToolContext: Sendable {
     pathResolver: SafePathResolver,
     sandboxProvider: any SandboxProvider,
     allowUnsandboxedExecution: Bool,
+    useSandboxedBash: Bool = true,
     debugLogger: DebugLogger? = nil,
     skillRegistry: SkillRegistry? = nil
   ) {
@@ -122,6 +131,7 @@ public struct ToolContext: Sendable {
     self.pathResolver = pathResolver
     self.sandboxProvider = sandboxProvider
     self.allowUnsandboxedExecution = allowUnsandboxedExecution
+    self.useSandboxedBash = useSandboxedBash
     self.debugLogger = debugLogger
     self.skillRegistry = skillRegistry
   }
