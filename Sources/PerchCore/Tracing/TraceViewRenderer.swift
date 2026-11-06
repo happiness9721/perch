@@ -201,6 +201,16 @@ public final class TraceViewRenderer: @unchecked Sendable {
       let messageCount = messages.count
       let toolCount = tools.count
 
+      var systemContents: [String] = []
+      for msg in messages {
+        let role = msg["role"] as? String ?? ""
+        if role == "system", let text = msg["content"] as? String,
+          !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+          systemContents.append(text)
+        }
+      }
+
       // 尋找最後一則非 system 訊息作為請求焦點
       var lastRole: String?
       var lastContent: String?
@@ -237,6 +247,7 @@ public final class TraceViewRenderer: @unchecked Sendable {
         summaryLine: oneLine,
         messageCount: messageCount,
         toolCount: toolCount,
+        systemContents: systemContents,
         focusedRole: lastRole,
         focusedContent: lastContent
       )
@@ -260,6 +271,11 @@ public final class TraceViewRenderer: @unchecked Sendable {
       let totalTokens = usage?["total_tokens"] as? Int
       let promptTokens = usage?["prompt_tokens"] as? Int
       let completionTokens = usage?["completion_tokens"] as? Int
+      let promptDetails = usage?["prompt_tokens_details"] as? [String: Any]
+      let cachedTokens =
+        (promptDetails?["cached_tokens"] as? Int)
+        ?? (usage?["cached_tokens"] as? Int)
+        ?? (usage?["prompt_cache_hit_tokens"] as? Int)
 
       let oneLine: String
       if !extractedTools.isEmpty {
@@ -299,7 +315,8 @@ public final class TraceViewRenderer: @unchecked Sendable {
         toolCalls: extractedTools,
         promptTokens: promptTokens,
         completionTokens: completionTokens,
-        totalTokens: totalTokens
+        totalTokens: totalTokens,
+        cachedTokens: cachedTokens
       )
     }
 
@@ -572,12 +589,37 @@ public final class TraceViewRenderer: @unchecked Sendable {
       document.querySelectorAll('.copy-btn').forEach(function(btn) {
         btn.addEventListener('click', function(e) {
           e.stopPropagation();
-          const pre = this.closest('.content-section')?.querySelector('.content-pre');
+          const container = this.closest('.content-section') || this.closest('.system-md-card');
+          const pre = container?.querySelector('.copy-source') || container?.querySelector('.content-pre');
           if (!pre || !navigator.clipboard) return;
           const original = this.textContent;
           navigator.clipboard.writeText(pre.textContent).then(() => {
             this.textContent = '✓ 已複製';
             setTimeout(() => { this.textContent = original; }, 1500);
+          });
+        });
+      });
+
+      document.querySelectorAll('.system-md-btn').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+          e.preventDefault();
+          e.stopPropagation();
+          const row = this.closest('details.row');
+          if (!row) return;
+          const panel = row.querySelector('.system-md-panel');
+          if (!panel) return;
+          if (!row.open) {
+            row.open = true;
+            panel.classList.add('is-open');
+          } else {
+            panel.classList.toggle('is-open');
+          }
+          const isOpen = panel.classList.contains('is-open');
+          row.querySelectorAll('.system-md-btn').forEach(function(b) {
+            b.classList.toggle('active', isOpen);
+            if (b.dataset.labelOpen && b.dataset.labelClosed) {
+              b.textContent = isOpen ? b.dataset.labelOpen : b.dataset.labelClosed;
+            }
           });
         });
       });
@@ -1023,6 +1065,32 @@ public final class TraceViewRenderer: @unchecked Sendable {
           background: #f5f3ff;
           color: #6d28d9;
         }
+        .meta-tag.cache-hit {
+          background: #d1fae5;
+          color: #065f46;
+        }
+        .meta-tag.cache-miss {
+          background: #f1f5f9;
+          color: #64748b;
+        }
+        .cache-badge {
+          display: inline-flex;
+          align-items: center;
+          gap: 3px;
+          font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+          font-size: 11px;
+          font-weight: 600;
+          padding: 1px 7px;
+          border-radius: 999px;
+          background: #e2e8f0;
+          color: #475569;
+          margin: 0 2px;
+        }
+        .cache-badge.hit {
+          background: #d1fae5;
+          color: #065f46;
+          border: 1px solid #a7f3d0;
+        }
 
         /* ---- Badges ---- */
         .badge, .source {
@@ -1172,6 +1240,201 @@ public final class TraceViewRenderer: @unchecked Sendable {
           max-height: 220px;
           overflow-y: auto;
         }
+        /* ---- System Content Markdown Viewer ---- */
+        .system-md-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          font-size: 11.5px;
+          font-weight: 600;
+          padding: 4px 10px;
+          border-radius: 6px;
+          border: 1px solid #c7d2fe;
+          background: #eef2ff;
+          color: #3730a3;
+          cursor: pointer;
+          transition: all 0.15s ease;
+          white-space: nowrap;
+        }
+        .system-md-btn:hover {
+          background: #e0e7ff;
+          border-color: #a5b4fc;
+          color: #1e1b4b;
+        }
+        .system-md-btn.active {
+          background: #4f46e5;
+          border-color: #4338ca;
+          color: #ffffff;
+        }
+        .system-md-btn.compact {
+          padding: 2px 8px;
+          font-size: 11px;
+        }
+        .system-md-panel {
+          display: none;
+          flex-direction: column;
+          gap: 12px;
+          background: #f8fafc;
+          border: 1px solid #c7d2fe;
+          border-left: 4px solid #4f46e5;
+          border-radius: 10px;
+          padding: 14px 16px;
+        }
+        .system-md-panel.is-open {
+          display: flex;
+        }
+        .system-md-card {
+          background: #ffffff;
+          border: 1px solid var(--border-color);
+          border-radius: 8px;
+          overflow: hidden;
+        }
+        .system-md-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          padding: 8px 14px;
+          background: #f1f5f9;
+          border-bottom: 1px solid var(--border-color);
+        }
+        .system-md-title {
+          font-size: 11.5px;
+          font-weight: 700;
+          color: #334155;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+        .md-body {
+          padding: 14px 18px;
+          font-size: 13px;
+          line-height: 1.65;
+          color: #1e293b;
+          max-height: 520px;
+          overflow-y: auto;
+        }
+        .md-heading {
+          font-weight: 700;
+          color: #0f172a;
+          margin: 14px 0 6px 0;
+          line-height: 1.35;
+        }
+        .md-heading:first-child {
+          margin-top: 0;
+        }
+        .md-h1 {
+          font-size: 17px;
+          padding-bottom: 6px;
+          border-bottom: 1px solid #e2e8f0;
+          color: #1e3a8a;
+        }
+        .md-h2 {
+          font-size: 15px;
+          padding-bottom: 4px;
+          border-bottom: 1px dashed #e2e8f0;
+          color: #1e40af;
+        }
+        .md-h3 {
+          font-size: 13.5px;
+          color: #334155;
+        }
+        .md-syntax {
+          font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+          color: #6366f1;
+          font-weight: 600;
+          margin-right: 6px;
+          opacity: 0.75;
+        }
+        .md-p {
+          margin: 6px 0;
+        }
+        .md-quote {
+          margin: 8px 0;
+          padding: 6px 12px;
+          border-left: 3px solid #6366f1;
+          background: #eef2ff;
+          color: #312e81;
+          border-radius: 0 6px 6px 0;
+          font-size: 12.5px;
+        }
+        .md-list-item {
+          margin: 3px 0;
+          padding-left: 8px;
+          display: flex;
+          align-items: baseline;
+          gap: 8px;
+        }
+        .md-bullet {
+          font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+          color: #4f46e5;
+          font-weight: 700;
+          flex-shrink: 0;
+        }
+        .md-code-block {
+          margin: 10px 0;
+          border-radius: 8px;
+          overflow: hidden;
+          border: 1px solid #1e293b;
+          background: #0f172a;
+        }
+        .md-code-lang {
+          padding: 4px 12px;
+          font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+          font-size: 10.5px;
+          font-weight: 600;
+          color: #93c5fd;
+          background: #1e293b;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+        }
+        .md-code-block pre {
+          margin: 0;
+          padding: 12px 14px;
+          font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+          font-size: 12px;
+          line-height: 1.5;
+          color: #e2e8f0;
+          white-space: pre-wrap;
+          word-break: break-word;
+          overflow-x: auto;
+        }
+        .md-inline-code {
+          font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
+          font-size: 12px;
+          background: #f1f5f9;
+          border: 1px solid #e2e8f0;
+          padding: 1px 5px;
+          border-radius: 4px;
+          color: #be123c;
+        }
+        .md-bold {
+          font-weight: 700;
+          color: #0f172a;
+        }
+        .md-hr {
+          border: none;
+          border-top: 1px solid #cbd5e1;
+          margin: 12px 0;
+        }
+        .md-table {
+          width: 100%;
+          border-collapse: collapse;
+          margin: 10px 0;
+          font-size: 12px;
+        }
+        .md-table th, .md-table td {
+          border: 1px solid #cbd5e1;
+          padding: 6px 10px;
+          text-align: left;
+        }
+        .md-table th {
+          background: #f1f5f9;
+          font-weight: 700;
+          color: #334155;
+        }
+        .copy-source {
+          display: none;
+        }
         .details {
           font-size: 12px;
           color: var(--text-secondary);
@@ -1272,9 +1535,21 @@ public final class TraceViewRenderer: @unchecked Sendable {
     }
     if let totalTokens = event.highlights.totalTokens {
       pills.append("<span class='meta-tag tokens'>\(totalTokens) tok</span>")
+      if let hitRate = event.highlights.cacheHitRate {
+        let cached = event.highlights.cachedTokens ?? 0
+        let rateStr = String(format: "%.1f%%", hitRate)
+        let cacheCls = cached > 0 ? "cache-hit" : "cache-miss"
+        pills.append("<span class='meta-tag \(cacheCls)'>⚡ Cache \(cached) (\(rateStr))</span>")
+      }
     } else if event.highlights.messageCount > 0 {
       pills.append(
         "<span class='meta-tag'>\(event.highlights.messageCount) msgs · \(event.highlights.toolCount) tools</span>"
+      )
+    }
+    if !event.highlights.systemContents.isEmpty {
+      let sysCount = event.highlights.systemContents.count
+      pills.append(
+        "<button type='button' class='system-md-btn compact' data-label-closed='📖 System (\(sysCount))' data-label-open='📖 隱藏 System'>📖 System (\(sysCount))</button>"
       )
     }
     let pillsHTML = pills.joined()
@@ -1326,11 +1601,50 @@ public final class TraceViewRenderer: @unchecked Sendable {
     if let pTok = event.highlights.promptTokens, let cTok = event.highlights.completionTokens,
       let tTok = event.highlights.totalTokens
     {
+      let cached = event.highlights.cachedTokens ?? 0
+      let hitRate = pTok > 0 ? (Double(cached) / Double(pTok)) * 100.0 : 0.0
+      let rateStr = String(format: "%.1f%%", hitRate)
+      let cacheBadgeClass = cached > 0 ? "cache-badge hit" : "cache-badge"
       chips.append(
-        "<span class='detail-chip'><strong>Tokens:</strong> \(pTok) prompt + \(cTok) completion = \(tTok) total</span>"
+        "<span class='detail-chip'><strong>Tokens:</strong> \(pTok) prompt <span class='\(cacheBadgeClass)'>⚡ cached: \(cached) · 命中率 \(rateStr)</span> + \(cTok) completion = <strong>\(tTok) total</strong></span>"
+      )
+    }
+    if !event.highlights.systemContents.isEmpty {
+      let sysCount = event.highlights.systemContents.count
+      chips.append(
+        "<button type='button' class='system-md-btn' data-label-closed='📖 檢視 System Content (Markdown · \(sysCount) 則)' data-label-open='📖 隱藏 System Content (Markdown)'>📖 檢視 System Content (Markdown · \(sysCount) 則)</button>"
       )
     }
     sections.append("<div class=\"detail-chips\">\(chips.joined(separator: "\n"))</div>")
+
+    // 1b. 可切換顯示的 System Content Markdown 語法 Highlight 面板
+    if !event.highlights.systemContents.isEmpty {
+      let sysCards = event.highlights.systemContents.enumerated().map { idx, sysText in
+        let renderedMD = renderMarkdownHighlighted(sysText)
+        let charCount = sysText.count
+        return """
+          <div class="system-md-card">
+            <div class="system-md-header">
+              <div class="system-md-title">
+                <span class="badge trace">System #\(idx + 1)</span>
+                <span>System Content · \(charCount) 字元 (Markdown Highlight)</span>
+              </div>
+              <button type="button" class="copy-btn">📋 複製 Markdown</button>
+            </div>
+            <pre class="copy-source">\(escapedHTML(sysText))</pre>
+            <div class="md-body">\(renderedMD)</div>
+          </div>
+          """
+      }.joined(separator: "\n")
+
+      sections.append(
+        """
+        <div class="system-md-panel">
+          \(sysCards)
+        </div>
+        """
+      )
+    }
 
     // 2. 結構化焦點卡片（讓使用者不必在數百行 JSON 中翻找關鍵內容）
     var cards: [String] = []
@@ -1504,6 +1818,14 @@ public final class TraceViewRenderer: @unchecked Sendable {
     let totalDuration = traceEvents.compactMap { $0.durationMs }.reduce(0, +)
     let durationSec = String(format: "%.1fs", Double(totalDuration) / 1000.0)
 
+    let totalPromptTokens = traceEvents.compactMap { $0.highlights.promptTokens }.reduce(0, +)
+    let totalCachedTokens = traceEvents.compactMap { $0.highlights.cachedTokens }.reduce(0, +)
+    let overallCacheRate =
+      totalPromptTokens > 0
+      ? (Double(totalCachedTokens) / Double(totalPromptTokens)) * 100.0
+      : 0.0
+    let overallCacheRateStr = String(format: "%.1f%%", overallCacheRate)
+
     return """
       <div class="stats">
         <div class="stat-card accent-blue">
@@ -1525,6 +1847,10 @@ public final class TraceViewRenderer: @unchecked Sendable {
         <div class="stat-card accent-purple">
           <div class="label">除錯記錄 (Debug)</div>
           <div class="value">\(debugCount)</div>
+        </div>
+        <div class="stat-card accent-green">
+          <div class="label">快取命中率 (Cache Hit)</div>
+          <div class="value">\(overallCacheRateStr)<span class="subvalue">(\(totalCachedTokens) / \(totalPromptTokens) tok)</span></div>
         </div>
         <div class="stat-card accent-indigo">
           <div class="label">總耗時 (Duration)</div>
@@ -1623,6 +1949,189 @@ public final class TraceViewRenderer: @unchecked Sendable {
       .replacingOccurrences(of: "'", with: "&#39;")
   }
 
+  /// 將 System Content 的 Markdown 文本轉換為具語法 Highlight 與排版的 HTML
+  private func renderMarkdownHighlighted(_ markdown: String) -> String {
+    let lines = markdown.components(separatedBy: "\n")
+    var htmlParts: [String] = []
+    var inCodeBlock = false
+    var codeLang = ""
+    var codeLines: [String] = []
+    var tableRows: [[String]] = []
+
+    func flushTable() {
+      guard !tableRows.isEmpty else { return }
+      var tableHTML = "<table class=\"md-table\">"
+      for (rowIdx, cells) in tableRows.enumerated() {
+        // 略過純分隔列 (例如 | :--- | :--- |)
+        let isSeparator = cells.allSatisfy { cell in
+          let trimmed = cell.trimmingCharacters(in: .whitespaces)
+          return !trimmed.isEmpty && trimmed.allSatisfy({ $0 == "-" || $0 == ":" || $0 == " " })
+        }
+        if isSeparator { continue }
+        let tag = rowIdx == 0 ? "th" : "td"
+        let rowCells = cells.map { "<\(tag)>\(renderInlineMarkdown($0))</\(tag)>" }.joined()
+        tableHTML += "<tr>\(rowCells)</tr>"
+      }
+      tableHTML += "</table>"
+      htmlParts.append(tableHTML)
+      tableRows.removeAll()
+    }
+
+    for line in lines {
+      let trimmed = line.trimmingCharacters(in: .whitespaces)
+
+      if trimmed.hasPrefix("```") {
+        flushTable()
+        if inCodeBlock {
+          let codeContent = escapedHTML(codeLines.joined(separator: "\n"))
+          let langHeader =
+            codeLang.isEmpty
+            ? ""
+            : "<div class=\"md-code-lang\">\(escapedHTML(codeLang))</div>"
+          htmlParts.append(
+            "<div class=\"md-code-block\">\(langHeader)<pre><code>\(codeContent)</code></pre></div>"
+          )
+          codeLines.removeAll()
+          codeLang = ""
+          inCodeBlock = false
+        } else {
+          inCodeBlock = true
+          codeLang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+        }
+        continue
+      }
+
+      if inCodeBlock {
+        codeLines.append(line)
+        continue
+      }
+
+      // 表格列 (| ... |)
+      if trimmed.hasPrefix("|") && trimmed.hasSuffix("|") && trimmed.count > 2 {
+        let inner = String(trimmed.dropFirst().dropLast())
+        let cells = inner.components(separatedBy: "|").map {
+          $0.trimmingCharacters(in: .whitespaces)
+        }
+        tableRows.append(cells)
+        continue
+      } else {
+        flushTable()
+      }
+
+      if trimmed.isEmpty {
+        continue
+      }
+
+      // 水平分隔線
+      if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+        htmlParts.append("<hr class=\"md-hr\">")
+        continue
+      }
+
+      // 標題 (# / ## / ### / ####)
+      if trimmed.hasPrefix("#### ") {
+        let text = String(trimmed.dropFirst(5))
+        htmlParts.append(
+          "<div class=\"md-heading md-h3\"><span class=\"md-syntax\">####</span>\(renderInlineMarkdown(text))</div>"
+        )
+        continue
+      }
+      if trimmed.hasPrefix("### ") {
+        let text = String(trimmed.dropFirst(4))
+        htmlParts.append(
+          "<div class=\"md-heading md-h3\"><span class=\"md-syntax\">###</span>\(renderInlineMarkdown(text))</div>"
+        )
+        continue
+      }
+      if trimmed.hasPrefix("## ") {
+        let text = String(trimmed.dropFirst(3))
+        htmlParts.append(
+          "<div class=\"md-heading md-h2\"><span class=\"md-syntax\">##</span>\(renderInlineMarkdown(text))</div>"
+        )
+        continue
+      }
+      if trimmed.hasPrefix("# ") {
+        let text = String(trimmed.dropFirst(2))
+        htmlParts.append(
+          "<div class=\"md-heading md-h1\"><span class=\"md-syntax\">#</span>\(renderInlineMarkdown(text))</div>"
+        )
+        continue
+      }
+
+      // 引用區塊 (> ...)
+      if trimmed.hasPrefix(">") {
+        let text = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
+        htmlParts.append(
+          "<blockquote class=\"md-quote\">\(renderInlineMarkdown(text))</blockquote>")
+        continue
+      }
+
+      // 無序清單 (- / * )
+      if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
+        let text = String(trimmed.dropFirst(2))
+        htmlParts.append(
+          "<div class=\"md-list-item\"><span class=\"md-bullet\">•</span><span>\(renderInlineMarkdown(text))</span></div>"
+        )
+        continue
+      }
+
+      // 有序清單 (1. / 2. ...)
+      if let dotIndex = trimmed.firstIndex(of: "."),
+        trimmed[..<dotIndex].allSatisfy({ $0.isNumber }),
+        trimmed.index(after: dotIndex) < trimmed.endIndex,
+        trimmed[trimmed.index(after: dotIndex)] == " "
+      {
+        let numPrefix = String(trimmed[...dotIndex])
+        let restStart = trimmed.index(dotIndex, offsetBy: 2)
+        let text = String(trimmed[restStart...])
+        htmlParts.append(
+          "<div class=\"md-list-item\"><span class=\"md-bullet\">\(escapedHTML(numPrefix))</span><span>\(renderInlineMarkdown(text))</span></div>"
+        )
+        continue
+      }
+
+      htmlParts.append("<div class=\"md-p\">\(renderInlineMarkdown(line))</div>")
+    }
+
+    flushTable()
+    if inCodeBlock && !codeLines.isEmpty {
+      let codeContent = escapedHTML(codeLines.joined(separator: "\n"))
+      htmlParts.append("<div class=\"md-code-block\"><pre><code>\(codeContent)</code></pre></div>")
+    }
+
+    return htmlParts.joined(separator: "\n")
+  }
+
+  /// 處理單行內的 Markdown 行內語法（`inline code` 與 **bold**）
+  private func renderInlineMarkdown(_ text: String) -> String {
+    // 先以反引號 ` 切分出 inline code 區段，避免 code 內容被當成粗體解析
+    let parts = text.components(separatedBy: "`")
+    var result = ""
+    for (idx, part) in parts.enumerated() {
+      if idx % 2 == 1 && idx < parts.count - 1 {
+        result += "<code class=\"md-inline-code\">\(escapedHTML(part))</code>"
+      } else {
+        // 偶數段（或最後未閉合段）：處理 **bold**
+        let boldParts = part.components(separatedBy: "**")
+        for (bIdx, bPart) in boldParts.enumerated() {
+          if bIdx % 2 == 1 && bIdx < boldParts.count - 1 {
+            result += "<strong class=\"md-bold\">\(escapedHTML(bPart))</strong>"
+          } else {
+            if bIdx % 2 == 1 {
+              result += "**" + escapedHTML(bPart)
+            } else {
+              result += escapedHTML(bPart)
+            }
+          }
+        }
+        if idx % 2 == 1 {
+          result = "`" + result
+        }
+      }
+    }
+    return result
+  }
+
   private func openHTML(at url: URL) {
     #if canImport(Darwin)
       let task = Process()
@@ -1644,6 +2153,7 @@ private struct TraceHighlights: Sendable {
   var summaryLine: String? = nil
   var messageCount: Int = 0
   var toolCount: Int = 0
+  var systemContents: [String] = []
   var focusedRole: String? = nil
   var focusedContent: String? = nil
   var assistantContent: String? = nil
@@ -1652,6 +2162,13 @@ private struct TraceHighlights: Sendable {
   var promptTokens: Int? = nil
   var completionTokens: Int? = nil
   var totalTokens: Int? = nil
+  var cachedTokens: Int? = nil
+
+  var cacheHitRate: Double? {
+    guard let prompt = promptTokens, prompt > 0 else { return nil }
+    let cached = cachedTokens ?? 0
+    return (Double(cached) / Double(prompt)) * 100.0
+  }
 }
 
 private struct TraceEvent: Sendable {

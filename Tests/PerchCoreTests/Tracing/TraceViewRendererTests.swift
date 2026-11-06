@@ -249,6 +249,70 @@ struct TraceViewRendererTests {
     #expect(!html.contains("𔃲"))
   }
 
+  @Test("✅ Request 事件提供按鈕可單獨切換顯示 Markdown 語法 Highlight 的 System Content")
+  func testRenderSystemContentMarkdownHighlight() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_trace_view_sys_md_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+
+    let sessionLog = logsDir.appendingPathComponent("trace_20261105_000000.jsonl")
+    let jsonlLine =
+      ##"{"timestamp":"2026-11-05T00:00:00.000Z","title":"TRACE → MODEL: gpt-4o","event":"request","direction":"outgoing","model":"gpt-4o","payload":{"messages":[{"role":"system","content":"You are Perch."},{"role":"system","content":"# Project Context (AGENTS.md)\n\n> **Project**: `perch`\n\n## Core Tools\n- **read**: Read file\n\n```swift\nlet x = 1\n```"},{"role":"user","content":"Hello"}]}}"##
+    try (jsonlLine + "\n").data(using: .utf8)?.write(to: sessionLog)
+
+    let latestJSONL = logsDir.appendingPathComponent("latest.jsonl")
+    try FileManager.default.createSymbolicLink(
+      atPath: latestJSONL.path, withDestinationPath: sessionLog.lastPathComponent)
+
+    let renderer = TraceViewRenderer(workspaceURL: tempDir)
+    let htmlURL = try renderer.renderHTML(autoOpen: false)
+    let html = try String(contentsOf: htmlURL, encoding: .utf8)
+
+    // 1. 應包含切換顯示 System Content 的按鈕
+    #expect(html.contains("system-md-btn"))
+    #expect(html.contains("System Content"))
+
+    // 2. 應包含獨立的 System Content Markdown highlight 區塊與語法標記
+    #expect(html.contains("system-md-panel"))
+    #expect(html.contains("md-heading"))
+    #expect(html.contains("md-code-block"))
+    #expect(html.contains("md-inline-code"))
+    #expect(html.contains("Project Context (AGENTS.md)"))
+  }
+
+  @Test("✅ TraceViewRenderer 標示 Tokens 詳細紀錄中的 Cache 數量並計算快取命中率")
+  func testRenderTokenCacheDetailsAndHitRate() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_trace_view_cache_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+
+    let sessionLog = logsDir.appendingPathComponent("trace_20261105_000000.jsonl")
+    let jsonlLine =
+      #"{"timestamp":"2026-11-05T00:00:01.200Z","title":"TRACE ← MODEL: gpt-4o [HTTP 200, duration: 800ms]","event":"response","direction":"incoming","model":"gpt-4o","status_code":200,"duration_ms":800,"response":{"choices":[{"message":{"role":"assistant","content":"Done"}}],"usage":{"prompt_tokens":1000,"prompt_tokens_details":{"cached_tokens":450},"completion_tokens":200,"total_tokens":1200}}}"#
+    try (jsonlLine + "\n").data(using: .utf8)?.write(to: sessionLog)
+
+    let latestJSONL = logsDir.appendingPathComponent("latest.jsonl")
+    try FileManager.default.createSymbolicLink(
+      atPath: latestJSONL.path, withDestinationPath: sessionLog.lastPathComponent)
+
+    let renderer = TraceViewRenderer(workspaceURL: tempDir)
+    let htmlURL = try renderer.renderHTML(autoOpen: false)
+    let html = try String(contentsOf: htmlURL, encoding: .utf8)
+
+    // 應標出 cached token 數量 (450) 與命中率 (45.0%)
+    #expect(html.contains("450"))
+    #expect(html.contains("45.0%"))
+    #expect(html.contains("cached") || html.contains("Cache") || html.contains("快取"))
+  }
+
   @Test("✅ TraceViewRenderer HTML 包含遮蔽後的金鑰（不洩漏完整 API Key）")
   func testRenderMasksCredentials() throws {
     let tempDir = FileManager.default.temporaryDirectory
