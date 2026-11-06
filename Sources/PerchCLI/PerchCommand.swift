@@ -184,6 +184,10 @@ final class InteractiveSession: @unchecked Sendable {
   var attachedFiles: [String] = []
   /// 已附加檔案的內容快取（相對路徑 -> 檔案內容）
   var attachedFileContents: [String: String] = [:]
+  /// 已附加的檔案（圖片或一般檔案），包含原始二進位資料與 MIME 類型
+  var attachedAttachments: [Attachment] = []
+  /// 圖片/媒體面板是否處於展開檢視狀態
+  var isMediaExpanded: Bool = false
   /// 使用者偏好語言（來自 settings.json），用於切換介面語系
   let language: String?
   private let lock = NSLock()
@@ -280,6 +284,7 @@ final class InteractiveSession: @unchecked Sendable {
     let expanded = isLastOutputExpanded
     let (rows, cols) = TerminalWindow.size()
     let panel = buildExpandedPanel(maxCols: cols, maxRows: rows)
+    let media = buildMediaPanel()
 
     PerchTheme.renderPrompt(
       inputLines: inputLines,
@@ -293,13 +298,23 @@ final class InteractiveSession: @unchecked Sendable {
       commandMenu: menu,
       executionStatus: status,
       expandedPanel: panel,
+      mediaLines: media,
       hasLastToolOutput: hasLastOutput,
       isLastOutputExpanded: expanded,
       state: &promptState
     )
   }
 
-  // MARK: - File Attachment (@ 檔案附加)
+  /// 產出媒體附件狀態行（符合 Antigravity-CLI 樣式）
+  func buildMediaPanel() -> [String]? {
+    guard !attachedAttachments.isEmpty else { return nil }
+    return PerchTheme.renderMediaAttachmentLines(
+      attachments: attachedAttachments,
+      isExpanded: isMediaExpanded
+    )
+  }
+
+  // MARK: - File Attachment (@ 檔案附加與圖片拖曳)
 
   /// 掃描 Workspace 內的一般檔案並填入命令選單供 @ 自動補完使用
   func refreshFileAttachments() {
@@ -323,14 +338,127 @@ final class InteractiveSession: @unchecked Sendable {
 
     guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
 
+    // 讀取二進位資料與 MIME 類型（用於圖片附件判斷）
+    let mimeType: String
+    let data: Data
     do {
-      let data = try Data(contentsOf: fileURL)
+      data = try Data(contentsOf: fileURL)
+      mimeType = mimeTypeOfFile(at: fileURL)
+    } catch {
+      data = Data()
+      mimeType = "application/octet-stream"
+    }
+
+    // 同時建立 Attachment 物件（圖片可在模型支援視覺時發送）
+    let attachment = Attachment(
+      relativePath: relativePath,
+      absolutePath: fileURL.path,
+      mimeType: mimeType,
+      data: data
+    )
+    if !attachedAttachments.contains(where: { $0.relativePath == relativePath }) {
+      attachedAttachments.append(attachment)
+    }
+
+    // 若非圖片（文字檔案），加入文字內容快取供 buildPromptWithAttachments 使用
+    if !attachment.isImage {
       let text = String(data: data, encoding: .utf8) ?? "(無法以 UTF-8 解碼)"
       attachedFiles.append(relativePath)
       attachedFileContents[relativePath] = text
-    } catch {
-      attachedFiles.append(relativePath)
-      attachedFileContents[relativePath] = "(讀取失敗：\(error.localizedDescription))"
+    }
+  }
+
+  /// 將拖曳或貼上的本機圖片檔案加入附加清單
+  func attachDroppedImage(_ filePath: String) {
+    lock.lock()
+    defer { lock.unlock() }
+
+    let fileURL = URL(fileURLWithPath: filePath).standardized
+    guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+
+    // 檢查是否已附加相同絕對路徑
+    if attachedAttachments.contains(where: { $0.absolutePath == fileURL.path }) {
+      return
+    }
+
+    guard let data = try? Data(contentsOf: fileURL) else { return }
+    let mimeType = mimeTypeOfFile(at: fileURL)
+    guard mimeType.hasPrefix("image/") else { return }
+
+    // 若在 Workspace 內，使用相對路徑；若在外部，使用檔名
+    let wsPath = context.workspaceURL.standardizedFileURL.path
+    let absPath = fileURL.path
+    let relPath: String
+    if absPath.hasPrefix(wsPath) {
+      var rel = String(absPath.dropFirst(wsPath.count))
+      if rel.hasPrefix("/") { rel.removeFirst() }
+      relPath = rel.isEmpty ? fileURL.lastPathComponent : rel
+    } else {
+      relPath = fileURL.lastPathComponent
+    }
+
+    let attachment = Attachment(
+      relativePath: relPath,
+      absolutePath: absPath,
+      mimeType: mimeType,
+      data: data
+    )
+    attachedAttachments.append(attachment)
+  }
+
+  /// 移除最後一個媒體附件
+  func removeLastMediaAttachment() {
+    lock.lock()
+    defer { lock.unlock() }
+    guard !attachedAttachments.isEmpty else { return }
+    let removed = attachedAttachments.removeLast()
+    attachedFiles.removeAll { $0 == removed.relativePath }
+    attachedFileContents.removeValue(forKey: removed.relativePath)
+    if attachedAttachments.isEmpty {
+      isMediaExpanded = false
+    }
+  }
+
+  /// 切換媒體附件展開/收合狀態
+  func toggleMediaExpansion() {
+    lock.lock()
+    guard !attachedAttachments.isEmpty else {
+      lock.unlock()
+      return
+    }
+    isMediaExpanded.toggle()
+    lock.unlock()
+    renderPrompt()
+  }
+
+  /// 根據副檔名推斷 MIME 類型（僅供本機附件使用，不發送至網路）
+  private func mimeTypeOfFile(at url: URL) -> String {
+    let pathExt = url.pathExtension.lowercased()
+    switch pathExt {
+    case "png": return "image/png"
+    case "jpg", "jpeg": return "image/jpeg"
+    case "gif": return "image/gif"
+    case "webp": return "image/webp"
+    case "svg": return "image/svg+xml"
+    case "bmp": return "image/bmp"
+    case "tiff", "tif": return "image/tiff"
+    case "ico": return "image/x-icon"
+    case "heic": return "image/heic"
+    case "heif": return "image/heif"
+    case "avif": return "image/avif"
+    case "txt": return "text/plain"
+    case "md": return "text/markdown"
+    case "swift": return "text/x-swift"
+    case "json": return "application/json"
+    case "yaml", "yml": return "application/yaml"
+    case "plist": return "application/plist+xml"
+    case "html": return "text/html"
+    case "css": return "text/css"
+    case "js": return "application/javascript"
+    case "ts": return "application/typescript"
+    case "pdf": return "application/pdf"
+    case "zip": return "application/zip"
+    default: return "application/octet-stream"
     }
   }
 
@@ -338,12 +466,18 @@ final class InteractiveSession: @unchecked Sendable {
   func detachFile(_ relativePath: String) {
     attachedFiles.removeAll { $0 == relativePath }
     attachedFileContents.removeValue(forKey: relativePath)
+    attachedAttachments.removeAll { $0.relativePath == relativePath }
+    if attachedAttachments.isEmpty {
+      isMediaExpanded = false
+    }
   }
 
   /// 清空所有附加檔案
   func clearAttachedFiles() {
     attachedFiles.removeAll()
     attachedFileContents.removeAll()
+    attachedAttachments.removeAll()
+    isMediaExpanded = false
   }
 
   /// 將附加檔案內容前置於提示文字，供模型參考
@@ -448,6 +582,7 @@ final class InteractiveSession: @unchecked Sendable {
     let expanded = isLastOutputExpanded
     let (rows, cols) = TerminalWindow.size()
     let panel = buildExpandedPanel(maxCols: cols, maxRows: rows)
+    let media = buildMediaPanel()
 
     PerchTheme.renderPrompt(
       inputLines: inputLines,
@@ -461,13 +596,14 @@ final class InteractiveSession: @unchecked Sendable {
       commandMenu: menu,
       executionStatus: status,
       expandedPanel: panel,
+      mediaLines: media,
       hasLastToolOutput: hasLastOutput,
       isLastOutputExpanded: expanded,
       state: &promptState
     )
   }
 
-  func printSubmittedPrompt(_ promptText: String) {
+  func printSubmittedPrompt(_ promptText: String, attachments: [Attachment] = []) {
     guard isInteractive else {
       print(promptText)
       return
@@ -476,6 +612,13 @@ final class InteractiveSession: @unchecked Sendable {
     defer { lock.unlock() }
 
     PerchTheme.clearPrompt(state: &promptState)
+    if !attachments.isEmpty {
+      let mediaLines = PerchTheme.renderMediaAttachmentLines(
+        attachments: attachments, isExpanded: false, includeHints: false)
+      for m in mediaLines {
+        print(m)
+      }
+    }
     let inputLines = promptText.components(separatedBy: "\n")
     for (idx, inLine) in inputLines.enumerated() {
       let prefix = idx == 0 ? PerchTheme.prompt : "  "
@@ -767,8 +910,8 @@ struct InteractiveCommand: AsyncParsableCommand {
       onTick: onTickHandler
     )
 
-    @Sendable func executeTurn(prompt: String) {
-      session.printSubmittedPrompt(prompt)
+    @Sendable func executeTurn(prompt: String, attachments: [Attachment] = []) {
+      session.printSubmittedPrompt(prompt, attachments: attachments)
 
       var isReadOnly = false
       var turnPrompt = prompt
@@ -791,7 +934,10 @@ struct InteractiveCommand: AsyncParsableCommand {
 
       runner.currentTurnTask = Task {
         do {
-          _ = try await runner.loop.runTurn(prompt: turnPrompt, isReadOnly: readOnlyMode) { event in
+          _ = try await runner.loop.runTurn(
+            prompt: turnPrompt, isReadOnly: readOnlyMode,
+            attachments: attachments
+          ) { event in
             switch event {
             case .modelThinkingStarted:
               let msg = readOnlyMode ? "Reading workspace (/ask)..." : "Thinking..."
@@ -943,27 +1089,42 @@ struct InteractiveCommand: AsyncParsableCommand {
           session.renderPrompt()
 
         case .paste(let text):
-          session.textInput.insertText(text)
-          if !session.isExecuting {
-            session.commandMenu.update(
-              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
-            if session.commandMenu.activeTrigger == .file {
-              session.refreshFileAttachments()
+          if let imagePaths = DroppedMediaDetector.extractImagePaths(
+            from: text, workspaceURL: session.context.workspaceURL),
+            !imagePaths.isEmpty
+          {
+            for path in imagePaths {
+              session.attachDroppedImage(path)
             }
+            session.renderPrompt()
+          } else {
+            session.textInput.insertText(text)
+            if !session.isExecuting {
+              session.commandMenu.update(
+                query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
+              if session.commandMenu.activeTrigger == .file {
+                session.refreshFileAttachments()
+              }
+            }
+            session.renderPrompt()
           }
-          session.renderPrompt()
 
         case .newline:
           session.textInput.insertNewline()
           session.renderPrompt()
 
         case .backspace:
-          session.textInput.deleteBackward()
-          if !session.isExecuting {
-            session.commandMenu.update(
-              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
+          if session.textInput.isEmpty, !session.attachedAttachments.isEmpty {
+            session.removeLastMediaAttachment()
+            session.renderPrompt()
+          } else {
+            session.textInput.deleteBackward()
+            if !session.isExecuting {
+              session.commandMenu.update(
+                query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
+            }
+            session.renderPrompt()
           }
-          session.renderPrompt()
 
         case .tab:
           if !session.isExecuting, session.commandMenu.isVisible,
@@ -1050,6 +1211,9 @@ struct InteractiveCommand: AsyncParsableCommand {
             session.isExecuting = false
             session.executionStatus = nil
             session.printAbovePrompt("✖ Task interrupted by user".red)
+          } else if session.textInput.isEmpty, !session.attachedAttachments.isEmpty {
+            session.clearAttachedFiles()
+            session.renderPrompt()
           }
 
         case .ctrlC:
@@ -1104,7 +1268,11 @@ struct InteractiveCommand: AsyncParsableCommand {
           }
 
         case .ctrlO:
-          session.toggleLastOutputExpansion()
+          if !session.attachedAttachments.isEmpty {
+            session.toggleMediaExpansion()
+          } else {
+            session.toggleLastOutputExpansion()
+          }
 
         case .enter:
           if session.textInput.currentLine.hasSuffix("\\") {
@@ -1116,6 +1284,9 @@ struct InteractiveCommand: AsyncParsableCommand {
 
           var submitted = session.textInput.fullText.trimmingCharacters(
             in: .whitespacesAndNewlines)
+          if submitted.isEmpty, !session.attachedAttachments.isEmpty {
+            submitted = "請分析或描述此附加圖片"
+          }
           guard !submitted.isEmpty else { continue }
 
           if session.isExecuting {
@@ -1160,6 +1331,17 @@ struct InteractiveCommand: AsyncParsableCommand {
           {
             session.clearPrompt()
             break replLoop
+          }
+
+          if submitted == "/detach" {
+            if !session.attachedAttachments.isEmpty || !session.attachedFiles.isEmpty {
+              session.clearAttachedFiles()
+              session.printAbovePrompt("  [已清除所有附加檔案與媒體]".dim)
+              session.renderPrompt()
+            } else {
+              session.printAbovePrompt("  目前無任何附加檔案。".dim)
+            }
+            continue
           }
 
           if submitted == "/clear" || submitted == "clear" {
@@ -1361,8 +1543,21 @@ struct InteractiveCommand: AsyncParsableCommand {
             continue
           }
 
+          // 檢查模型視覺能力：若有圖片附件但模型不支援視覺，提示圖片被略過
+          let hasImageAttachments = !session.attachedAttachments.filter { $0.isImage }.isEmpty
+          if hasImageAttachments, !runner.client.capabilities.supportsVision {
+            let imageNames = session.attachedAttachments
+              .filter { $0.isImage }
+              .map { $0.relativePath }
+              .joined(separator: ", ")
+            session.printAbovePrompt(
+              "  ⚠ 目前模型「\(session.currentModelName)」不支援視覺能力，圖片附件將被略過：\(imageNames)".yellow)
+          }
+
           let finalPrompt = session.buildPromptWithAttachments(submitted)
-          executeTurn(prompt: finalPrompt)
+          let turnAttachments = session.attachedAttachments
+          session.clearAttachedFiles()
+          executeTurn(prompt: finalPrompt, attachments: turnAttachments)
 
         case .unknown:
           break

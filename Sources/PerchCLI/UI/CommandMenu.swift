@@ -94,6 +94,11 @@ public struct CommandMenuState: Sendable, Equatable {
       insertText: "/help"
     ),
     PerchCommandItem(
+      name: "/detach",
+      description: "Clear attached files and media",
+      insertText: "/detach"
+    ),
+    PerchCommandItem(
       name: "/clear",
       description: "Clear conversation history",
       insertText: "/clear"

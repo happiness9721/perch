@@ -20,6 +20,13 @@ public struct OpenAIClient: LLMClient {
     usageBox.usage
   }
 
+  /// 模型是否支援視覺（可處理圖片附件）
+  public let supportsVision: Bool
+
+  public var capabilities: ModelCapabilities {
+    ModelCapabilities(supportsVision: supportsVision)
+  }
+
   public init(
     name: String? = nil,
     modelId: String,
@@ -29,7 +36,8 @@ public struct OpenAIClient: LLMClient {
     session: URLSession = .shared,
     contextWindow: Int = 128_000,
     timeoutInterval: TimeInterval = 60.0,
-    traceHandler: (@Sendable (String, String) -> Void)? = nil
+    traceHandler: (@Sendable (String, String) -> Void)? = nil,
+    supportsVision: Bool = false
   ) {
     self.name = name ?? modelId
     self.modelId = modelId
@@ -40,6 +48,7 @@ public struct OpenAIClient: LLMClient {
     self.contextWindow = contextWindow
     self.timeoutInterval = timeoutInterval
     self.traceHandler = traceHandler
+    self.supportsVision = supportsVision
   }
 
   public func generateResponse(

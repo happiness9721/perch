@@ -111,6 +111,56 @@ public enum PerchTheme {
     return result
   }
 
+  // MARK: - Media Attachments Formatter (Antigravity-CLI Style)
+
+  public static func formatFileSize(_ bytes: Int) -> String {
+    if bytes < 1024 {
+      return "\(bytes) B"
+    } else if bytes < 1024 * 1024 {
+      let kb = Double(bytes) / 1024.0
+      return "\(Int(round(kb))) KB"
+    } else {
+      let mb = Double(bytes) / (1024.0 * 1024.0)
+      return String(format: "%.1f MB", mb)
+    }
+  }
+
+  public static func renderMediaAttachmentLines(
+    attachments: [Attachment],
+    isExpanded: Bool,
+    includeHints: Bool = true
+  ) -> [String] {
+    guard !attachments.isEmpty else { return [] }
+
+    let count = attachments.count
+    let arrow = isExpanded ? "▾" : "▸"
+    let clip = "📎"
+    let hint =
+      includeHints
+      ? (isExpanded ? "   (ctrl+o to collapse)".dim : "   (ctrl+o to expand)".dim)
+      : ""
+
+    var lines: [String] = []
+
+    if count == 1, let first = attachments.first {
+      let sizeStr = formatFileSize(first.data.count)
+      let desc = "1 media attached (file, \(sizeStr), \(first.mimeType))"
+      lines.append("  \(arrow) \(clip) \(desc)\(hint)")
+    } else {
+      let desc = "\(count) media attached"
+      lines.append("  \(arrow) \(clip) \(desc)\(hint)")
+    }
+
+    if isExpanded {
+      for att in attachments {
+        let sizeStr = formatFileSize(att.data.count)
+        lines.append("    • \(att.relativePath) (\(sizeStr), \(att.mimeType))".dim)
+      }
+    }
+
+    return lines
+  }
+
   // MARK: - Scrolling Terminal Prompt Renderer (Antigravity-CLI Style)
 
   public static func renderPrompt(
@@ -125,6 +175,7 @@ public enum PerchTheme {
     commandMenu: CommandMenuState?,
     executionStatus: String? = nil,
     expandedPanel: [String]? = nil,
+    mediaLines: [String]? = nil,
     hasLastToolOutput: Bool = false,
     isLastOutputExpanded: Bool = false,
     state: inout PromptRenderState
@@ -133,14 +184,15 @@ public enum PerchTheme {
 
     let (rows, cols) = TerminalWindow.size()
 
-    // 1. Format Top Lines (Expanded Panel or Running Status; Command Menu is now below Lower Separator)
-    let topLines: [String]
+    // 1. Format Top Lines (Media Attachments, Expanded Panel or Running Status; Command Menu is now below Lower Separator)
+    var topLines: [String] = []
+    if let media = mediaLines, !media.isEmpty {
+      topLines.append(contentsOf: media)
+    }
     if let panel = expandedPanel, !panel.isEmpty {
-      topLines = panel
+      topLines.append(contentsOf: panel)
     } else if let status = executionStatus {
-      topLines = [" " + status]
-    } else {
-      topLines = []
+      topLines.append(" " + status)
     }
     let topHeight = topLines.count
 
@@ -162,6 +214,14 @@ public enum PerchTheme {
       let linesUp = state.previousTopHeight + 1 + state.previousCursorLine
       TerminalWindow.moveCursorUp(linesUp)
       TerminalWindow.moveCursorToColumn(1)
+
+      // If top area shrunk (e.g. image attachment removed or collapsed), clear old top lines and shift down
+      let topShrink = state.previousTopHeight - topHeight
+      if topShrink > 0 {
+        for _ in 0..<topShrink {
+          print("\u{001B}[2K\u{001B}[1B", terminator: "")
+        }
+      }
 
       // If bottom submenu shrunk, shift the prompt down so it remains anchored to the bottom!
       let bottomShrink = state.previousBottomMenuHeight - bottomMenuHeight
@@ -234,10 +294,11 @@ public enum PerchTheme {
     let statusBar = leftStatus + String(repeating: " ", count: spaceCount) + rightStatus
     print("\u{001B}[2K" + statusBar, terminator: "")
 
-    // 9. If previousHeight was taller than currentHeight AND bottom didn't shrink, clear trailing lines below status bar
-    let bottomShrink = state.previousBottomMenuHeight - bottomMenuHeight
-    if bottomShrink <= 0, state.previousHeight > currentHeight {
-      let linesBelow = state.previousHeight - currentHeight
+    // 9. If previousHeight was taller than currentHeight, clear trailing lines below status bar
+    let topShrink = max(0, state.previousTopHeight - topHeight)
+    let bottomShrink = max(0, state.previousBottomMenuHeight - bottomMenuHeight)
+    let linesBelow = (state.previousHeight - currentHeight) - topShrink - bottomShrink
+    if linesBelow > 0 {
       for _ in 0..<linesBelow {
         print("\u{001B}[1B\u{001B}[2K", terminator: "")
       }

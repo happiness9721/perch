@@ -92,6 +92,7 @@ public actor AgentLoop {
   public func runTurn(
     prompt: String,
     isReadOnly: Bool = false,
+    attachments: [Attachment] = [],
     onEvent: @Sendable (AgentEvent) -> Void
   ) async throws -> String {
     let previousTurnWasReadOnly = lastTurnWasReadOnly
@@ -99,13 +100,14 @@ public actor AgentLoop {
 
     let snapshotMessages = messages
 
-    debugLogger?.log("runTurn started, prompt length: \(prompt.count)")
+    debugLogger?.log(
+      "runTurn started, prompt length: \(prompt.count), attachments: \(attachments.count)")
     debugLogger?.logStepStart(step: 0)
 
     do {
       // 永久對話歷史儲存乾淨的使用者原始輸入，不被唯讀模式標記污染上下文
       let userMsgIndex = messages.count
-      messages.append(ChatMessage(role: .user, content: prompt))
+      messages.append(ChatMessage(role: .user, content: prompt, attachments: attachments))
 
       var step = 0
       let clock = ContinuousClock()

@@ -12,6 +12,8 @@ public struct PerchModelInfo: Sendable, Equatable {
   public let contextWindow: Int
   public let maxTokens: Int
   public let timeoutSeconds: TimeInterval?
+  /// 是否支援視覺（可處理圖片附件）
+  public let supportsVision: Bool
 
   public init(
     id: String,
@@ -24,7 +26,8 @@ public struct PerchModelInfo: Sendable, Equatable {
     reasoning: Bool = false,
     contextWindow: Int = 128_000,
     maxTokens: Int = 4096,
-    timeoutSeconds: TimeInterval? = nil
+    timeoutSeconds: TimeInterval? = nil,
+    supportsVision: Bool = false
   ) {
     self.id = id
     self.name = name
@@ -37,6 +40,7 @@ public struct PerchModelInfo: Sendable, Equatable {
     self.contextWindow = contextWindow
     self.maxTokens = maxTokens
     self.timeoutSeconds = timeoutSeconds
+    self.supportsVision = supportsVision
   }
 }
 
@@ -79,7 +83,8 @@ public final class ModelRegistry: @unchecked Sendable {
           customHeaders: info.headers,
           contextWindow: info.contextWindow,
           timeoutInterval: timeout,
-          traceHandler: traceHandler
+          traceHandler: traceHandler,
+          supportsVision: info.supportsVision
         )
       }
     }
