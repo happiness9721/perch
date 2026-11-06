@@ -1082,6 +1082,14 @@ struct InteractiveCommand: AsyncParsableCommand {
           }
           session.renderPrompt()
 
+        case .ctrlW:
+          session.textInput.deleteWordBackward()
+          if !session.isExecuting {
+            session.commandMenu.update(
+              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
+          }
+          session.renderPrompt()
+
         case .ctrlA:
           session.textInput.moveCursorHome()
           session.renderPrompt()
@@ -1398,6 +1406,7 @@ private func localizedHelpText(language: String?) -> String {
   let ctrlU = LocalizedString.localized("perch.shortcut.ctrlU", language: language)
   let ctrlO = LocalizedString.localized("perch.shortcut.ctrlO", language: language)
   let ctrlCD = LocalizedString.localized("perch.shortcut.ctrlCD", language: language)
+  let ctrlW = LocalizedString.localized("perch.shortcut.ctrlW", language: language)
 
   let attachmentsHeader = LocalizedString.localized("perch.attachments.header", language: language)
   let atFileDesc = LocalizedString.localized("perch.attachments.atFile", language: language)
@@ -1421,6 +1430,7 @@ private func localizedHelpText(language: String?) -> String {
         Ctrl+E                  - \(ctrlE)
         Ctrl+P                  - \(ctrlP)
         Ctrl+U                  - \(ctrlU)
+        Ctrl+W                  - \(ctrlW)
         Ctrl+O                  - \(ctrlO)
         Ctrl+C / Ctrl+D         - \(ctrlCD)
       \(attachmentsHeader):

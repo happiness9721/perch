@@ -124,6 +124,33 @@ public struct TextInputState: Sendable, Equatable {
     }
   }
 
+  /// Ctrl+W：刪除游標前一個單字（連續非空白字元與其前方緊鄰的空白）。
+  /// 若游標在行首且無上一行，則不做任何事。
+  public mutating func deleteWordBackward() {
+    guard cursorLine >= 0, cursorLine < lines.count else { return }
+
+    var line = currentLine
+    var col = cursorCol
+
+    // 先跳過游標前方的空白
+    while col > 0, line[line.index(line.startIndex, offsetBy: col - 1)].isWhitespace {
+      col -= 1
+    }
+
+    // 再跳過連續的非空白字元（單字）
+    while col > 0, !line[line.index(line.startIndex, offsetBy: col - 1)].isWhitespace {
+      col -= 1
+    }
+
+    guard col < cursorCol else { return }
+
+    let startIndex = line.index(line.startIndex, offsetBy: col)
+    let endIndex = line.index(line.startIndex, offsetBy: cursorCol)
+    line.removeSubrange(startIndex..<endIndex)
+    lines[cursorLine] = line
+    cursorCol = col
+  }
+
   public mutating func moveCursorLeft() {
     if cursorCol > 0 {
       cursorCol -= 1

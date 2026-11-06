@@ -16,6 +16,7 @@
 "perch.shortcut.ctrlE" = "Ctrl+E                  - 將游標移至行尾";
 "perch.shortcut.ctrlP" = "Ctrl+P                  - 在可用模型之間切換";
 "perch.shortcut.ctrlU" = "Ctrl+U                  - 刪除目前這一行";
+"perch.shortcut.ctrlW" = "Ctrl+W                  - 刪除游標前一個單字";
 "perch.shortcut.ctrlO" = "Ctrl+O                  - 展開或摺疊最後一個工具輸出";
 "perch.shortcut.ctrlCD" = "Ctrl+C / Ctrl+D         - 中斷執行中的任務或退出";
 "perch.attachments.header" = "附件：";

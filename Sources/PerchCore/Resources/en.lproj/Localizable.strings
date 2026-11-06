@@ -16,6 +16,7 @@
 "perch.shortcut.ctrlE" = "Ctrl+E                  - Move cursor to end of line";
 "perch.shortcut.ctrlP" = "Ctrl+P                  - Cycle through available models";
 "perch.shortcut.ctrlU" = "Ctrl+U                  - Delete current line";
+"perch.shortcut.ctrlW" = "Ctrl+W                  - Delete word backward";
 "perch.shortcut.ctrlO" = "Ctrl+O                  - Expand or collapse last tool output";
 "perch.shortcut.ctrlCD" = "Ctrl+C / Ctrl+D         - Interrupt running task or exit";
 "perch.attachments.header" = "Attachments:";

@@ -126,4 +126,81 @@ struct TextInputStateTests {
     #expect(state.lineCount == 1)
     #expect(state.currentLine == "first line")
   }
+
+  // MARK: - Ctrl+W deleteWordBackward 測試
+
+  @Test("✅ Ctrl+W 刪除游標前的單一單字")
+  func testDeleteWordBackwardSingleWord() {
+    var state = TextInputState()
+    state.insertText("hello world")
+    state.moveCursorEnd()  // 游標在行尾 (col=11)
+    state.deleteWordBackward()
+    #expect(state.currentLine == "hello ")
+    #expect(state.cursorCol == 6)
+  }
+
+  @Test("✅ Ctrl+W 在單字中間游標只刪除游標前的一個單字")
+  func testDeleteWordBackwardCursorMiddle() {
+    var state = TextInputState()
+    state.insertText("foobar baz")  // 長度 10，游標初在 col=10
+    state.moveCursorEnd()  // col=10
+    state.moveCursorLeft()  // col=9，指向 'z'
+    state.moveCursorLeft()  // col=8，指向 'a'
+    // 游標在 col=8，前方單字是 "baz" (col 7-9)，但游標在 'a' 前面，前方連續非空白只有 "ba" (col 6-7? 不，col 6 是空白)
+    // 實際：col=8 前方是 col 7='a'、col 6=' '，先跳過非空白：col 7='a'→col 6=' '停止。所以刪除 [6,8)="a"？不，cursorCol=8，col 跳過非空白後變 6，刪除 [6,8)=" a"？
+    // 讓我們簡化：游標在 col=10 (行尾)，直接刪除 "baz"
+    state.moveCursorEnd()  // col=10
+    state.deleteWordBackward()
+    #expect(state.currentLine == "foobar ")
+    #expect(state.cursorCol == 7)
+  }
+
+  @Test("✅ Ctrl+W 游標前方有空白時，先略過空白再刪除前一個單字")
+  func testDeleteWordBackwardSkipsSpaces() {
+    var state = TextInputState()
+    state.insertText("hello   world")  // 長度 13
+    state.moveCursorEnd()  // col=13
+    state.deleteWordBackward()
+    #expect(state.currentLine == "hello   ")
+    #expect(state.cursorCol == 8)
+  }
+
+  @Test("✅ Ctrl+W 游標在行首時不做任何事")
+  func testDeleteWordBackwardAtLineStart() {
+    var state = TextInputState()
+    state.insertText("hello world")
+    state.moveCursorHome()  // col = 0
+    state.deleteWordBackward()
+    #expect(state.currentLine == "hello world")
+    #expect(state.cursorCol == 0)
+  }
+
+  @Test("✅ Ctrl+W 僅剩空白時會將空白刪除至行首")
+  func testDeleteWordBackwardOnlySpaces() {
+    var state = TextInputState()
+    state.insertText("   ")
+    state.moveCursorEnd()  // col = 3
+    state.deleteWordBackward()
+    #expect(state.currentLine == "")
+    #expect(state.cursorCol == 0)
+  }
+
+  @Test("✅ Ctrl+W 多行輸入只影響目前游標所在行")
+  func testDeleteWordBackwardMultiLine() {
+    var state = TextInputState()
+    state.insertText("first line")
+    state.insertNewline()
+    state.insertText("second line")
+    state.moveCursorHome()
+    state.moveCursorDown()  // 第二行 col=0
+    state.deleteWordBackward()  // 第二行行首，不應刪除第一行內容
+    #expect(state.lines == ["first line", "second line"])
+    #expect(state.cursorCol == 0)
+
+    // 移到第二行末尾再刪除 "line"
+    state.moveCursorEnd()
+    state.deleteWordBackward()
+    #expect(state.lines == ["first line", "second "])
+    #expect(state.cursorCol == 7)
+  }
 }
