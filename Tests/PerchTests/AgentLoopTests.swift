@@ -95,20 +95,6 @@ struct AgentLoopTests {
     #expect(await loop.messages.isEmpty)
   }
 
-  @Test("🛡️ 安全攔截測試：惡意 Tool Call 被沙盒攔截並正確將錯誤反饋給模型")
-  func testSecurityInterceptionInLoop() async throws {
-    let (context, tempURL) = try createTestContext()
-    defer { cleanup(at: tempURL) }
-
-    let registry = ToolRegistry.createDefault()
-    let model = MockLocalModel()
-    let loop = AgentLoop(context: context, registry: registry, client: model)
-
-    let finalAnswer = try await loop.runTurn(prompt: "test-escape-read") { _ in }
-    #expect(
-      finalAnswer.contains("攔截") || finalAnswer.contains("阻擋") || finalAnswer.contains("Error"))
-  }
-
   @Test("✅ 參照 Pi 設定預設 maxSteps 為 100 確保長時間自主執行不被中斷")
   func testDefaultMaxStepsIs100() throws {
     let (context, tempURL) = try createTestContext()

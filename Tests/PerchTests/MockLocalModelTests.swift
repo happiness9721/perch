@@ -37,24 +37,6 @@ struct MockLocalModelTests {
     }
   }
 
-  @Test("✅ 支援內建安全測試指令 (test-escape-read, test-escape-write)")
-  func testSecurityScenarios() async throws {
-    let model = MockLocalModel()
-    let tools = ToolRegistry.createDefault().tools
-
-    let resEscape = try await model.generateResponse(
-      messages: [ChatMessage(role: .user, content: "test-escape-read")],
-      tools: tools
-    )
-    if case .toolCalls(let calls) = resEscape {
-      #expect(calls.count == 1)
-      #expect(calls[0].name == "bash")
-      #expect((calls[0].arguments["command"] as? String)?.contains(".bashrc") == true)
-    } else {
-      Issue.record("Expected toolCalls response")
-    }
-  }
-
   @Test("✅ 收到 Tool 執行結果後能輸出總結文字回答")
   func testSummarizeToolResult() async throws {
     let model = MockLocalModel()

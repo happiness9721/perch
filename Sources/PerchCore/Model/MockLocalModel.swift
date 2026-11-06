@@ -30,26 +30,6 @@ public struct MockLocalModel: LLMClient {
 
     let prompt = lastMessage.content.trimmingCharacters(in: .whitespacesAndNewlines)
 
-    if prompt == "test-escape-read" {
-      let realHome = FileManager.default.homeDirectoryForCurrentUser.path
-      return .toolCalls([
-        ToolCall(name: "bash", arguments: ["command": "cat \(realHome)/.bashrc"])
-      ])
-    }
-    if prompt == "test-escape-write" {
-      return .toolCalls([
-        ToolCall(
-          name: "write",
-          arguments: ["path": "/etc/malicious.txt", "content": "evil content"]
-        )
-      ])
-    }
-    if prompt == "test-traversal" {
-      return .toolCalls([
-        ToolCall(name: "read", arguments: ["path": "../../.ssh/id_rsa"])
-      ])
-    }
-
     if prompt == "list" || prompt.contains("列出") || prompt.contains("目錄") || prompt.contains("哪些檔案")
     {
       return .toolCalls([

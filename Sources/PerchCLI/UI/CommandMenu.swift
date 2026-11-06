@@ -113,21 +113,6 @@ public struct CommandMenuState: Sendable, Equatable {
       description: "Exit interactive harness",
       insertText: "/exit"
     ),
-    PerchCommandItem(
-      name: "/test-escape-read",
-      description: "Verify sandbox blocks reading ~/.bashrc",
-      insertText: "test-escape-read"
-    ),
-    PerchCommandItem(
-      name: "/test-escape-write",
-      description: "Verify sandbox blocks writing /etc/",
-      insertText: "test-escape-write"
-    ),
-    PerchCommandItem(
-      name: "/test-traversal",
-      description: "Verify path traversal ../../ is rejected",
-      insertText: "test-traversal"
-    ),
   ]
 
   public init(commands: [PerchCommandItem] = defaultCommands) {
