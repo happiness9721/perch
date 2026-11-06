@@ -339,4 +339,38 @@ struct TraceViewRendererTests {
     #expect(!html.contains("sk-real-secret-1234567890"))
     #expect(html.contains("***") || html.contains("...***"))
   }
+
+  @Test("✅ Request 包含多筆連續 tool 回傳訊息時，最新輸入訊息完整顯示所有 tool 結果而非僅最後一筆")
+  func testRenderMultipleToolMessagesInRequest() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_trace_view_multi_tool_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+
+    let sessionLog = logsDir.appendingPathComponent("trace_20261105_000000.jsonl")
+    let jsonlLine =
+      ##"{"timestamp":"2026-11-05T00:00:02.000Z","title":"TRACE → MODEL: gpt-4o","event":"request","direction":"outgoing","model":"gpt-4o","payload":{"messages":[{"role":"system","content":"You are Perch."},{"role":"user","content":"Check repo"},{"role":"assistant","tool_calls":[{"id":"call-1","type":"function","function":{"name":"bash","arguments":"{\"command\":\"git status\"}"}},{"id":"call-2","type":"function","function":{"name":"read","arguments":"{\"path\":\"Package.swift\"}"}}]},{"role":"tool","tool_call_id":"call-1","content":"FIRST_TOOL_RESULT_GIT_STATUS"},{"role":"tool","tool_call_id":"call-2","content":"SECOND_TOOL_RESULT_PACKAGE_SWIFT"}]}}"##
+    try (jsonlLine + "\n").data(using: .utf8)?.write(to: sessionLog)
+
+    let latestJSONL = logsDir.appendingPathComponent("latest.jsonl")
+    try FileManager.default.createSymbolicLink(
+      atPath: latestJSONL.path, withDestinationPath: sessionLog.lastPathComponent)
+
+    let renderer = TraceViewRenderer(workspaceURL: tempDir)
+    let htmlURL = try renderer.renderHTML(autoOpen: false)
+    let html = try String(contentsOf: htmlURL, encoding: .utf8)
+
+    // 展開卡片區 (<pre class="highlight-pre">) 必須同時包含第一筆與第二筆 tool 輸出
+    let highlightSections = html.components(separatedBy: "<pre class=\"highlight-pre\">")
+      .dropFirst()
+    let combinedHighlights = highlightSections.map {
+      $0.components(separatedBy: "</pre>").first ?? ""
+    }.joined(separator: "\n")
+
+    #expect(combinedHighlights.contains("FIRST_TOOL_RESULT_GIT_STATUS"))
+    #expect(combinedHighlights.contains("SECOND_TOOL_RESULT_PACKAGE_SWIFT"))
+  }
 }

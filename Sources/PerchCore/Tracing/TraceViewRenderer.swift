@@ -202,32 +202,98 @@ public final class TraceViewRenderer: @unchecked Sendable {
       let toolCount = tools.count
 
       var systemContents: [String] = []
+      var toolCallNamesById: [String: String] = [:]
       for msg in messages {
         let role = msg["role"] as? String ?? ""
         if role == "system", let text = msg["content"] as? String,
           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
           systemContents.append(text)
+        } else if role == "assistant",
+          let toolCalls = msg["tool_calls"] as? [[String: Any]]
+        {
+          for tc in toolCalls {
+            if let id = tc["id"] as? String,
+              let fn = tc["function"] as? [String: Any],
+              let name = fn["name"] as? String
+            {
+              toolCallNamesById[id] = name
+            }
+          }
         }
       }
 
-      // 尋找最後一則非 system 訊息作為請求焦點
+      // 尋找尾端非 system 訊息作為請求焦點：
+      // 若尾端是連續多筆 role == "tool"（例如上一輪模型同時發起多個 tool_calls），
+      // 應收集整批連續的 tool 回傳訊息並依原始順序呈現。
       var lastRole: String?
       var lastContent: String?
+      var focusedInputs: [(label: String, content: String)] = []
+      var trailingToolMessages: [[String: Any]] = []
+
       for msg in messages.reversed() {
         let role = msg["role"] as? String ?? ""
-        if role != "system" {
-          lastRole = role
-          if let text = msg["content"] as? String, !text.isEmpty {
-            lastContent = text
-          } else if let toolCalls = msg["tool_calls"] as? [[String: Any]], !toolCalls.isEmpty {
-            let names = toolCalls.compactMap {
-              ($0["function"] as? [String: Any])?["name"] as? String
-            }
-            lastContent = "Tool calls: " + names.joined(separator: ", ")
-          }
+        if role == "system" {
+          continue
+        }
+        if role == "tool" {
+          lastRole = "tool"
+          trailingToolMessages.append(msg)
+          continue
+        }
+        if !trailingToolMessages.isEmpty {
+          // 已收集完尾端所有連續的 tool 訊息，遇到前一則 assistant/user 即停止
           break
         }
+        lastRole = role
+        if let text = msg["content"] as? String, !text.isEmpty {
+          lastContent = text
+          focusedInputs.append((label: "最新輸入訊息 (\(role))", content: text))
+        } else if let toolCalls = msg["tool_calls"] as? [[String: Any]], !toolCalls.isEmpty {
+          let names = toolCalls.compactMap {
+            ($0["function"] as? [String: Any])?["name"] as? String
+          }
+          let summary = "Tool calls: " + names.joined(separator: ", ")
+          lastContent = summary
+          focusedInputs.append((label: "最新輸入訊息 (\(role))", content: summary))
+        }
+        break
+      }
+
+      if !trailingToolMessages.isEmpty {
+        let orderedTools = Array(trailingToolMessages.reversed())
+        let total = orderedTools.count
+        var previews: [String] = []
+        for (idx, toolMsg) in orderedTools.enumerated() {
+          let text = (toolMsg["content"] as? String) ?? ""
+          let callId = toolMsg["tool_call_id"] as? String ?? ""
+          let toolName = toolCallNamesById[callId]
+          let label: String
+          if total > 1 {
+            if let toolName {
+              label = "最新輸入訊息 (tool #\(idx + 1) · \(toolName))"
+            } else {
+              label = "最新輸入訊息 (tool #\(idx + 1))"
+            }
+          } else {
+            if let toolName {
+              label = "最新輸入訊息 (tool · \(toolName))"
+            } else {
+              label = "最新輸入訊息 (tool)"
+            }
+          }
+          focusedInputs.append((label: label, content: text))
+          let compact =
+            text
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+          if let toolName {
+            previews.append("[\(toolName)] \(compact)")
+          } else {
+            previews.append(compact)
+          }
+        }
+        lastContent = previews.joined(separator: " | ")
       }
 
       let oneLine: String
@@ -237,7 +303,17 @@ public final class TraceViewRenderer: @unchecked Sendable {
           .replacingOccurrences(of: "\n", with: " ")
           .trimmingCharacters(in: .whitespacesAndNewlines)
         let truncated = singleLine.count > 96 ? String(singleLine.prefix(96)) + "…" : singleLine
-        let roleTag = role == "user" ? "💬 User" : (role == "tool" ? "🔧 Tool" : "📨 \(role)")
+        let roleTag: String
+        if role == "user" {
+          roleTag = "💬 User"
+        } else if role == "tool" {
+          roleTag =
+            trailingToolMessages.count > 1
+            ? "🔧 Tool (\(trailingToolMessages.count))"
+            : "🔧 Tool"
+        } else {
+          roleTag = "📨 \(role)"
+        }
         oneLine = "\(roleTag): \(truncated)"
       } else {
         oneLine = "📤 發送模型請求 (\(messageCount) 則訊息, \(toolCount) 個工具)"
@@ -249,7 +325,8 @@ public final class TraceViewRenderer: @unchecked Sendable {
         toolCount: toolCount,
         systemContents: systemContents,
         focusedRole: lastRole,
-        focusedContent: lastContent
+        focusedContent: lastContent,
+        focusedInputs: focusedInputs
       )
     } else if event == "response" {
       let choices = dict["choices"] as? [[String: Any]] ?? []
@@ -1648,7 +1725,19 @@ public final class TraceViewRenderer: @unchecked Sendable {
 
     // 2. 結構化焦點卡片（讓使用者不必在數百行 JSON 中翻找關鍵內容）
     var cards: [String] = []
-    if let role = event.highlights.focusedRole, let content = event.highlights.focusedContent {
+    if !event.highlights.focusedInputs.isEmpty {
+      for item in event.highlights.focusedInputs {
+        cards.append(
+          """
+          <div class="highlight-card">
+            <div class="content-label">\(escapedHTML(item.label))</div>
+            <pre class="highlight-pre">\(escapedHTML(item.content))</pre>
+          </div>
+          """
+        )
+      }
+    } else if let role = event.highlights.focusedRole, let content = event.highlights.focusedContent
+    {
       cards.append(
         """
         <div class="highlight-card">
@@ -2156,6 +2245,7 @@ private struct TraceHighlights: Sendable {
   var systemContents: [String] = []
   var focusedRole: String? = nil
   var focusedContent: String? = nil
+  var focusedInputs: [(label: String, content: String)] = []
   var assistantContent: String? = nil
   var reasoningContent: String? = nil
   var toolCalls: [(name: String, arguments: String)] = []
