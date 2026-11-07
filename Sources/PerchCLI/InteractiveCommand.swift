@@ -238,6 +238,10 @@ struct InteractiveCommand: AsyncParsableCommand {
       if turnPrompt.hasPrefix("/ask ") {
         isReadOnly = true
         turnPrompt = String(turnPrompt.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+      } else if turnPrompt.contains("\n使用者提示：\n/ask ") {
+        isReadOnly = true
+        turnPrompt = turnPrompt.replacingOccurrences(
+          of: "\n使用者提示：\n/ask ", with: "\n使用者提示：\n")
       } else if turnPrompt == "/ask" {
         session.printSubmittedPrompt(displayPrompt ?? prompt, attachments: attachments)
         session.printAbovePrompt(
@@ -744,7 +748,9 @@ struct InteractiveCommand: AsyncParsableCommand {
           let atPaths = session.extractAttachedFilePaths(from: submitted)
           var newlyAttached: [String] = []
           for relPath in atPaths {
-            if !session.attachedFiles.contains(relPath) {
+            if !session.attachedFiles.contains(relPath)
+              && !session.attachedAttachments.contains(where: { $0.relativePath == relPath })
+            {
               session.attachFile(relPath)
               newlyAttached.append(relPath)
             }

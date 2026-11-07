@@ -447,6 +447,16 @@ final class InteractiveSession: @unchecked Sendable {
     do {
       fileURL = try context.pathResolver.resolve(path: relativePath)
     } catch {
+      // 若非 Workspace 內部路徑，但為本機已存在的圖片檔案，允許作為視覺附件載入
+      let expanded = (relativePath as NSString).expandingTildeInPath
+      let candidateURL = URL(fileURLWithPath: expanded).standardized
+      if FileManager.default.fileExists(atPath: candidateURL.path) {
+        let mime = mimeTypeOfFile(at: candidateURL)
+        if mime.hasPrefix("image/") {
+          attachDroppedImage(candidateURL.path)
+          return
+        }
+      }
       // 路徑不安全或不存在，不附加
       return
     }

@@ -231,6 +231,8 @@ public final class TraceViewRenderer: @unchecked Sendable {
       var focusedInputs: [(label: String, content: String)] = []
       var trailingToolMessages: [[String: Any]] = []
 
+      let images = extractImages(from: dict)
+
       for msg in messages.reversed() {
         let role = msg["role"] as? String ?? ""
         if role == "system" {
@@ -249,6 +251,26 @@ public final class TraceViewRenderer: @unchecked Sendable {
         if let text = msg["content"] as? String, !text.isEmpty {
           lastContent = text
           focusedInputs.append((label: "最新輸入訊息 (\(role))", content: text))
+        } else if let blocks = msg["content"] as? [[String: Any]] {
+          var textParts: [String] = []
+          var msgImageCount = 0
+          for b in blocks {
+            if let t = b["text"] as? String, !t.isEmpty {
+              textParts.append(t)
+            }
+            let bType = b["type"] as? String ?? ""
+            if bType == "image_url" || bType == "image" || b["image_url"] != nil {
+              msgImageCount += 1
+            }
+          }
+          let combinedText = textParts.joined(separator: "\n")
+          let labelText =
+            msgImageCount > 0
+            ? "最新輸入訊息 (\(role) · 🖼️ \(msgImageCount) 張圖片附件)"
+            : "最新輸入訊息 (\(role))"
+          let contentText = combinedText.isEmpty ? "(附帶 \(msgImageCount) 張圖片附件)" : combinedText
+          lastContent = contentText
+          focusedInputs.append((label: labelText, content: contentText))
         } else if let toolCalls = msg["tool_calls"] as? [[String: Any]], !toolCalls.isEmpty {
           let names = toolCalls.compactMap {
             ($0["function"] as? [String: Any])?["name"] as? String
@@ -258,6 +280,33 @@ public final class TraceViewRenderer: @unchecked Sendable {
           focusedInputs.append((label: "最新輸入訊息 (\(role))", content: summary))
         }
         break
+      }
+
+      if focusedInputs.isEmpty, let contents = dict["contents"] as? [[String: Any]],
+        let lastC = contents.last
+      {
+        let role = (lastC["role"] as? String) ?? "user"
+        lastRole = role
+        if let parts = lastC["parts"] as? [[String: Any]] {
+          var textParts: [String] = []
+          var partImageCount = 0
+          for p in parts {
+            if let t = p["text"] as? String, !t.isEmpty {
+              textParts.append(t)
+            }
+            if p["inlineData"] != nil {
+              partImageCount += 1
+            }
+          }
+          let combinedText = textParts.joined(separator: "\n")
+          let labelText =
+            partImageCount > 0
+            ? "最新輸入訊息 (\(role) · 🖼️ \(partImageCount) 張圖片附件)"
+            : "最新輸入訊息 (\(role))"
+          let contentText = combinedText.isEmpty ? "(附帶 \(partImageCount) 張圖片附件)" : combinedText
+          lastContent = contentText
+          focusedInputs.append((label: labelText, content: contentText))
+        }
       }
 
       if !trailingToolMessages.isEmpty {
@@ -297,6 +346,7 @@ public final class TraceViewRenderer: @unchecked Sendable {
       }
 
       let oneLine: String
+      let imageSummaryTag = images.count > 0 ? " [🖼️ \(images.count) 圖片]" : ""
       if let role = lastRole, let content = lastContent {
         let singleLine =
           content
@@ -305,16 +355,18 @@ public final class TraceViewRenderer: @unchecked Sendable {
         let truncated = singleLine.count > 96 ? String(singleLine.prefix(96)) + "…" : singleLine
         let roleTag: String
         if role == "user" {
-          roleTag = "💬 User"
+          roleTag = "💬 User\(imageSummaryTag)"
         } else if role == "tool" {
           roleTag =
             trailingToolMessages.count > 1
-            ? "🔧 Tool (\(trailingToolMessages.count))"
-            : "🔧 Tool"
+            ? "🔧 Tool (\(trailingToolMessages.count))\(imageSummaryTag)"
+            : "🔧 Tool\(imageSummaryTag)"
         } else {
-          roleTag = "📨 \(role)"
+          roleTag = "📨 \(role)\(imageSummaryTag)"
         }
         oneLine = "\(roleTag): \(truncated)"
+      } else if images.count > 0 {
+        oneLine = "📤 發送模型請求 (\(messageCount) 則訊息, 🖼️ \(images.count) 張圖片)"
       } else {
         oneLine = "📤 發送模型請求 (\(messageCount) 則訊息, \(toolCount) 個工具)"
       }
@@ -326,7 +378,8 @@ public final class TraceViewRenderer: @unchecked Sendable {
         systemContents: systemContents,
         focusedRole: lastRole,
         focusedContent: lastContent,
-        focusedInputs: focusedInputs
+        focusedInputs: focusedInputs,
+        images: images
       )
     } else if event == "response" {
       let choices = dict["choices"] as? [[String: Any]] ?? []
@@ -398,6 +451,115 @@ public final class TraceViewRenderer: @unchecked Sendable {
     }
 
     return TraceHighlights()
+  }
+
+  private func extractImages(from dict: [String: Any]) -> [TraceImageInfo] {
+    var images: [TraceImageInfo] = []
+
+    // 1. OpenAI / Anthropic 訊息陣列格式: dict["messages"]
+    if let messages = dict["messages"] as? [[String: Any]] {
+      for msg in messages {
+        if let contentArr = msg["content"] as? [[String: Any]] {
+          for block in contentArr {
+            let blockType = block["type"] as? String ?? ""
+            if blockType == "image_url" || block["image_url"] != nil {
+              let urlObj = block["image_url"] as? [String: Any]
+              let urlStr = (urlObj?["url"] as? String) ?? (block["url"] as? String) ?? ""
+              if !urlStr.isEmpty {
+                let mime = Self.parseMediaTypeFromDataUrl(urlStr) ?? "image/png"
+                let size = Self.estimateBase64ByteSize(from: urlStr)
+                images.append(TraceImageInfo(mediaType: mime, byteSize: size, dataUrl: urlStr))
+              }
+            } else if blockType == "image" {
+              let src = block["source"] as? [String: Any]
+              let mime = (src?["media_type"] as? String) ?? "image/png"
+              let data = (src?["data"] as? String) ?? ""
+              let dataUrl = !data.isEmpty ? "data:\(mime);base64,\(data)" : nil
+              let size = (data.count * 3) / 4
+              images.append(TraceImageInfo(mediaType: mime, byteSize: size, dataUrl: dataUrl))
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Google Gemini 格式: dict["contents"]
+    if let contents = dict["contents"] as? [[String: Any]] {
+      for c in contents {
+        if let parts = c["parts"] as? [[String: Any]] {
+          for p in parts {
+            if let inline = p["inlineData"] as? [String: Any] {
+              let mime = (inline["mimeType"] as? String) ?? "image/png"
+              let data = (inline["data"] as? String) ?? ""
+              let dataUrl = !data.isEmpty ? "data:\(mime);base64,\(data)" : nil
+              let size = (data.count * 3) / 4
+              images.append(TraceImageInfo(mediaType: mime, byteSize: size, dataUrl: dataUrl))
+            }
+          }
+        }
+      }
+    }
+
+    return images
+  }
+
+  private static func parseMediaTypeFromDataUrl(_ dataUrl: String) -> String? {
+    guard dataUrl.hasPrefix("data:") else { return nil }
+    let rest = dataUrl.dropFirst(5)
+    if let semi = rest.firstIndex(of: ";") {
+      return String(rest[..<semi])
+    }
+    return nil
+  }
+
+  private static func estimateBase64ByteSize(from dataUrlOrBase64: String) -> Int {
+    if let comma = dataUrlOrBase64.firstIndex(of: ",") {
+      let base64Part = dataUrlOrBase64[dataUrlOrBase64.index(after: comma)...]
+      return (base64Part.count * 3) / 4
+    }
+    return (dataUrlOrBase64.count * 3) / 4
+  }
+
+  private static func formatByteSize(_ bytes: Int) -> String {
+    if bytes < 1024 {
+      return "\(bytes) B"
+    } else if bytes < 1024 * 1024 {
+      let kb = Double(bytes) / 1024.0
+      return String(format: "%.1f KB", kb)
+    } else {
+      let mb = Double(bytes) / (1024.0 * 1024.0)
+      return String(format: "%.1f MB", mb)
+    }
+  }
+
+  private func sanitizePayloadForDisplay(_ dict: [String: Any]) -> [String: Any] {
+    var sanitized: [String: Any] = [:]
+    for (k, v) in dict {
+      let lower = k.lowercased()
+      if lower == "url", let str = v as? String, str.hasPrefix("data:image/") {
+        if str.count > 120 {
+          sanitized[k] =
+            String(str.prefix(40)) + "... [base64 image data truncated, \(str.count) chars total]"
+        } else {
+          sanitized[k] = str
+        }
+      } else if lower == "data" || lower == "inlinedata", let str = v as? String, str.count > 200 {
+        sanitized[k] =
+          String(str.prefix(40)) + "... [base64 image data truncated, \(str.count) chars total]"
+      } else if let nestedDict = v as? [String: Any] {
+        sanitized[k] = sanitizePayloadForDisplay(nestedDict)
+      } else if let arr = v as? [Any] {
+        sanitized[k] = arr.map { (item: Any) -> Any in
+          if let d = item as? [String: Any] {
+            return sanitizePayloadForDisplay(d)
+          }
+          return item
+        }
+      } else {
+        sanitized[k] = v
+      }
+    }
+    return sanitized
   }
 
   private func parseDebugLog(at url: URL) throws -> [DebugEvent] {
@@ -817,7 +979,7 @@ public final class TraceViewRenderer: @unchecked Sendable {
         /* ---- Stats Dashboard ---- */
         .stats {
           display: grid;
-          grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+          grid-template-columns: repeat(4, 1fr);
           gap: 14px;
           padding: 18px 32px;
           background: var(--bg-subtle);
@@ -847,6 +1009,7 @@ public final class TraceViewRenderer: @unchecked Sendable {
         .stat-card.accent-amber { --card-accent: #f59e0b; }
         .stat-card.accent-purple { --card-accent: #8b5cf6; }
         .stat-card.accent-indigo { --card-accent: #6366f1; }
+        .stat-card.accent-pink { --card-accent: #ec4899; }
         .stat-card .label {
           font-size: 11px;
           font-weight: 600;
@@ -1149,6 +1312,75 @@ public final class TraceViewRenderer: @unchecked Sendable {
         .meta-tag.cache-miss {
           background: #f1f5f9;
           color: #64748b;
+        }
+        .meta-tag.image-tag {
+          background: #fdf2f8;
+          color: #be185d;
+          border: 1px solid #fbcfe8;
+        }
+        .detail-chip.image-chip {
+          background: #fdf2f8;
+          color: #9d174d;
+          border-color: #fbcfe8;
+        }
+        .image-attachment-card {
+          margin: 12px 0;
+          background: var(--bg-card);
+          border: 1px solid #fbcfe8;
+          border-radius: 8px;
+          overflow: hidden;
+        }
+        .image-card-header {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 8px 14px;
+          background: #fdf2f8;
+          border-bottom: 1px solid #fbcfe8;
+          font-size: 12px;
+          font-weight: 600;
+          color: #9d174d;
+        }
+        .image-gallery {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 16px;
+          padding: 14px;
+        }
+        .image-item {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 6px;
+          padding: 8px;
+          background: #ffffff;
+          border: 1px solid var(--border);
+          border-radius: 8px;
+          box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+        .image-thumb {
+          max-height: 160px;
+          max-width: 240px;
+          object-fit: contain;
+          border-radius: 4px;
+          border: 1px solid var(--border);
+        }
+        .image-placeholder {
+          width: 140px;
+          height: 100px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: #f8fafc;
+          border-radius: 4px;
+          border: 1px dashed var(--border);
+          color: var(--text-secondary);
+          font-size: 12px;
+        }
+        .image-meta {
+          font-size: 11px;
+          color: var(--text-secondary);
+          font-family: "SF Mono", Menlo, Monaco, Consolas, monospace;
         }
         .cache-badge {
           display: inline-flex;
@@ -1550,6 +1782,9 @@ public final class TraceViewRenderer: @unchecked Sendable {
           margin: 0;
         }
         @media (max-width: 900px) {
+          .stats {
+            grid-template-columns: repeat(2, 1fr);
+          }
           .trace-grid {
             grid-template-columns: 95px 90px 1fr 20px;
           }
@@ -1560,6 +1795,11 @@ public final class TraceViewRenderer: @unchecked Sendable {
           .list-header.trace-grid > div:nth-child(3),
           .list-header.trace-grid > div:nth-child(5) {
             display: none;
+          }
+        }
+        @media (max-width: 500px) {
+          .stats {
+            grid-template-columns: 1fr;
           }
         }
       """
@@ -1622,6 +1862,10 @@ public final class TraceViewRenderer: @unchecked Sendable {
       pills.append(
         "<span class='meta-tag'>\(event.highlights.messageCount) msgs · \(event.highlights.toolCount) tools</span>"
       )
+    }
+    if !event.highlights.images.isEmpty {
+      let count = event.highlights.images.count
+      pills.append("<span class='meta-tag image-tag'>🖼️ \(count) 圖片</span>")
     }
     if !event.highlights.systemContents.isEmpty {
       let sysCount = event.highlights.systemContents.count
@@ -1686,6 +1930,12 @@ public final class TraceViewRenderer: @unchecked Sendable {
         "<span class='detail-chip'><strong>Tokens:</strong> \(pTok) prompt <span class='\(cacheBadgeClass)'>⚡ cached: \(cached) · 命中率 \(rateStr)</span> + \(cTok) completion = <strong>\(tTok) total</strong></span>"
       )
     }
+    if !event.highlights.images.isEmpty {
+      let count = event.highlights.images.count
+      chips.append(
+        "<span class='detail-chip image-chip'><strong>圖片附件:</strong> 🖼️ \(count) 張已傳送至模型</span>"
+      )
+    }
     if !event.highlights.systemContents.isEmpty {
       let sysCount = event.highlights.systemContents.count
       chips.append(
@@ -1694,7 +1944,41 @@ public final class TraceViewRenderer: @unchecked Sendable {
     }
     sections.append("<div class=\"detail-chips\">\(chips.joined(separator: "\n"))</div>")
 
-    // 1b. 可切換顯示的 System Content Markdown 語法 Highlight 面板
+    // 1b. 圖片附件卡片展示
+    if !event.highlights.images.isEmpty {
+      var imageItems: [String] = []
+      for (idx, img) in event.highlights.images.enumerated() {
+        let sizeStr = img.byteSize.map { " · \(Self.formatByteSize($0))" } ?? ""
+        let previewHTML: String
+        if let dataUrl = img.dataUrl, !dataUrl.isEmpty {
+          previewHTML =
+            "<img src=\"\(escapedHTML(dataUrl))\" class=\"image-thumb\" alt=\"圖片 #\(idx + 1)\" />"
+        } else {
+          previewHTML = "<div class=\"image-placeholder\">🖼️ 無預覽</div>"
+        }
+        imageItems.append(
+          """
+          <div class="image-item">
+            \(previewHTML)
+            <div class="image-meta">#\(idx + 1) · \(escapedHTML(img.mediaType))\(sizeStr)</div>
+          </div>
+          """)
+      }
+      sections.append(
+        """
+        <div class="image-attachment-card">
+          <div class="image-card-header">
+            <span class="badge trace">🖼️ 圖片附件 (\(event.highlights.images.count))</span>
+            <span>此請求包含 \(event.highlights.images.count) 張圖片附件成功傳送給視覺模型</span>
+          </div>
+          <div class="image-gallery">
+            \(imageItems.joined(separator: "\n"))
+          </div>
+        </div>
+        """)
+    }
+
+    // 1c. 可切換顯示的 System Content Markdown 語法 Highlight 面板
     if !event.highlights.systemContents.isEmpty {
       let sysCards = event.highlights.systemContents.enumerated().map { idx, sysText in
         let renderedMD = renderMarkdownHighlighted(sysText)
@@ -1915,6 +2199,8 @@ public final class TraceViewRenderer: @unchecked Sendable {
       : 0.0
     let overallCacheRateStr = String(format: "%.1f%%", overallCacheRate)
 
+    let totalImages = traceEvents.map { $0.highlights.images.count }.reduce(0, +)
+
     return """
       <div class="stats">
         <div class="stat-card accent-blue">
@@ -1924,6 +2210,18 @@ public final class TraceViewRenderer: @unchecked Sendable {
         <div class="stat-card accent-green">
           <div class="label">回應 (Response)</div>
           <div class="value">\(responseCount)</div>
+        </div>
+        <div class="stat-card accent-pink">
+          <div class="label">圖片附件 (Images)</div>
+          <div class="value" style="color:#db2777;">🖼️ \(totalImages)</div>
+        </div>
+        <div class="stat-card accent-indigo">
+          <div class="label">總耗時 (Duration)</div>
+          <div class="value">\(durationSec)<span class="subvalue">(\(totalDuration) ms)</span></div>
+        </div>
+        <div class="stat-card accent-green">
+          <div class="label">快取命中率 (Cache Hit)</div>
+          <div class="value">\(overallCacheRateStr)<span class="subvalue">(\(totalCachedTokens) / \(totalPromptTokens) tok)</span></div>
         </div>
         <div class="stat-card accent-red">
           <div class="label">錯誤 (Error)</div>
@@ -1937,14 +2235,6 @@ public final class TraceViewRenderer: @unchecked Sendable {
           <div class="label">除錯記錄 (Debug)</div>
           <div class="value">\(debugCount)</div>
         </div>
-        <div class="stat-card accent-green">
-          <div class="label">快取命中率 (Cache Hit)</div>
-          <div class="value">\(overallCacheRateStr)<span class="subvalue">(\(totalCachedTokens) / \(totalPromptTokens) tok)</span></div>
-        </div>
-        <div class="stat-card accent-indigo">
-          <div class="label">總耗時 (Duration)</div>
-          <div class="value">\(durationSec)<span class="subvalue">(\(totalDuration) ms)</span></div>
-        </div>
       </div>
       """
   }
@@ -1953,7 +2243,7 @@ public final class TraceViewRenderer: @unchecked Sendable {
 
   private func formatPayload(_ value: Any) -> String {
     if let dict = value as? [String: Any] {
-      let sanitized = TraceLogger.sanitize(dict)
+      let sanitized = sanitizePayloadForDisplay(TraceLogger.sanitize(dict))
       do {
         let data = try JSONSerialization.data(
           withJSONObject: sanitized, options: [.sortedKeys, .prettyPrinted])
@@ -2238,6 +2528,12 @@ public final class TraceViewRenderer: @unchecked Sendable {
 
 // MARK: - Data Models
 
+private struct TraceImageInfo: Sendable, Equatable {
+  let mediaType: String
+  let byteSize: Int?
+  let dataUrl: String?
+}
+
 private struct TraceHighlights: Sendable {
   var summaryLine: String? = nil
   var messageCount: Int = 0
@@ -2246,6 +2542,7 @@ private struct TraceHighlights: Sendable {
   var focusedRole: String? = nil
   var focusedContent: String? = nil
   var focusedInputs: [(label: String, content: String)] = []
+  var images: [TraceImageInfo] = []
   var assistantContent: String? = nil
   var reasoningContent: String? = nil
   var toolCalls: [(name: String, arguments: String)] = []

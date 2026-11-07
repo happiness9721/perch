@@ -174,14 +174,16 @@ public actor AgentLoop {
             role: .user,
             content:
               "【READ-ONLY ASK MODE: You cannot modify or create files in this turn. Use only read to answer.】\n"
-              + prompt
+              + prompt,
+            attachments: messages[userMsgIndex].attachments
           )
         } else if previousTurnWasReadOnly {
           messagesToSend[userMsgIndex] = ChatMessage(
             role: .user,
             content:
               "【STANDARD MODE: Full read and write tools (read, write, edit, bash) are now active. You may modify files as requested.】\n"
-              + prompt
+              + prompt,
+            attachments: messages[userMsgIndex].attachments
           )
         }
 

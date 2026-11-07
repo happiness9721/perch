@@ -202,4 +202,57 @@ struct AskReadOnlyModeTests {
     let answer = try await loop.runTurn(prompt: "Search Swift 6 MCP", isReadOnly: true) { _ in }
     #expect(answer.contains("Search result for: Swift 6 MCP"))
   }
+
+  @Test("✅ /ask 模式下傳送圖片附件時，模型接收到的 messages 必須完整保留圖片附件")
+  func testAskModePreservesImageAttachmentsSentToModel() async throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "perch_test_ask_attach_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let context = try ToolContext(workspaceURL: tempDir)
+    let registry = ToolRegistry.createDefault()
+
+    let pngBytes: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    let imageURL = tempDir.appendingPathComponent("vision.png")
+    try Data(pngBytes).write(to: imageURL)
+
+    let attachment = Attachment(
+      relativePath: "vision.png",
+      absolutePath: imageURL.path,
+      mimeType: "image/png",
+      data: Data(pngBytes)
+    )
+
+    // 檢查模型接收到的訊息是否含有附件
+    final class VisionCheckModel: LLMClient, @unchecked Sendable {
+      let name = "vision-checker"
+      var receivedAttachmentsCount = 0
+      var receivedFirstAttachmentIsImage = false
+
+      func generateResponse(
+        messages: [ChatMessage],
+        tools: [any AgentTool]
+      ) async throws -> ModelResponse {
+        if let userMsg = messages.first(where: { $0.role == .user }) {
+          self.receivedAttachmentsCount = userMsg.attachments.count
+          self.receivedFirstAttachmentIsImage = userMsg.attachments.first?.isImage ?? false
+        }
+        return .message("Vision check done")
+      }
+    }
+
+    let model = VisionCheckModel()
+    let loop = AgentLoop(context: context, registry: registry, client: model)
+
+    let answer = try await loop.runTurn(
+      prompt: "你覺得這個圖片像什麼?",
+      isReadOnly: true,
+      attachments: [attachment]
+    ) { _ in }
+
+    #expect(answer == "Vision check done")
+    #expect(model.receivedAttachmentsCount == 1)
+    #expect(model.receivedFirstAttachmentIsImage == true)
+  }
 }

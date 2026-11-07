@@ -144,4 +144,57 @@ struct AttachedFilesTests {
     #expect(displayPrompt.contains("User instruction 1"))
     #expect(displayPrompt.contains("User instruction 30"))
   }
+
+  @Test("✅ 附加圖片檔案時加入 attachedAttachments 供視覺能力使用，不污染文字 prompt 快取")
+  func testAttachImageFile() throws {
+    let (session, tempURL) = try createSession()
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+
+    // 建立 1x1 PNG 二進位檔案
+    let pngBytes: [UInt8] = [
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+      0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+      0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
+      0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+      0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+      0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+      0x42, 0x60, 0x82,
+    ]
+    let imageURL = tempURL.appendingPathComponent("sample.png")
+    try Data(pngBytes).write(to: imageURL)
+
+    session.attachFile("sample.png")
+
+    #expect(session.attachedAttachments.count == 1)
+    #expect(session.attachedAttachments.first?.isImage == true)
+    #expect(session.attachedAttachments.first?.relativePath == "sample.png")
+    // 文字檔案快取應為空，不應把二進位亂碼當作文字注入 prompt
+    #expect(session.attachedFiles.isEmpty)
+
+    let prompt = session.buildPromptWithAttachments("請看圖片")
+    #expect(prompt == "請看圖片")
+  }
+
+  @Test("✅ 附加 Workspace 外部的本機圖片檔案時，安全容許作為視覺附件載入")
+  func testAttachExternalImageFile() throws {
+    let (session, tempURL) = try createSession()
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+
+    let externalDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_ext_img_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: externalDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: externalDir) }
+
+    let pngBytes: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    let externalImage = externalDir.appendingPathComponent("external.png")
+    try Data(pngBytes).write(to: externalImage)
+
+    session.attachFile(externalImage.path)
+
+    #expect(session.attachedAttachments.count == 1)
+    #expect(session.attachedAttachments.first?.isImage == true)
+    #expect(session.attachedAttachments.first?.absolutePath == externalImage.path)
+  }
 }

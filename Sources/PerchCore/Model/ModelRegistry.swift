@@ -9,6 +9,7 @@ public struct PerchModelInfo: Sendable, Equatable {
   public let apiKey: String
   public let headers: [String: String]
   public let reasoning: Bool
+  public let input: [String]
   public let contextWindow: Int
   public let maxTokens: Int
   public let timeoutSeconds: TimeInterval?
@@ -24,10 +25,11 @@ public struct PerchModelInfo: Sendable, Equatable {
     apiKey: String,
     headers: [String: String] = [:],
     reasoning: Bool = false,
+    input: [String] = [],
     contextWindow: Int = 128_000,
     maxTokens: Int = 4096,
     timeoutSeconds: TimeInterval? = nil,
-    supportsVision: Bool = false
+    supportsVision: Bool? = nil
   ) {
     self.id = id
     self.name = name
@@ -37,10 +39,18 @@ public struct PerchModelInfo: Sendable, Equatable {
     self.apiKey = apiKey
     self.headers = headers
     self.reasoning = reasoning
+    self.input = input
     self.contextWindow = contextWindow
     self.maxTokens = maxTokens
     self.timeoutSeconds = timeoutSeconds
-    self.supportsVision = supportsVision
+    if let explicitVision = supportsVision {
+      self.supportsVision = explicitVision
+    } else {
+      self.supportsVision = input.contains(where: {
+        let lower = $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lower == "image" || lower == "images" || lower == "vision"
+      })
+    }
   }
 }
 
@@ -72,7 +82,11 @@ public final class ModelRegistry: @unchecked Sendable {
       return MockLocalModel()
     }
 
-    if let info = models.first(where: { $0.id == name || $0.name == name }) {
+    if let info = models.first(where: {
+      $0.id == name || $0.name == name
+        || $0.id.lowercased() == name.lowercased()
+        || $0.name.lowercased() == name.lowercased()
+    }) {
       let timeout = info.timeoutSeconds ?? (info.reasoning ? 300.0 : 120.0)
       let apiLower = info.api.lowercased()
       let providerLower = info.provider.lowercased()
@@ -110,10 +124,16 @@ public final class ModelRegistry: @unchecked Sendable {
           supportsVision: info.supportsVision
         )
       } else {
+        var base = info.baseUrl
+        if base.isEmpty {
+          if providerLower == "openai" || apiLower.contains("openai") {
+            base = "https://api.openai.com/v1"
+          }
+        }
         return OpenAIClient(
           name: info.name,
           modelId: info.id,
-          baseUrl: info.baseUrl,
+          baseUrl: base,
           apiKey: info.apiKey,
           customHeaders: info.headers,
           contextWindow: info.contextWindow,
@@ -146,70 +166,182 @@ public final class ModelRegistry: @unchecked Sendable {
     let homeURL = customHomeURL ?? FileManager.default.homeDirectoryForCurrentUser
     let authMap = loadAuth(fromHomeURL: homeURL)
 
-    // Locate models.json
+    // Locate candidate model config files (.perch prioritized over .pi, custom models prioritized over store)
     let candidateModelsURLs = [
       homeURL.appendingPathComponent(".perch/agent/models.json"),
       homeURL.appendingPathComponent(".perch/agent.models.json"),
       homeURL.appendingPathComponent(".perch/models.json"),
+      homeURL.appendingPathComponent(".perch/agent/models-store.json"),
+      homeURL.appendingPathComponent(".perch/models-store.json"),
+      homeURL.appendingPathComponent(".pi/agent/models.json"),
+      homeURL.appendingPathComponent(".pi/models.json"),
+      homeURL.appendingPathComponent(".pi/agent/models-store.json"),
+      homeURL.appendingPathComponent(".pi/models-store.json"),
     ]
 
-    guard
-      let modelsURL = candidateModelsURLs.first(where: {
-        FileManager.default.fileExists(atPath: $0.path)
-      }),
-      let data = try? Data(contentsOf: modelsURL),
-      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let providers = json["providers"] as? [String: [String: Any]]
-    else {
-      return []
+    var result: [PerchModelInfo] = []
+    var seenIDs = Set<String>()
+
+    for modelsURL in candidateModelsURLs {
+      guard
+        FileManager.default.fileExists(atPath: modelsURL.path),
+        let data = try? Data(contentsOf: modelsURL),
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+      else {
+        continue
+      }
+
+      let parsed = parseModelsFromJSON(json, authMap: authMap)
+      for model in parsed {
+        if !seenIDs.contains(model.id) {
+          seenIDs.insert(model.id)
+          result.append(model)
+        }
+      }
+    }
+
+    return result
+  }
+
+  private static func parseModelsFromJSON(
+    _ json: [String: Any],
+    authMap: [String: String]
+  ) -> [PerchModelInfo] {
+    // 支援格式 A：{ "providers": { "nvidia": { ... "models": [ ... ] } } }
+    // 支援格式 B（如 pi 的 models-store.json）：{ "github-copilot": { "models": [ ... ] }, "openrouter": { ... } }
+    // 支援格式 C：{ "models": [ ... ] }
+    let providersDict: [String: [String: Any]]
+    if let explicitProviders = json["providers"] as? [String: [String: Any]] {
+      providersDict = explicitProviders
+    } else {
+      var inferred: [String: [String: Any]] = [:]
+      for (key, val) in json {
+        if let dict = val as? [String: Any], dict["models"] is [[String: Any]] {
+          inferred[key] = dict
+        }
+      }
+      if !inferred.isEmpty {
+        providersDict = inferred
+      } else if let directModels = json["models"] as? [[String: Any]] {
+        providersDict = ["default": ["models": directModels]]
+      } else {
+        providersDict = [:]
+      }
     }
 
     var result: [PerchModelInfo] = []
 
-    for (providerName, providerDict) in providers {
-      let api = (providerDict["api"] as? String) ?? "openai-completions"
-      let apiKeyReference = (providerDict["apiKey"] as? String) ?? providerName
-      var baseUrl = (providerDict["baseUrl"] as? String) ?? ""
+    for (providerName, providerDict) in providersDict {
+      let providerApi = (providerDict["api"] as? String)?.trimmingCharacters(
+        in: .whitespacesAndNewlines)
+      let providerKeyRef =
+        (providerDict["apiKey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        ?? providerName
+      let providerBaseUrl =
+        (providerDict["baseUrl"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
       let providerHeaders = (providerDict["headers"] as? [String: String]) ?? [:]
-
-      let apiLower = api.lowercased()
-      let providerLower = providerName.lowercased()
-      if baseUrl.isEmpty {
-        if apiLower.contains("anthropic") || apiLower.contains("claude")
-          || providerLower == "anthropic" || providerLower == "claude"
-        {
-          baseUrl = "https://api.anthropic.com"
-        } else if apiLower.contains("gemini") || apiLower.contains("google")
-          || providerLower == "gemini" || providerLower == "google"
-        {
-          baseUrl = "https://generativelanguage.googleapis.com"
-        }
-      }
-
-      // Resolve API key
-      let resolvedKey = resolveApiKey(
-        keyRef: apiKeyReference, providerName: providerName, authMap: authMap)
 
       guard let modelsList = providerDict["models"] as? [[String: Any]] else {
         continue
       }
 
       for modelDict in modelsList {
-        guard let id = modelDict["id"] as? String else { continue }
-        let name = (modelDict["name"] as? String) ?? id
-        let reasoning = (modelDict["reasoning"] as? Bool) ?? false
-        let contextWindow = (modelDict["contextWindow"] as? Int) ?? 128_000
-        let maxTokens = (modelDict["maxTokens"] as? Int) ?? 4096
-        let supportsVision =
-          (modelDict["supportsVision"] as? Bool)
-          ?? (modelDict["vision"] as? Bool)
-          ?? false
-        let customTimeout =
-          (modelDict["timeout"] as? Double)
-          ?? (modelDict["timeoutSeconds"] as? Double)
-          ?? (modelDict["timeout_seconds"] as? Double)
-          ?? (modelDict["timeout"] as? Int).map(Double.init)
-          ?? (modelDict["timeoutSeconds"] as? Int).map(Double.init)
+        guard
+          let id = (modelDict["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+          !id.isEmpty
+        else {
+          continue
+        }
+
+        let name =
+          (modelDict["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? id
+
+        // 模型層級 provider 優先，若無則繼承自 provider 鍵名
+        let modelProvider = (modelDict["provider"] as? String)?.trimmingCharacters(
+          in: .whitespacesAndNewlines)
+        let effectiveProvider =
+          (modelProvider != nil && !modelProvider!.isEmpty) ? modelProvider! : providerName
+
+        // 模型層級 api 優先，若無則繼承自 provider
+        let modelApi = (modelDict["api"] as? String)?.trimmingCharacters(
+          in: .whitespacesAndNewlines)
+        let effectiveApi =
+          (modelApi != nil && !modelApi!.isEmpty)
+          ? modelApi! : (providerApi ?? "openai-completions")
+
+        // 模型層級 baseUrl 優先，若無則繼承自 provider
+        let modelBaseUrl = (modelDict["baseUrl"] as? String)?.trimmingCharacters(
+          in: .whitespacesAndNewlines)
+        var effectiveBaseUrl =
+          (modelBaseUrl != nil && !modelBaseUrl!.isEmpty) ? modelBaseUrl! : providerBaseUrl
+
+        let apiLower = effectiveApi.lowercased()
+        let provLower = effectiveProvider.lowercased()
+        if effectiveBaseUrl.isEmpty {
+          if apiLower.contains("anthropic") || apiLower.contains("claude")
+            || provLower == "anthropic" || provLower == "claude"
+          {
+            effectiveBaseUrl = "https://api.anthropic.com"
+          } else if apiLower.contains("gemini") || apiLower.contains("google")
+            || provLower == "gemini" || provLower == "google"
+          {
+            effectiveBaseUrl = "https://generativelanguage.googleapis.com"
+          } else if provLower == "openai" {
+            effectiveBaseUrl = "https://api.openai.com/v1"
+          }
+        }
+
+        // 解析 API Key：模型層級 apiKey 優先，次為 provider apiKey，最後依 provider 查表與環境變數
+        let modelKeyRef = (modelDict["apiKey"] as? String)?.trimmingCharacters(
+          in: .whitespacesAndNewlines)
+        let keyRefToResolve = modelKeyRef ?? providerKeyRef
+        let resolvedKey = resolveApiKey(
+          keyRef: keyRefToResolve,
+          providerName: effectiveProvider,
+          authMap: authMap
+        )
+
+        let reasoning =
+          (modelDict["reasoning"] as? Bool) ?? (providerDict["reasoning"] as? Bool) ?? false
+
+        // 解析 input 與視覺能力（支援 pi 的 input: ["text", "image"] 格式）
+        let inputList: [String]
+        if let arr = modelDict["input"] as? [String] {
+          inputList = arr
+        } else if let single = modelDict["input"] as? String {
+          inputList = [single]
+        } else {
+          inputList = []
+        }
+
+        let supportsVision: Bool
+        if inputList.contains(where: {
+          let lower = $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+          return lower == "image" || lower == "images" || lower == "vision"
+        }) {
+          supportsVision = true
+        } else if (modelDict["supportsVision"] as? Bool) == true
+          || (modelDict["vision"] as? Bool) == true
+          || (modelDict["multimodal"] as? Bool) == true
+          || (modelDict["inputLimits"] as? [String: Any])?["images"] != nil
+          || ((modelDict["compat"] as? [String: Any])?["supportsVision"] as? Bool) == true
+        {
+          supportsVision = true
+        } else {
+          supportsVision = false
+        }
+
+        let contextWindow =
+          (modelDict["contextWindow"] as? Int)
+          ?? (providerDict["contextWindow"] as? Int)
+          ?? 128_000
+
+        let maxTokens =
+          (modelDict["maxTokens"] as? Int)
+          ?? (providerDict["maxTokens"] as? Int)
+          ?? 4096
+
+        let customTimeout = parseTimeout(from: modelDict) ?? parseTimeout(from: providerDict)
 
         var combinedHeaders = providerHeaders
         if let modelHeaders = modelDict["headers"] as? [String: String] {
@@ -220,12 +352,13 @@ public final class ModelRegistry: @unchecked Sendable {
           PerchModelInfo(
             id: id,
             name: name,
-            provider: providerName,
-            api: api,
-            baseUrl: baseUrl,
+            provider: effectiveProvider,
+            api: effectiveApi,
+            baseUrl: effectiveBaseUrl,
             apiKey: resolvedKey,
             headers: combinedHeaders,
             reasoning: reasoning,
+            input: inputList,
             contextWindow: contextWindow,
             maxTokens: maxTokens,
             timeoutSeconds: customTimeout,
@@ -238,43 +371,72 @@ public final class ModelRegistry: @unchecked Sendable {
     return result
   }
 
+  private static func parseTimeout(from dict: [String: Any]) -> Double? {
+    if let d = dict["timeout"] as? Double { return d }
+    if let d = dict["timeoutSeconds"] as? Double { return d }
+    if let d = dict["timeout_seconds"] as? Double { return d }
+    if let i = dict["timeout"] as? Int { return Double(i) }
+    if let i = dict["timeoutSeconds"] as? Int { return Double(i) }
+    if let i = dict["timeout_seconds"] as? Int { return Double(i) }
+    return nil
+  }
+
   private static func loadAuth(fromHomeURL homeURL: URL) -> [String: String] {
     let candidateAuthURLs = [
       homeURL.appendingPathComponent(".perch/agent/auth.json"),
       homeURL.appendingPathComponent(".perch/agent.auth.json"),
       homeURL.appendingPathComponent(".perch/auth.json"),
+      homeURL.appendingPathComponent(".pi/agent/auth.json"),
+      homeURL.appendingPathComponent(".pi/auth.json"),
     ]
 
-    guard
-      let authURL = candidateAuthURLs.first(where: {
-        FileManager.default.fileExists(atPath: $0.path)
-      }),
-      let data = try? Data(contentsOf: authURL),
-      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    else {
-      return [:]
-    }
-
     var keyMap: [String: String] = [:]
-    for (k, val) in json {
-      if let keyStr = val as? String {
-        keyMap[k] = keyStr
-      } else if let dict = val as? [String: Any] {
-        if let keyStr = (dict["key"] as? String) ?? (dict["apiKey"] as? String) {
+
+    // 依逆序遍歷候選檔案，讓優先權最高（前面）的路徑覆蓋後面的鍵值
+    for authURL in candidateAuthURLs.reversed() {
+      guard
+        FileManager.default.fileExists(atPath: authURL.path),
+        let data = try? Data(contentsOf: authURL),
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+      else {
+        continue
+      }
+
+      for (k, val) in json {
+        if let keyStr = val as? String {
           keyMap[k] = keyStr
+        } else if let dict = val as? [String: Any] {
+          // 支援 { "type": "api_key", "key": "..." }、OAuth { "access": "..." } 等 pi/perch 結構
+          if let keyStr = (dict["key"] as? String)
+            ?? (dict["apiKey"] as? String)
+            ?? (dict["token"] as? String)
+            ?? (dict["access"] as? String)
+            ?? (dict["accessToken"] as? String)
+          {
+            keyMap[k] = keyStr
+          }
         }
       }
     }
     return keyMap
   }
 
-  private static func resolveApiKey(keyRef: String, providerName: String, authMap: [String: String])
-    -> String
-  {
+  private static func resolveApiKey(
+    keyRef: String,
+    providerName: String,
+    authMap: [String: String]
+  ) -> String {
+    // 1. authMap 完全比對
     if let key = authMap[keyRef] ?? authMap[providerName] {
       return key
     }
     let provLower = providerName.lowercased()
+    let keyRefLower = keyRef.lowercased()
+    if let key = authMap[keyRefLower] ?? authMap[provLower] {
+      return key
+    }
+
+    // 供應商別名轉換
     if provLower == "anthropic" || provLower == "claude" {
       if let key = authMap["anthropic"] ?? authMap["claude"] {
         return key
@@ -287,12 +449,25 @@ public final class ModelRegistry: @unchecked Sendable {
       if let key = authMap["openai"] {
         return key
       }
+    } else if provLower == "github-copilot" || provLower == "copilot" {
+      if let key = authMap["github-copilot"] ?? authMap["copilot"] {
+        return key
+      }
     }
 
+    // 2. 環境變數解析
     let env = ProcessInfo.processInfo.environment
-    if let envKey = env[keyRef] ?? env["\(providerName.uppercased())_API_KEY"] {
+    let envSanitizedProv = providerName.replacingOccurrences(of: "-", with: "_").uppercased()
+    let envSanitizedKeyRef = keyRef.replacingOccurrences(of: "-", with: "_").uppercased()
+
+    if let envKey = env[keyRef]
+      ?? env[envSanitizedKeyRef]
+      ?? env["\(providerName.uppercased())_API_KEY"]
+      ?? env["\(envSanitizedProv)_API_KEY"]
+    {
       return envKey
     }
+
     if provLower == "anthropic" || provLower == "claude" {
       if let envKey = env["ANTHROPIC_API_KEY"] ?? env["CLAUDE_API_KEY"] {
         return envKey
@@ -305,9 +480,20 @@ public final class ModelRegistry: @unchecked Sendable {
       if let envKey = env["OPENAI_API_KEY"] {
         return envKey
       }
+    } else if provLower == "nvidia" {
+      if let envKey = env["NVIDIA_API_KEY"] {
+        return envKey
+      }
+    } else if provLower == "github-copilot" || provLower == "copilot" {
+      if let envKey = env["GITHUB_TOKEN"] ?? env["COPILOT_API_KEY"] ?? env["GH_TOKEN"] {
+        return envKey
+      }
     }
 
-    if keyRef.hasPrefix("sk-") || keyRef.hasPrefix("nvapi-") || keyRef.hasPrefix("AIza") {
+    // 3. 原生金鑰前綴檢驗
+    if keyRef.hasPrefix("sk-") || keyRef.hasPrefix("nvapi-") || keyRef.hasPrefix("AIza")
+      || keyRef.hasPrefix("ghu_") || keyRef.hasPrefix("gho_")
+    {
       return keyRef
     }
     return ""

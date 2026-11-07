@@ -373,4 +373,50 @@ struct TraceViewRendererTests {
     #expect(combinedHighlights.contains("FIRST_TOOL_RESULT_GIT_STATUS"))
     #expect(combinedHighlights.contains("SECOND_TOOL_RESULT_PACKAGE_SWIFT"))
   }
+
+  @Test("✅ TraceViewRenderer 正確辨識 Request 中的圖片附件並呈現預覽、標籤與統計卡片")
+  func testRenderRequestWithImageAttachments() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_trace_view_image_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let logsDir = tempDir.appendingPathComponent(".perch/tracing")
+    try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+
+    let sessionLog = logsDir.appendingPathComponent("trace_20261105_000000.jsonl")
+    let fakeBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    let dataUrl = "data:image/png;base64,\(fakeBase64)"
+    let jsonlLine = """
+      {"timestamp":"2026-11-05T00:00:02.000Z","title":"TRACE → MODEL: nemotron-vl","event":"request","direction":"outgoing","model":"nemotron-vl","payload":{"messages":[{"role":"user","content":[{"type":"text","text":"你覺得這個圖片像什麼?"},{"type":"image_url","image_url":{"url":"\(dataUrl)"}}]}]}}
+      """
+    try (jsonlLine + "\n").data(using: .utf8)?.write(to: sessionLog)
+
+    let latestJSONL = logsDir.appendingPathComponent("latest.jsonl")
+    try FileManager.default.createSymbolicLink(
+      atPath: latestJSONL.path, withDestinationPath: sessionLog.lastPathComponent)
+
+    let renderer = TraceViewRenderer(workspaceURL: tempDir)
+    let htmlURL = try renderer.renderHTML(autoOpen: false)
+    let html = try String(contentsOf: htmlURL, encoding: .utf8)
+
+    // 1. 頂部 Stats 區塊應包含圖片統計卡片
+    #expect(html.contains("圖片附件 (Images)"))
+    #expect(html.contains("stat-card accent-pink"))
+
+    // 2. 請求清單列摘要應包含圖片 pill
+    #expect(html.contains("image-tag"))
+    #expect(html.contains("🖼️ 1 圖片"))
+
+    // 3. 展開內容應包含圖片卡片與 img 標籤預覽
+    #expect(html.contains("image-attachment-card"))
+    #expect(html.contains("image-thumb"))
+    #expect(html.contains("data:image/png;base64,"))
+    #expect(html.contains("image/png"))
+
+    // 4. 最新焦點文字應包含圖片提示
+    #expect(html.contains("你覺得這個圖片像什麼?"))
+    #expect(html.contains("1 張圖片附件"))
+  }
 }
