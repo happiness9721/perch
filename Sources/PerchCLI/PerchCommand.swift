@@ -598,7 +598,10 @@ final class InteractiveSession: @unchecked Sendable {
   }
 
   /// 將先前透過 ! 執行的 Shell 指令結果與附加檔案內容前置於提示文字，供模型參考
-  func buildPromptWithAttachments(_ userPrompt: String) -> String {
+  /// - Parameters:
+  ///   - userPrompt: 使用者輸入的原始提示文字
+  ///   - forDisplay: 若為 true，附加檔案與 Shell 輸出若超過 10 行將比照其他輸出進行智慧截斷，避免螢幕洗版
+  func buildPromptWithAttachments(_ userPrompt: String, forDisplay: Bool = false) -> String {
     lock.lock()
     defer { lock.unlock() }
 
@@ -611,7 +614,20 @@ final class InteractiveSession: @unchecked Sendable {
       for item in pendingBashOutputs {
         let trimmedOut = item.output.trimmingCharacters(in: .whitespacesAndNewlines)
         let outText = trimmedOut.isEmpty ? "(無輸出)" : trimmedOut
-        parts.append("\n$ \(item.command)\n\(outText)")
+        let displayOut: String
+        if forDisplay {
+          let lines = outText.components(separatedBy: "\n")
+          if lines.count > 10 {
+            let first10 = lines.prefix(10).joined(separator: "\n")
+            let remaining = lines.count - 10
+            displayOut = first10 + "\n  ... [\(remaining) lines truncated]".dim
+          } else {
+            displayOut = outText
+          }
+        } else {
+          displayOut = outText
+        }
+        parts.append("\n$ \(item.command)\n\(displayOut)")
       }
     }
 
@@ -620,12 +636,68 @@ final class InteractiveSession: @unchecked Sendable {
       parts.append("以下是使用者附加的檔案內容（請參考後續提示）：")
       for rel in attachedFiles {
         let content = attachedFileContents[rel] ?? "(內容讀取失敗)"
-        parts.append("\n--- 檔案：\(rel) ---\n\(content)\n--- 結束：\(rel) ---")
+        let displayContent: String
+        if forDisplay {
+          let lines = content.components(separatedBy: "\n")
+          if lines.count > 10 {
+            let first10 = lines.prefix(10).joined(separator: "\n")
+            let remaining = lines.count - 10
+            displayContent = first10 + "\n  ... [\(remaining) lines truncated]".dim
+          } else {
+            displayContent = content
+          }
+        } else {
+          displayContent = content
+        }
+        parts.append("\n--- 檔案：\(rel) ---\n\(displayContent)\n--- 結束：\(rel) ---")
       }
     }
 
     parts.append("\n使用者提示：\n\(userPrompt)")
     return parts.joined(separator: "\n")
+  }
+
+  /// 將提示文字中的附加檔案內容區塊比照其他輸出進行智慧截斷（預設超過 10 行即截斷），供螢幕顯示使用
+  static func truncatePromptForDisplay(_ promptText: String, maxLines: Int = 10) -> String {
+    let lines = promptText.components(separatedBy: "\n")
+    var result: [String] = []
+    var index = 0
+
+    while index < lines.count {
+      let line = lines[index]
+      if line.hasPrefix("--- 檔案：") {
+        result.append(line)
+        index += 1
+
+        var blockLines: [String] = []
+        while index < lines.count && !lines[index].hasPrefix("--- 結束：") {
+          blockLines.append(lines[index])
+          index += 1
+        }
+
+        let isAlreadyTruncated = blockLines.contains {
+          $0.contains("... [") && $0.contains("lines truncated]")
+        }
+
+        if !isAlreadyTruncated && blockLines.count > maxLines {
+          result.append(contentsOf: blockLines.prefix(maxLines))
+          let remaining = blockLines.count - maxLines
+          result.append("  ... [\(remaining) lines truncated]".dim)
+        } else {
+          result.append(contentsOf: blockLines)
+        }
+
+        if index < lines.count {
+          result.append(lines[index])  // --- 結束：... ---
+          index += 1
+        }
+      } else {
+        result.append(line)
+        index += 1
+      }
+    }
+
+    return result.joined(separator: "\n")
   }
 
   /// 從輸入文字中提取所有 @路徑 標記的相對路徑（不含 @ 字元）
@@ -738,8 +810,9 @@ final class InteractiveSession: @unchecked Sendable {
   }
 
   func printSubmittedPrompt(_ promptText: String, attachments: [Attachment] = []) {
+    let displayPrompt = Self.truncatePromptForDisplay(promptText)
     guard isInteractive else {
-      print(promptText)
+      print(displayPrompt)
       return
     }
     lock.lock()
@@ -753,7 +826,7 @@ final class InteractiveSession: @unchecked Sendable {
         print(m)
       }
     }
-    let inputLines = promptText.components(separatedBy: "\n")
+    let inputLines = displayPrompt.components(separatedBy: "\n")
     for (idx, inLine) in inputLines.enumerated() {
       let prefix = idx == 0 ? PerchTheme.prompt : "  "
       print(prefix + inLine)
@@ -1049,8 +1122,12 @@ struct InteractiveCommand: AsyncParsableCommand {
       onTick: onTickHandler
     )
 
-    @Sendable func executeTurn(prompt: String, attachments: [Attachment] = []) {
-      session.printSubmittedPrompt(prompt, attachments: attachments)
+    @Sendable func executeTurn(
+      prompt: String,
+      displayPrompt: String? = nil,
+      attachments: [Attachment] = []
+    ) {
+      session.printSubmittedPrompt(displayPrompt ?? prompt, attachments: attachments)
 
       var isReadOnly = false
       var turnPrompt = prompt
@@ -1230,10 +1307,12 @@ struct InteractiveCommand: AsyncParsableCommand {
             }
           } else {
             let finalPrompt = session.buildPromptWithAttachments(queued)
+            let displayPrompt = session.buildPromptWithAttachments(queued, forDisplay: true)
             let turnAttachments = session.attachedAttachments
             session.clearAttachedFiles()
             session.clearPendingBashOutputs()
-            executeTurn(prompt: finalPrompt, attachments: turnAttachments)
+            executeTurn(
+              prompt: finalPrompt, displayPrompt: displayPrompt, attachments: turnAttachments)
           }
         }
       }
@@ -1912,10 +1991,12 @@ struct InteractiveCommand: AsyncParsableCommand {
           }
 
           let finalPrompt = session.buildPromptWithAttachments(submitted)
+          let displayPrompt = session.buildPromptWithAttachments(submitted, forDisplay: true)
           let turnAttachments = session.attachedAttachments
           session.clearAttachedFiles()
           session.clearPendingBashOutputs()
-          executeTurn(prompt: finalPrompt, attachments: turnAttachments)
+          executeTurn(
+            prompt: finalPrompt, displayPrompt: displayPrompt, attachments: turnAttachments)
 
         case .unknown:
           break
@@ -1983,8 +2064,9 @@ struct InteractiveCommand: AsyncParsableCommand {
           continue
         }
         let finalPrompt = session.buildPromptWithAttachments(line)
+        let displayPrompt = session.buildPromptWithAttachments(line, forDisplay: true)
         session.clearPendingBashOutputs()
-        executeTurn(prompt: finalPrompt)
+        executeTurn(prompt: finalPrompt, displayPrompt: displayPrompt)
         await runner.currentTurnTask?.value
       }
     }

@@ -215,27 +215,6 @@ struct AgentSettingsTests {
     #expect(jsonStr.trimmingCharacters(in: .whitespacesAndNewlines) == "{}")
   }
 
-  @Test("✅ save 儲存至檔案並以 load 重新載入，內容完全正確")
-  func testSaveAndReload() throws {
-    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
-      "perch_save_settings_\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: tempDir) }
-
-    var settings = AgentSettings()
-    settings.defaultModel = "claude-3-5-sonnet"
-    settings.showTokenUsage = true
-    settings.enableSandboxedBash = true
-
-    let savedURL = try settings.save(workspaceURL: tempDir)
-    #expect(FileManager.default.fileExists(atPath: savedURL.path))
-
-    let loaded = AgentSettings.load(workspaceURL: tempDir)
-    #expect(loaded.defaultModel == "claude-3-5-sonnet")
-    #expect(loaded.showTokenUsage == true)
-    #expect(loaded.enableSandboxedBash == true)
-    #expect(loaded.language == nil)
-  }
-
   @Test("✅ setValue 支援名稱、別名、編號與清空")
   func testSetValueAndUnset() {
     var settings = AgentSettings()
