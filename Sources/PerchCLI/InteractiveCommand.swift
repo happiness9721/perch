@@ -316,15 +316,7 @@ struct InteractiveCommand: AsyncParsableCommand {
                 session.printAbovePrompt(toolBlock)
               } else {
                 let displayOutput = name == "edit" ? PerchTheme.formatEditOutput(output) : output
-                let allLines = displayOutput.components(separatedBy: "\n")
-                let displayedOutput: String
-                if allLines.count > 10 {
-                  let first10 = allLines.prefix(10).joined(separator: "\n")
-                  let remaining = allLines.count - 10
-                  displayedOutput = first10 + "\n  ... [\(remaining) lines truncated]".dim
-                } else {
-                  displayedOutput = displayOutput
-                }
+                let displayedOutput = TextTruncator.truncateForDisplay(displayOutput, maxLines: 10)
 
                 let toolBlock: String
                 if !displayedOutput.isEmpty {
@@ -849,7 +841,7 @@ struct InteractiveCommand: AsyncParsableCommand {
             statuses: mcpStatuses,
             untrustedWorkspaceConfigs: mcpResolution.untrustedWorkspaceConfigs
           )
-          print(mcpList)
+          session.printAbovePrompt(TextTruncator.truncateForDisplay(mcpList, maxLines: 10))
           continue
         }
         if line == "/settings" || line.hasPrefix("/settings ") {
@@ -860,7 +852,7 @@ struct InteractiveCommand: AsyncParsableCommand {
               settings: session.settings,
               filePath: settingsURL.path
             )
-            print(menuText)
+            session.printAbovePrompt(TextTruncator.truncateForDisplay(menuText, maxLines: 10))
           } else {
             let arg = String(line.dropFirst(10)).trimmingCharacters(
               in: .whitespacesAndNewlines)

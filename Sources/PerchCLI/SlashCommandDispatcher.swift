@@ -44,13 +44,17 @@ enum SlashCommandDispatcher {
         if result.success {
           session.printAbovePrompt("  ✔ 結束代碼 0".green)
           if !result.output.isEmpty {
-            session.printAbovePrompt(result.output)
+            let truncatedOutput = TextTruncator.truncateForDisplay(result.output, maxLines: 10)
+            session.printAbovePrompt(truncatedOutput)
           }
         } else {
-          session.printAbovePrompt("  ⚠ 執行失敗：\(result.output)".red)
+          let truncatedError = TextTruncator.truncateForDisplay(result.output, maxLines: 10)
+          session.printAbovePrompt("  ⚠ 執行失敗：\(truncatedError)".red)
         }
       } catch {
-        session.printAbovePrompt("  ⚠ 執行錯誤：\(error.localizedDescription)".red)
+        let truncatedError = TextTruncator.truncateForDisplay(
+          error.localizedDescription, maxLines: 10)
+        session.printAbovePrompt("  ⚠ 執行錯誤：\(truncatedError)".red)
       }
       return .handled
     }
@@ -71,7 +75,8 @@ enum SlashCommandDispatcher {
         if result.success {
           session.printAbovePrompt("  ✔ 結束代碼 0".green)
           if !result.output.isEmpty {
-            session.printAbovePrompt(result.output)
+            let truncatedOutput = TextTruncator.truncateForDisplay(result.output, maxLines: 10)
+            session.printAbovePrompt(truncatedOutput)
           }
           session.addPendingBashOutput(
             command: command,
@@ -79,7 +84,8 @@ enum SlashCommandDispatcher {
             exitCode: 0
           )
         } else {
-          session.printAbovePrompt("  ⚠ 執行失敗：\(result.output)".red)
+          let truncatedError = TextTruncator.truncateForDisplay(result.output, maxLines: 10)
+          session.printAbovePrompt("  ⚠ 執行失敗：\(truncatedError)".red)
           session.addPendingBashOutput(
             command: command,
             output: result.output,
@@ -87,7 +93,9 @@ enum SlashCommandDispatcher {
           )
         }
       } catch {
-        session.printAbovePrompt("  ⚠ 執行錯誤：\(error.localizedDescription)".red)
+        let truncatedError = TextTruncator.truncateForDisplay(
+          error.localizedDescription, maxLines: 10)
+        session.printAbovePrompt("  ⚠ 執行錯誤：\(truncatedError)".red)
         session.addPendingBashOutput(
           command: command,
           output: error.localizedDescription,
@@ -400,7 +408,8 @@ enum SlashCommandDispatcher {
         targetServer = String(targetServer.dropFirst(5)).trimmingCharacters(in: .whitespaces)
       }
       if let detail = MCPManager.formatServerDetail(named: targetServer, statuses: mcpStatuses) {
-        session.printAbovePrompt(detail)
+        let truncatedDetail = TextTruncator.truncateForDisplay(detail, maxLines: 10)
+        session.printAbovePrompt(truncatedDetail)
       } else {
         session.printAbovePrompt(
           "  MCP server '\(targetServer)' not found. Use /mcp to view loaded servers.".red)

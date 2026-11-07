@@ -625,14 +625,7 @@ final class InteractiveSession: @unchecked Sendable {
           let outText = trimmedOut.isEmpty ? "(無輸出)" : trimmedOut
           let displayOut: String
           if forDisplay {
-            let lines = outText.components(separatedBy: "\n")
-            if lines.count > 10 {
-              let first10 = lines.prefix(10).joined(separator: "\n")
-              let remaining = lines.count - 10
-              displayOut = first10 + "\n  ... [\(remaining) lines truncated]".dim
-            } else {
-              displayOut = outText
-            }
+            displayOut = TextTruncator.truncateForDisplay(outText, maxLines: 10)
           } else {
             displayOut = outText
           }
@@ -647,14 +640,7 @@ final class InteractiveSession: @unchecked Sendable {
           let content = attachedFileContents[rel] ?? "(內容讀取失敗)"
           let displayContent: String
           if forDisplay {
-            let lines = content.components(separatedBy: "\n")
-            if lines.count > 10 {
-              let first10 = lines.prefix(10).joined(separator: "\n")
-              let remaining = lines.count - 10
-              displayContent = first10 + "\n  ... [\(remaining) lines truncated]".dim
-            } else {
-              displayContent = content
-            }
+            displayContent = TextTruncator.truncateForDisplay(content, maxLines: 10)
           } else {
             displayContent = content
           }

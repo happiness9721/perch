@@ -198,14 +198,9 @@ private func handleAgentEvent(
       print("  [Read complete file (\(lineCount) lines)]".dim)
     } else {
       let displayOutput = name == "edit" ? PerchTheme.formatEditOutput(output) : output
-      let allLines = displayOutput.components(separatedBy: "\n")
-      if allLines.count > 10 {
-        let first10 = allLines.prefix(10).joined(separator: "\n")
-        let remaining = allLines.count - 10
-        print(first10)
-        print("  ... [\(remaining) lines truncated]".dim)
-      } else if !displayOutput.isEmpty {
-        print(displayOutput)
+      let displayedOutput = TextTruncator.truncateForDisplay(displayOutput, maxLines: 10)
+      if !displayedOutput.isEmpty {
+        print(displayedOutput)
       }
     }
 
