@@ -5,6 +5,7 @@ public protocol LLMClient: Sendable {
   var contextWindow: Int { get }
   var latestUsage: TokenUsage? { get }
   var capabilities: ModelCapabilities { get }
+  var endpointDescription: String { get }
   func generateResponse(
     messages: [ChatMessage],
     tools: [any AgentTool]
@@ -22,5 +23,9 @@ extension LLMClient {
 
   public var capabilities: ModelCapabilities {
     ModelCapabilities(supportsVision: false)
+  }
+
+  public var endpointDescription: String {
+    name
   }
 }

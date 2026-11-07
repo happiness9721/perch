@@ -73,8 +73,43 @@ public final class ModelRegistry: @unchecked Sendable {
     }
 
     if let info = models.first(where: { $0.id == name || $0.name == name }) {
-      if info.api == "openai-completions" || info.api.contains("openai") {
-        let timeout = info.timeoutSeconds ?? (info.reasoning ? 300.0 : 120.0)
+      let timeout = info.timeoutSeconds ?? (info.reasoning ? 300.0 : 120.0)
+      let apiLower = info.api.lowercased()
+      let providerLower = info.provider.lowercased()
+
+      if apiLower.contains("anthropic") || apiLower.contains("claude")
+        || providerLower == "anthropic" || providerLower == "claude"
+      {
+        let base = info.baseUrl.isEmpty ? "https://api.anthropic.com" : info.baseUrl
+        return AnthropicClient(
+          name: info.name,
+          modelId: info.id,
+          baseUrl: base,
+          apiKey: info.apiKey,
+          customHeaders: info.headers,
+          contextWindow: info.contextWindow,
+          maxTokens: info.maxTokens,
+          timeoutInterval: timeout,
+          traceHandler: traceHandler,
+          supportsVision: info.supportsVision
+        )
+      } else if apiLower.contains("gemini") || apiLower.contains("google")
+        || providerLower == "gemini" || providerLower == "google"
+      {
+        let base =
+          info.baseUrl.isEmpty ? "https://generativelanguage.googleapis.com" : info.baseUrl
+        return GeminiClient(
+          name: info.name,
+          modelId: info.id,
+          baseUrl: base,
+          apiKey: info.apiKey,
+          customHeaders: info.headers,
+          contextWindow: info.contextWindow,
+          timeoutInterval: timeout,
+          traceHandler: traceHandler,
+          supportsVision: info.supportsVision
+        )
+      } else {
         return OpenAIClient(
           name: info.name,
           modelId: info.id,
@@ -134,8 +169,22 @@ public final class ModelRegistry: @unchecked Sendable {
     for (providerName, providerDict) in providers {
       let api = (providerDict["api"] as? String) ?? "openai-completions"
       let apiKeyReference = (providerDict["apiKey"] as? String) ?? providerName
-      let baseUrl = (providerDict["baseUrl"] as? String) ?? ""
+      var baseUrl = (providerDict["baseUrl"] as? String) ?? ""
       let providerHeaders = (providerDict["headers"] as? [String: String]) ?? [:]
+
+      let apiLower = api.lowercased()
+      let providerLower = providerName.lowercased()
+      if baseUrl.isEmpty {
+        if apiLower.contains("anthropic") || apiLower.contains("claude")
+          || providerLower == "anthropic" || providerLower == "claude"
+        {
+          baseUrl = "https://api.anthropic.com"
+        } else if apiLower.contains("gemini") || apiLower.contains("google")
+          || providerLower == "gemini" || providerLower == "google"
+        {
+          baseUrl = "https://generativelanguage.googleapis.com"
+        }
+      }
 
       // Resolve API key
       let resolvedKey = resolveApiKey(
@@ -151,6 +200,10 @@ public final class ModelRegistry: @unchecked Sendable {
         let reasoning = (modelDict["reasoning"] as? Bool) ?? false
         let contextWindow = (modelDict["contextWindow"] as? Int) ?? 128_000
         let maxTokens = (modelDict["maxTokens"] as? Int) ?? 4096
+        let supportsVision =
+          (modelDict["supportsVision"] as? Bool)
+          ?? (modelDict["vision"] as? Bool)
+          ?? false
         let customTimeout =
           (modelDict["timeout"] as? Double)
           ?? (modelDict["timeoutSeconds"] as? Double)
@@ -175,7 +228,8 @@ public final class ModelRegistry: @unchecked Sendable {
             reasoning: reasoning,
             contextWindow: contextWindow,
             maxTokens: maxTokens,
-            timeoutSeconds: customTimeout
+            timeoutSeconds: customTimeout,
+            supportsVision: supportsVision
           )
         )
       }
@@ -220,12 +274,40 @@ public final class ModelRegistry: @unchecked Sendable {
     if let key = authMap[keyRef] ?? authMap[providerName] {
       return key
     }
-    if let envKey = ProcessInfo.processInfo.environment[keyRef]
-      ?? ProcessInfo.processInfo.environment["\(providerName.uppercased())_API_KEY"]
-    {
+    let provLower = providerName.lowercased()
+    if provLower == "anthropic" || provLower == "claude" {
+      if let key = authMap["anthropic"] ?? authMap["claude"] {
+        return key
+      }
+    } else if provLower == "google" || provLower == "gemini" {
+      if let key = authMap["gemini"] ?? authMap["google"] {
+        return key
+      }
+    } else if provLower == "openai" {
+      if let key = authMap["openai"] {
+        return key
+      }
+    }
+
+    let env = ProcessInfo.processInfo.environment
+    if let envKey = env[keyRef] ?? env["\(providerName.uppercased())_API_KEY"] {
       return envKey
     }
-    if keyRef.hasPrefix("sk-") || keyRef.hasPrefix("nvapi-") {
+    if provLower == "anthropic" || provLower == "claude" {
+      if let envKey = env["ANTHROPIC_API_KEY"] ?? env["CLAUDE_API_KEY"] {
+        return envKey
+      }
+    } else if provLower == "google" || provLower == "gemini" {
+      if let envKey = env["GEMINI_API_KEY"] ?? env["GOOGLE_API_KEY"] ?? env["GOOGLE_AI_API_KEY"] {
+        return envKey
+      }
+    } else if provLower == "openai" {
+      if let envKey = env["OPENAI_API_KEY"] {
+        return envKey
+      }
+    }
+
+    if keyRef.hasPrefix("sk-") || keyRef.hasPrefix("nvapi-") || keyRef.hasPrefix("AIza") {
       return keyRef
     }
     return ""

@@ -184,7 +184,7 @@ public actor AgentLoop {
             if error.isTimeout {
               consecutiveTimeouts += 1
               debugLogger?.logTimeout(
-                url: (client as? OpenAIClient)?.baseUrl ?? client.name,
+                url: client.endpointDescription,
                 attempts: consecutiveTimeouts)
               if consecutiveTimeouts < maxConsecutiveTimeouts {
                 onEvent(
@@ -204,7 +204,7 @@ public actor AgentLoop {
                 continue
               } else {
                 onEvent(.modelThinkingFinished)
-                let target = (client as? OpenAIClient)?.baseUrl ?? client.name
+                let target = client.endpointDescription
                 debugLogger?.logError(
                   "Request timeout after \(consecutiveTimeouts) attempts: \(target)")
                 throw PerchAPIError.requestTimeout(url: target, attempts: consecutiveTimeouts)

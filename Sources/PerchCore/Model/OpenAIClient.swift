@@ -27,6 +27,10 @@ public struct OpenAIClient: LLMClient {
     ModelCapabilities(supportsVision: supportsVision)
   }
 
+  public var endpointDescription: String {
+    baseUrl
+  }
+
   public init(
     name: String? = nil,
     modelId: String,
