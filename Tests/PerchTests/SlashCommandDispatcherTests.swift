@@ -186,6 +186,9 @@ struct SlashCommandDispatcherTests {
     #expect(restoredMessages.count == 2)
     #expect(restoredMessages[0].content == "Initial prompt")
     #expect(restoredMessages[1].content == "Initial response")
+    #expect(!session.promptState.aboveLines.isEmpty)
+    #expect(session.promptState.aboveLines.contains { $0.contains("Previous task") })
+    #expect(session.promptState.aboveLines.contains { $0.contains("Initial prompt") })
 
     // 3. 測試 /new：重設 sessionId 與對話歷史
     let resNew = await SlashCommandDispatcher.dispatch(
@@ -205,5 +208,74 @@ struct SlashCommandDispatcherTests {
     #expect(session.sessionTitle == nil)
     let clearedMessages = await runner.loop.messages
     #expect(clearedMessages.isEmpty)
+  }
+
+  @Test("✅ /resume 於 interactive 模式下將輸入框墊高錨定於終端機最底端 (padForInteractive)")
+  func testResumeInteractivePadding() async throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "perch-resume-padding-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let skillRegistry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
+    let context = try ToolContext(workspaceURL: tempDir, skillRegistry: skillRegistry)
+    let session = InteractiveSession(
+      context: context,
+      model: "mock-local",
+      reasoning: "standard",
+      tracing: false,
+      debugLog: false,
+      tokens: false,
+      contextWindow: 128_000,
+      isInteractive: true
+    )
+
+    let db = session.sessionDatabase
+    let padRecord = SessionRecord(
+      id: "sess-pad",
+      workspacePath: tempDir.path,
+      title: "Padding test",
+      model: "mock-local",
+      reasoningTier: "standard",
+      createdAt: Date(),
+      updatedAt: Date(),
+      cumulativeUsage: TokenUsage(promptTokens: 20, completionTokens: 30),
+      messageCount: 2
+    )
+    let padMessages = [
+      ChatMessage(role: .user, content: "Pad me"),
+      ChatMessage(role: .assistant, content: "Padded response"),
+    ]
+    try db.saveSession(padRecord, messages: padMessages)
+
+    let client = MockLocalModel()
+    let registry = ToolRegistry.createDefault()
+    let loop = AgentLoop(context: context, registry: registry, client: client)
+    let runner = AgentRunner(client: client, registry: registry, loop: loop)
+    let mcpManager = MCPManager()
+    var mcpResolution = MCPConfigurationResolution()
+    var mcpStatuses: [MCPServerStatus] = []
+
+    let res = await SlashCommandDispatcher.dispatch(
+      "/resume latest",
+      session: session,
+      runner: runner,
+      workspaceURL: tempDir,
+      skillRegistry: skillRegistry,
+      agentsContext: nil,
+      basePrompts: [],
+      mcpManager: mcpManager,
+      mcpResolution: &mcpResolution,
+      mcpStatuses: &mcpStatuses
+    )
+
+    #expect(res == .handled)
+    #expect(session.sessionId == "sess-pad")
+    #expect(!session.promptState.aboveLines.isEmpty)
+    let (rows, _) = TerminalWindow.size()
+    let headerRows = session.promptState.aboveLines.count
+    let expectedPadding = max(0, rows - headerRows - 4)
+    #expect(session.promptState.remainingBottomPadding == expectedPadding)
+    #expect(session.promptState.isCursorAboveBottomPadding == false)
   }
 }

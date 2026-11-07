@@ -213,7 +213,7 @@ struct InteractiveCommand: AsyncParsableCommand {
       }
     }
 
-    if isInteractive {
+    if isInteractive && !didResumeAtStartup {
       session.renderPrompt()
     }
 

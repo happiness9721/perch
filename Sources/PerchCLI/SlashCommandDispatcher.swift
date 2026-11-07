@@ -607,13 +607,16 @@ enum SlashCommandDispatcher {
     print("\u{001B}[2J\u{001B}[H", terminator: "")
     session.promptState = PromptRenderState()
 
+    let (rows, cols) = TerminalWindow.size()
+
     let isEn = (session.language?.lowercased().hasPrefix("en") == true)
     let bannerTitle = isEn ? "Resumed Session" : "已恢復 Session"
-    print("  ✔ [\(bannerTitle): \(record.title)]".bold.green)
-    print(
+    var outputLines: [String] = []
+    outputLines.append("  ✔ [\(bannerTitle): \(record.title)]".bold.green)
+    outputLines.append(
       "     ID: \(record.id) | Messages: \(record.messageCount) | Cumulative: \(record.cumulativeUsage.totalTokens) tokens"
         .dim)
-    print()
+    outputLines.append("")
 
     // 回放最近 1~2 輪對話（至多最後 4 則非 system 訊息）
     let nonSystem = loadedMessages.filter { $0.role != .system }
@@ -621,17 +624,34 @@ enum SlashCommandDispatcher {
     for msg in replayMessages {
       switch msg.role {
       case .user:
-        print("❯ \(msg.content)".cyan)
+        outputLines.append("❯ \(msg.content)".cyan)
       case .assistant:
         let rendered = MarkdownRenderer.render(msg.content)
-        print(rendered)
+        outputLines.append(rendered)
       case .tool:
-        print("  ✔ tool output (\(msg.content.count) chars)".dim)
+        outputLines.append("  ✔ tool output (\(msg.content.count) chars)".dim)
       default:
         break
       }
     }
-    print()
+    outputLines.append("")
+
+    for line in outputLines {
+      print(line)
+      session.promptState.recordOutput(line, cols: cols)
+    }
+
+    if session.isInteractive {
+      let headerRows = session.promptState.aboveLines.count
+      let initialPromptRows = 4
+      let padding = max(0, rows - headerRows - initialPromptRows)
+      for _ in 0..<padding {
+        print()
+      }
+      session.promptState.remainingBottomPadding = padding
+      session.promptState.isCursorAboveBottomPadding = false
+    }
+
     session.renderPrompt()
   }
 }
