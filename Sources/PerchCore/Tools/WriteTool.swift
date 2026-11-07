@@ -44,7 +44,7 @@ public struct WriteTool: AgentTool {
       return .failure("Unable to encode content as UTF-8.")
     }
 
-    // C1, C2, I2, M6: 透過 SafePathResolver 驗證受保護路徑、逐層解析不存在路徑之 Symlink，並以 O_NOFOLLOW 安全寫入
+    // 透過 SafePathResolver 驗證受保護路徑、逐層解析不存在路徑之 Symlink，並以 O_NOFOLLOW 安全寫入
     do {
       try context.pathResolver.writeRegularFileSafely(
         path: path,

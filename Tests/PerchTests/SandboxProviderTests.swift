@@ -173,10 +173,10 @@ struct SandboxProviderTests {
       }
       let profile = sandboxed.arguments[pIndex + 1]
 
-      // H7: 阻擋網路外洩與連線
+      // 阻擋網路外洩與連線
       #expect(profile.contains("(deny network*)"))
 
-      // C4/H1/H3: 阻擋危險 Mach 服務 (launchd, securityd/Keychain, pasteboard, AppleEvents, cfprefsd)
+      // 阻擋危險 Mach 服務 (launchd, securityd/Keychain, pasteboard, AppleEvents, cfprefsd)
       #expect(profile.contains("com.apple.SecurityServer"))
       #expect(profile.contains("com.apple.securityd"))
       #expect(profile.contains("com.apple.pasteboard.1"))
@@ -185,10 +185,10 @@ struct SandboxProviderTests {
       #expect(profile.contains("com.apple.cfprefsd.daemon"))
       #expect(profile.contains("com.apple.cfprefsd.agent"))
 
-      // H6: 阻擋讀取其他行程資訊
+      // 阻擋讀取其他行程資訊
       #expect(profile.contains("(deny process-info*"))
 
-      // H4/H5/I1: 不得開放整個 /var/folders 或 /tmp 寫入，也不得開放 ~/Library/Caches 讀取
+      // 不得開放整個 /var/folders 或 /tmp 寫入，也不得開放 ~/Library/Caches 讀取
       #expect(!profile.contains("(allow file-write* (subpath \"/var/folders\"))"))
       #expect(!profile.contains("(allow file-write* (subpath \"/private/var/folders\"))"))
       #expect(!profile.contains("(allow file-write* (subpath \"/tmp\"))"))
@@ -196,7 +196,7 @@ struct SandboxProviderTests {
       #expect(!profile.contains("Library/Caches"))
       #expect(!profile.contains("(allow file-write* (literal \"/dev/tty\"))"))
 
-      // I2/H8: 保護 Workspace 內的 .git, .vscode, .envrc, .env
+      // 保護 Workspace 內的 .git, .vscode, .envrc, .env
       #expect(profile.contains(".git"))
       #expect(profile.contains(".envrc"))
       #expect(profile.contains(".env"))
@@ -270,7 +270,7 @@ struct SandboxProviderTests {
       }
     }
 
-    @Test("❌ M2: macOS Seatbelt 正確跳脫包含引號或反斜線的路徑，防止 SBPL 注入")
+    @Test("❌ macOS Seatbelt 正確跳脫包含引號或反斜線的路徑，防止 SBPL 注入")
     func testMacOSSeatbeltEscapesSBPLSpecialCharacters() throws {
       let base = try createTempWorkspace()
       defer { cleanup(at: base) }
@@ -288,7 +288,7 @@ struct SandboxProviderTests {
   #endif
 
   @Test(
-    "✅ C5: Linux Bubblewrap 啟用完整 Namespace 隔離 (--unshare-all, --new-session, --cap-drop ALL, --clearenv)"
+    "✅ Linux Bubblewrap 啟用完整 Namespace 隔離 (--unshare-all, --new-session, --cap-drop ALL, --clearenv)"
   )
   func testLinuxBubblewrapCommandWrapping() throws {
     let workspace = try createTempWorkspace()
@@ -309,7 +309,7 @@ struct SandboxProviderTests {
     #expect(sandboxed.arguments.contains("--clearenv"))
   }
 
-  @Test("❌ C6: PassthroughSandboxProvider 預設標記為非安全沙盒，未授權時拒絕在 BashTool 執行")
+  @Test("❌ PassthroughSandboxProvider 預設標記為非安全沙盒，未授權時拒絕在 BashTool 執行")
   func testPassthroughSandboxRequiresExplicitOptIn() async throws {
     let workspace = try createTempWorkspace()
     defer { cleanup(at: workspace) }

@@ -6,7 +6,7 @@ import Foundation
   import Glibc
 #endif
 
-/// I4: 過濾工具輸出中的危險終端機控制序列（如 OSC 52 剪貼簿注入、畫面覆寫 CSI 控制碼與原始控制字元）
+/// 過濾工具輸出中的危險終端機控制序列（如 OSC 52 剪貼簿注入、畫面覆寫 CSI 控制碼與原始控制字元）
 public enum TerminalOutputSanitizer {
   public static func sanitize(_ input: String) -> String {
     guard !input.isEmpty else { return input }
@@ -17,7 +17,7 @@ public enum TerminalOutputSanitizer {
     var i = 0
     while i < scalars.count {
       let s = scalars[i]
-      // ESC (0x1B) 或 C1 CSI (0x9B) / OSC (0x9D)
+      // ESC (0x1B) 或 8-bit CSI (0x9B) / OSC (0x9D)
       if s.value == 0x1B {
         i += 1
         guard i < scalars.count else { break }
@@ -97,7 +97,7 @@ public struct BashTool: AgentTool {
     self.maxOutputBytes = maxOutputBytes
   }
 
-  /// C3: 建立最小化、經過淨化的環境變數白名單，徹底移除 API Keys、SSH_AUTH_SOCK 等宿主機敏感資訊
+  /// 建立最小化、經過淨化的環境變數白名單，徹底移除 API Keys、SSH_AUTH_SOCK 等宿主機敏感資訊
   public static func sanitizedEnvironment(for workspaceURL: URL) -> [String: String] {
     let wsPath = workspaceURL.standardizedFileURL.path
     let tmpDir = ProcessInfo.processInfo.environment["TMPDIR"] ?? wsPath
@@ -140,7 +140,7 @@ public struct BashTool: AgentTool {
       return .failure("Missing required argument: 'command'")
     }
 
-    // C6: Fail-closed — 若 SandboxProvider 未強制啟用 OS 沙盒，且未明確授權無沙盒執行，立即拋出安全錯誤
+    // Fail-closed：若 SandboxProvider 未強制啟用 OS 沙盒，且未明確授權無沙盒執行，立即拋出安全錯誤
     // 當 context.useSandboxedBash 為 false 時（使用者在 settings 關閉沙盒 Bash），允許無沙盒執行。
     let effectiveProvider: any SandboxProvider =
       context.useSandboxedBash
@@ -172,10 +172,10 @@ public struct BashTool: AgentTool {
     process.arguments = sandboxed.arguments
     process.currentDirectoryURL = context.workspaceURL
 
-    // C3: 強制淨化環境變數
+    // 強制淨化環境變數
     process.environment = Self.sanitizedEnvironment(for: context.workspaceURL)
 
-    // M3: 將 standardInput 綁定至 /dev/null，防止背景行程搶讀使用者終端機輸入
+    // 將 standardInput 綁定至 /dev/null，防止背景行程搶讀使用者終端機輸入
     if let devNull = FileHandle(forReadingAtPath: "/dev/null") {
       process.standardInput = devNull
     }
@@ -185,7 +185,7 @@ public struct BashTool: AgentTool {
     process.standardOutput = stdoutPipe
     process.standardError = stderrPipe
 
-    // M4: 非同步讀取 Pipe 避免 >64KB Buffer 死結，並限制最大輸出上限防 DoS
+    // 非同步讀取 Pipe 避免 >64KB Buffer 死結，並限制最大輸出上限防 DoS
     let stdoutBuffer = PipeBuffer(limit: maxOutputBytes)
     let stderrBuffer = PipeBuffer(limit: maxOutputBytes)
 
@@ -212,7 +212,7 @@ public struct BashTool: AgentTool {
     let childPid = process.processIdentifier
     context.debugLogger?.log("BashTool: spawned child process PID \(childPid)", category: "bash")
 
-    // 嘗試將子行程放入獨立 Process Group，以便逾時或結束時清理整個行程樹 (M4 / H6)
+    // 嘗試將子行程放入獨立 Process Group，以便逾時或結束時清理整個行程樹
     setpgid(childPid, childPid)
 
     let startTime = Date()
@@ -221,7 +221,7 @@ public struct BashTool: AgentTool {
     var didTimeout = false
 
     while process.isRunning {
-      // M7: 支援取消 — 當任務被使用者透過 ESC 中斷時，立即終止子行程樹並拋出 CancellationError
+      // 支援取消：當任務被使用者透過 ESC 中斷時，立即終止子行程樹並拋出 CancellationError
       if Task.isCancelled {
         context.debugLogger?.log(
           "BashTool: cancelled! Terminating child PID \(childPid)...", category: "bash")
@@ -312,7 +312,7 @@ public struct BashTool: AgentTool {
       output += "\n[output truncated at \(maxOutputBytes) bytes]"
     }
 
-    // I4: 淨化終端機逸出序列
+    // 淨化終端機逸出序列
     let sanitized = TerminalOutputSanitizer.sanitize(output)
     var trimmed = sanitized.trimmingCharacters(in: .whitespacesAndNewlines)
 

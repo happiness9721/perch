@@ -92,7 +92,7 @@ struct SafePathResolverTests {
     }
   }
 
-  @Test("❌ C1: 阻擋透過指向外部目錄的 Symlink 加上多層不存在子目錄逃逸")
+  @Test("❌ 阻擋透過指向外部目錄的 Symlink 加上多層不存在子目錄逃逸")
   func testBlockMultiLevelNonExistentSymlinkEscape() throws {
     let env = try createTestEnvironment()
     defer { cleanup(at: env.workspaceURL.deletingLastPathComponent()) }
@@ -108,7 +108,7 @@ struct SafePathResolverTests {
     }
   }
 
-  @Test("❌ H8/I2: 阻擋寫入受保護路徑 (.git, .vscode, .envrc, .env)")
+  @Test("❌ 阻擋寫入受保護路徑 (.git, .vscode, .envrc, .env)")
   func testBlockProtectedPathModification() throws {
     let env = try createTestEnvironment()
     defer { cleanup(at: env.workspaceURL.deletingLastPathComponent()) }
@@ -147,7 +147,7 @@ struct SafePathResolverTests {
     }
   }
 
-  @Test("❌ H8: 阻擋讀取機密環境檔 (.env) 與包含憑證之設定，但允許範本檔")
+  @Test("❌ 阻擋讀取機密環境檔 (.env) 與包含憑證之設定，但允許範本檔")
   func testBlockSensitiveFileRead() throws {
     let env = try createTestEnvironment()
     defer { cleanup(at: env.workspaceURL.deletingLastPathComponent()) }

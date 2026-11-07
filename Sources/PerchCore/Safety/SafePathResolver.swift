@@ -9,7 +9,7 @@ import Foundation
 public struct SafePathResolver: Sendable {
   public let workspaceURL: URL
 
-  /// 受保護之不可寫入目錄/檔案名稱（防範延遲執行注入 I2：git hooks, IDE tasks, direnv 等）
+  /// 受保護之不可寫入目錄/檔案名稱（防範延遲執行注入：git hooks, IDE tasks, direnv 等）
   public static let protectedWriteComponentNames: Set<String> = [
     ".git",
     ".vscode",
@@ -30,7 +30,7 @@ public struct SafePathResolver: Sendable {
     ".schema",
   ]
 
-  /// 禁止讀取之高風險機密檔名或副檔名（H8）
+  /// 禁止讀取之高風險機密檔名或副檔名
   public static let blockedSecretFileNames: Set<String> = [
     "id_rsa",
     "id_ed25519",
@@ -54,7 +54,7 @@ public struct SafePathResolver: Sendable {
     self.workspaceURL = workspaceURL.standardizedFileURL.resolvingSymlinksInPath()
   }
 
-  /// 安全解析路徑，嚴格防範目錄穿越、多層不存在目錄之 Symlink 逃逸 (C1) 與外部存取
+  /// 安全解析路徑，嚴格防範目錄穿越、多層不存在目錄之 Symlink 逃逸與外部存取
   /// - Parameter path: 相對路徑或絕對路徑字串
   /// - Returns: 通過安全驗證的標準化檔案 URL
   public func resolve(path: String) throws -> URL {
@@ -90,7 +90,7 @@ public struct SafePathResolver: Sendable {
       }
     }
 
-    // C1 修復：從 Workspace 根目錄開始，逐層檢查每一個已存在的路徑前綴（含末端本身為 symlink 之情況）
+    // 從 Workspace 根目錄開始，逐層檢查每一個已存在的路徑前綴（含末端本身為 symlink 之情況）
     // 因為 URL.resolvingSymlinksInPath() 在目標或中間層不存在時不會解析上層 symlink。
     let relativeSuffix = String(standardizedURL.path.dropFirst(normalizedWorkspacePath.count))
     let subComponents = relativeSuffix.split(separator: "/", omittingEmptySubsequences: true).map(
@@ -122,7 +122,7 @@ public struct SafePathResolver: Sendable {
     return URL(fileURLWithPath: finalResolvedPath)
   }
 
-  /// 解析讀取路徑，額外攔截 Workspace 內的機密憑證檔案 (H8: .env, 私鑰等)
+  /// 解析讀取路徑，額外攔截 Workspace 內的機密憑證檔案（如 .env、私鑰等）
   public func resolveForRead(path: String) throws -> URL {
     let resolvedURL = try resolve(path: path)
     let components = relativeComponents(for: resolvedURL)
@@ -141,7 +141,7 @@ public struct SafePathResolver: Sendable {
     return resolvedURL
   }
 
-  /// 解析寫入路徑，額外攔截延遲執行注入目標 (I2: .git, .vscode, .envrc 等) 與機密檔 (.env)
+  /// 解析寫入路徑，額外攔截延遲執行注入目標（如 .git、.vscode、.envrc 等）與機密檔 (.env)
   public func resolveForWrite(path: String) throws -> URL {
     let resolvedURL = try resolve(path: path)
     let components = relativeComponents(for: resolvedURL)
@@ -158,7 +158,7 @@ public struct SafePathResolver: Sendable {
     return resolvedURL
   }
 
-  // MARK: - Low-Level File Descriptor Safety (C2 TOCTOU, M5 FIFO/Size, M6 Hardlink)
+  // MARK: - Low-Level File Descriptor Safety
 
   /// 安全讀取一般檔案：使用 O_NOFOLLOW 開啟並透過 fstat 驗證一般檔案、nlink == 1 與檔案大小上限
   public func readRegularFileSafely(
@@ -181,17 +181,17 @@ public struct SafePathResolver: Sendable {
       throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
     }
 
-    // M5: 僅允許一般檔案 (S_IFREG)，拒絕 FIFO / Socket / Device / Directory
+    // 僅允許一般檔案 (S_IFREG)，拒絕 FIFO / Socket / Device / Directory
     if (st.st_mode & S_IFMT) != S_IFREG {
       throw SecurityError.irregularFileBlocked(path: path)
     }
 
-    // M6: 拒絕 nlink > 1 的硬連結檔案，防止透過硬連結讀取 Workspace 外部機密
+    // 拒絕 nlink > 1 的硬連結檔案，防止透過硬連結讀取 Workspace 外部機密
     if st.st_nlink > 1 {
       throw SecurityError.hardlinkBlocked(path: path, linkCount: Int(st.st_nlink))
     }
 
-    // M5: 檢查檔案大小上限
+    // 檢查檔案大小上限
     let fileSize = Int(st.st_size)
     if fileSize > maxBytes {
       throw SecurityError.fileTooLarge(path: path, sizeBytes: fileSize, limitBytes: maxBytes)
@@ -225,7 +225,7 @@ public struct SafePathResolver: Sendable {
     return data
   }
 
-  /// 安全寫入一般檔案：逐層確保父目錄無 Symlink 逃逸，並以 O_NOFOLLOW 檢查既有目標不為 Symlink 或多重硬連結 (C1, C2, M6)
+  /// 安全寫入一般檔案：逐層確保父目錄無 Symlink 逃逸，並以 O_NOFOLLOW 檢查既有目標不為 Symlink 或多重硬連結
   public func writeRegularFileSafely(
     path: String,
     data: Data,

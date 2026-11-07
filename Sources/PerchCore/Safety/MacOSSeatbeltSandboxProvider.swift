@@ -19,7 +19,7 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
 
   public init() {}
 
-  /// 跳脫 SBPL 字串常數中的特殊字元，防止路徑中含有 `"` 或 `\` 造成 SBPL 注入 (M2)
+  /// 跳脫 SBPL 字串常數中的特殊字元，防止路徑中含有 `"` 或 `\` 造成 SBPL 注入
   public static func escapeSBPLString(_ value: String) -> String {
     var result = ""
     result.reserveCapacity(value.count)
@@ -62,7 +62,7 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
     let homeURL = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
     let homePath = homeURL.path
 
-    // 同時涵蓋標準化路徑、realpath 與 /System/Volumes/Data firmlink (M7)
+    // 同時涵蓋標準化路徑、realpath 與 /System/Volumes/Data firmlink
     var workspacePaths = [standardizedWorkspace]
     #if canImport(Darwin)
       var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
@@ -195,7 +195,7 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
       "(allow file-read* file-write* (subpath \"\(Self.escapeSBPLString($0))\"))"
     }.joined(separator: "\n")
 
-    // I2: 保護 Workspace 內的延遲執行與設定檔 (.git/hooks, .git/config, .vscode, .idea, .github, .husky, .envrc, .perch)
+    // 保護 Workspace 內的延遲執行與設定檔 (.git/hooks, .git/config, .vscode, .idea, .github, .husky, .envrc, .perch)
     // 注意：放行 .git 其餘目錄與檔案（如 .git/index.lock, .git/objects, .git/refs），允許正常的 git 指令運作
     let protectedWriteClauses = workspacePaths.map { ws -> String in
       let esc = Self.escapeSBPLRegex(ws)
@@ -203,7 +203,7 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
         "(deny file-write* (regex #\"^\(esc)/(.*/)?(\\.git/(hooks|config)|\\.vscode|\\.idea|\\.github|\\.husky|\\.envrc|\\.perch)(/.*)?$\"))"
     }.joined(separator: "\n")
 
-    // H8: 阻擋讀取或寫入 Workspace 內的 .env 機密檔（放行 .env.example 等範本）与私鑰
+    // 阻擋讀取或寫入 Workspace 內的 .env 機密檔（放行 .env.example 等範本）與私鑰
     let envProtectionClauses = workspacePaths.map { ws -> String in
       let esc = Self.escapeSBPLRegex(ws)
       return """
@@ -216,16 +216,16 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
       (version 1)
       (allow default)
 
-      ;; H7: 嚴禁一切外部與本機網路連線，杜絕資料外洩與 SSRF
+      ;; 嚴禁一切外部與本機網路連線，杜絕資料外洩與 SSRF
       (deny network*)
 
-      ;; H6: 嚴禁讀取或發送訊號給沙盒外的其他行程
+      ;; 嚴禁讀取或發送訊號給沙盒外的其他行程
       (deny process-info*)
       (allow process-info* (target same-sandbox))
       (deny signal)
       (allow signal (target same-sandbox))
 
-      ;; C4 / H1 / H3 / I3: 封鎖可用於逃逸沙盒、讀取 Keychain、剪貼簿與竄改系統設定的 Mach / XPC 服務
+      ;; 封鎖可用於逃逸沙盒、讀取 Keychain、剪貼簿與竄改系統設定的 Mach / XPC 服務
       (deny mach-lookup
         (global-name "com.apple.SecurityServer")
         (global-name "com.apple.securityd")
@@ -242,7 +242,7 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
         (global-name "com.apple.distributed_notifications@Uv3")
         (global-name-prefix "com.apple.containermanagerd"))
 
-      ;; 寫入權限防護 (I1, I4)：預設拒絕所有寫入，僅開放 Workspace 與必要虛設裝置 (移除 /tmp, /var/folders, /dev/tty)
+      ;; 寫入權限防護：預設拒絕所有寫入，僅開放 Workspace 與必要虛設裝置 (移除 /tmp, /var/folders, /dev/tty)
       (deny file-write*)
       \(allowWriteClauses)
       \(userDarwinClauses)
@@ -250,7 +250,7 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
       (allow file-write* (literal "/dev/zero"))
       (allow file-write* (literal "/dev/dtracehelper"))
 
-      ;; 讀取與列表權限防護 (H4, H5, M7)：阻擋 Home、外接磁碟 (/Volumes)、使用者暫存 (/var/folders, /tmp) 等外部路徑
+      ;; 讀取與列表權限防護：阻擋 Home、外接磁碟 (/Volumes)、使用者暫存 (/var/folders, /tmp) 等外部路徑
       \(denyHomeReadClauses)
       (deny file-read*
         (subpath "/Users")
@@ -282,7 +282,7 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
       \(ancestorMetadataClauses)
       \(gitConfigMetadataClauses)
 
-      ;; I2 / H8: 保護 Workspace 內敏感憑證與延遲執行路徑 (.git, .vscode, .envrc, .env)
+      ;; 保護 Workspace 內敏感憑證與延遲執行路徑 (.git, .vscode, .envrc, .env)
       \(protectedWriteClauses)
       \(envProtectionClauses)
       """

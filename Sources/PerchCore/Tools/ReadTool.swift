@@ -90,7 +90,7 @@ public struct ReadTool: AgentTool {
       return sliceLines(text: text, startLine: startLine, endLine: endLine)
     }
 
-    // C1, C2, H8, M5, M6: 先驗證讀取安全規則，並使用 O_NOFOLLOW + fstat 安全讀取一般檔案
+    // 先驗證讀取安全規則，並使用 O_NOFOLLOW + fstat 安全讀取一般檔案
     let fileURL: URL
     do {
       fileURL = try context.pathResolver.resolveForRead(path: path)

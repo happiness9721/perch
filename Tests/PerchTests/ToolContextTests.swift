@@ -34,7 +34,7 @@ struct ToolContextTests {
   }
 
   @Test(
-    "❌ M1: 阻擋將 $HOME 之祖先目錄 (/Users, /home) 或敏感子目錄 (~/.ssh, ~/Library) 與共享系統目錄 (/tmp, /Volumes) 設為 Workspace"
+    "❌ 阻擋將 $HOME 之祖先目錄 (/Users, /home) 或敏感子目錄 (~/.ssh, ~/Library) 與共享系統目錄 (/tmp, /Volumes) 設為 Workspace"
   )
   func testBlockDangerousAncestorsAndSensitiveSubtrees() {
     let home = FileManager.default.homeDirectoryForCurrentUser

@@ -232,12 +232,12 @@ struct ToolsTests {
     #expect(result.output.contains("Hello from Perch Bash"))
   }
 
-  // MARK: - 資安強化測試 (C1, C2, C3, H8, I2, I4, M4, M5, M6)
+  // MARK: - 資安強化測試
 
-  @Test("❌ C1: WriteFileTool 阻擋透過 Symlink 目錄加上多層不存在子目錄寫出 Workspace")
+  @Test("❌ WriteFileTool 阻擋透過 Symlink 目錄加上多層不存在子目錄寫出 Workspace")
   func testWriteFileToolBlocksMultiLevelSymlinkEscape() async throws {
     let baseDir = FileManager.default.temporaryDirectory
-      .appendingPathComponent("perch_c1_\(UUID().uuidString)")
+      .appendingPathComponent("perch_symlink_deep_\(UUID().uuidString)")
     let workspaceDir = baseDir.appendingPathComponent("ws")
     let outsideDir = baseDir.appendingPathComponent("outside")
     try FileManager.default.createDirectory(at: workspaceDir, withIntermediateDirectories: true)
@@ -261,10 +261,10 @@ struct ToolsTests {
     #expect(!FileManager.default.fileExists(atPath: escapedFile.path))
   }
 
-  @Test("❌ M6: ViewFileTool 與 WriteFileTool 阻擋讀取或寫入多重硬連結 (Hardlink nlink > 1)")
+  @Test("❌ ViewFileTool 與 WriteFileTool 阻擋讀取或寫入多重硬連結 (Hardlink nlink > 1)")
   func testToolsBlockHardlinkedFiles() async throws {
     let baseDir = FileManager.default.temporaryDirectory
-      .appendingPathComponent("perch_m6_\(UUID().uuidString)")
+      .appendingPathComponent("perch_hardlink_\(UUID().uuidString)")
     let workspaceDir = baseDir.appendingPathComponent("ws")
     let outsideDir = baseDir.appendingPathComponent("outside")
     try FileManager.default.createDirectory(at: workspaceDir, withIntermediateDirectories: true)
@@ -290,7 +290,7 @@ struct ToolsTests {
     }
   }
 
-  @Test("❌ M5: ViewFileTool 拒絕非一般檔案 (FIFO / 裝置節點) 與超大檔案")
+  @Test("❌ ViewFileTool 拒絕非一般檔案 (FIFO / 裝置節點) 與超大檔案")
   func testViewFileToolBlocksFIFOAndOversizedFiles() async throws {
     let (context, tempURL) = try createTestContext()
     defer { cleanup(at: tempURL) }
@@ -303,7 +303,7 @@ struct ToolsTests {
     }
   }
 
-  @Test("❌ H8/I2: ViewFileTool 阻擋讀取 .env，WriteFileTool 阻擋寫入 .git/hooks 與 .envrc，但允許寫入 AGENTS.md")
+  @Test("❌ ViewFileTool 阻擋讀取 .env，WriteFileTool 阻擋寫入 .git/hooks 與 .envrc，但允許寫入 AGENTS.md")
   func testToolsEnforceProtectedAndSensitiveFileRules() async throws {
     let (context, tempURL) = try createTestContext()
     defer { cleanup(at: tempURL) }
@@ -337,7 +337,7 @@ struct ToolsTests {
     #expect(agentsResult.success)
   }
 
-  @Test("✅ C3: BashTool 淨化環境變數，不洩漏宿主機 API Keys 或 SSH_AUTH_SOCK")
+  @Test("✅ BashTool 淨化環境變數，不洩漏宿主機 API Keys 或 SSH_AUTH_SOCK")
   func testBashToolSanitizesEnvironment() async throws {
     setenv("OPENAI_API_KEY", "sk-super-secret-host-key", 1)
     setenv("SSH_AUTH_SOCK", "/private/tmp/host_ssh_agent.sock", 1)
@@ -364,7 +364,7 @@ struct ToolsTests {
     #expect(!result.output.contains("SSH_AUTH_SOCK"))
   }
 
-  @Test("✅ M4: BashTool 支援執行逾時 (Timeout) 並終止子行程群組")
+  @Test("✅ BashTool 支援執行逾時 (Timeout) 並終止子行程群組")
   func testBashToolTimeoutAndProcessGroupCleanup() async throws {
     let tempURL = FileManager.default.temporaryDirectory
       .appendingPathComponent("perch_timeout_\(UUID().uuidString)")
@@ -430,7 +430,7 @@ struct ToolsTests {
     #expect(elapsed2 < .seconds(2))
   }
 
-  @Test("✅ I4: 工具輸出自動過濾危險終端機逸出序列 (OSC / CSI 控制碼)")
+  @Test("✅ 工具輸出自動過濾危險終端機逸出序列 (OSC / CSI 控制碼)")
   func testBashToolSanitizesTerminalEscapeSequences() async throws {
     let tempURL = FileManager.default.temporaryDirectory
       .appendingPathComponent("perch_ansi_\(UUID().uuidString)")

@@ -23,7 +23,7 @@ public struct ToolContext: Sendable {
     let homePath = FileManager.default.homeDirectoryForCurrentUser
       .standardizedFileURL.resolvingSymlinksInPath().path
 
-    // M1 強化：
+    // 危險根目錄防護：
     // 1. 禁止將系統根目錄、$HOME 或 $HOME 之任何祖先目錄 (例如 /Users, /home, /System/Volumes/Data) 設為 Workspace
     if path == "/" || path == homePath || homePath.hasPrefix(path + "/") {
       throw SecurityError.dangerousWorkspaceRoot(path: path)

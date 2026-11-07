@@ -29,12 +29,12 @@ public struct LinuxBubblewrapSandboxProvider: SandboxProvider {
     let binaryPath = resolvedExecutablePath ?? "/usr/bin/bwrap"
     let executableURL = URL(fileURLWithPath: binaryPath)
 
-    // C5 修復：
+    // 啟用嚴格的 Namespace 與權限隔離：
     // - 加入 --unshare-all (隔離 user, ipc, pid, net, uts, cgroup namespaces，阻擋 /proc/<host-pid> 逃逸與網路外洩)
-    // - 加入 --new-session (防範 TIOCSTI 終端機按鍵注入 CVE-2017-5226)
+    // - 加入 --new-session (防範 TIOCSTI 終端機按鍵注入)
     // - 加入 --cap-drop ALL (移除所有 Linux capabilities)
-    // - 加入 --clearenv 與明確白名單環境變數 (防範環境變數機密外洩 C3)
-    // - 以 --tmpfs 遮蔽 /home, /root, /tmp, /var/tmp, /run, /var/run, /mnt, /media, /srv (防範 Docker/D-Bus/SSH socket 逃逸 H2/H5)
+    // - 加入 --clearenv 與明確白名單環境變數 (防範環境變數機密外洩)
+    // - 以 --tmpfs 遮蔽 /home, /root, /tmp, /var/tmp, /run, /var/run, /mnt, /media, /srv (防範 Docker/D-Bus/SSH socket 逃逸)
     var arguments: [String] = [
       "--unshare-all",
       "--new-session",
@@ -64,7 +64,7 @@ public struct LinuxBubblewrapSandboxProvider: SandboxProvider {
       "--chdir", canonicalWorkspace,
     ]
 
-    // I2: 若 Workspace 內存在受保護的延遲執行路徑 (.git/hooks, .git/config, .vscode 等)，將其覆蓋掛載為唯讀
+    // 若 Workspace 內存在受保護的延遲執行路徑 (.git/hooks, .git/config, .vscode 等)，將其覆蓋掛載為唯讀
     // 注意：放行 .git 其餘檔案（如 .git/index.lock, .git/objects），允許正常的 git 指令運作
     var protectedPaths: [String] = []
     let gitURL = URL(fileURLWithPath: canonicalWorkspace).appendingPathComponent(".git")
