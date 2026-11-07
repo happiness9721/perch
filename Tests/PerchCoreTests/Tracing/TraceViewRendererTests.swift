@@ -13,7 +13,7 @@ struct TraceViewRendererTests {
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
     // 建立空的 latest.jsonl 軟連結（或直接不建立，測試不存在時的行為）
-    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    let logsDir = tempDir.appendingPathComponent(".perch/tracing")
     try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
 
     let renderer = TraceViewRenderer(workspaceURL: tempDir)
@@ -32,7 +32,7 @@ struct TraceViewRendererTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    let logsDir = tempDir.appendingPathComponent(".perch/tracing")
     try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
 
     // 建立 session 日誌
@@ -74,7 +74,7 @@ struct TraceViewRendererTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    let logsDir = tempDir.appendingPathComponent(".perch/tracing")
     try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
 
     // 建立 debug log
@@ -110,7 +110,7 @@ struct TraceViewRendererTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    // 不建立 .perch/logs 目錄
+    // 不建立 .perch/tracing 目錄
     let renderer = TraceViewRenderer(workspaceURL: tempDir)
 
     #expect(throws: TraceViewRendererError.self) {
@@ -125,7 +125,7 @@ struct TraceViewRendererTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    let logsDir = tempDir.appendingPathComponent(".perch/tracing")
     try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
 
     let sessionLog = logsDir.appendingPathComponent("trace_20261105_000000.jsonl")
@@ -159,7 +159,7 @@ struct TraceViewRendererTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    let logsDir = tempDir.appendingPathComponent(".perch/tracing")
     try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
 
     // 建立一個 trace event
@@ -201,7 +201,7 @@ struct TraceViewRendererTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    let logsDir = tempDir.appendingPathComponent(".perch/tracing")
     try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
 
     let sessionLog = logsDir.appendingPathComponent("trace_20261105_000000.jsonl")
@@ -256,7 +256,7 @@ struct TraceViewRendererTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    let logsDir = tempDir.appendingPathComponent(".perch/tracing")
     try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
 
     let sessionLog = logsDir.appendingPathComponent("trace_20261105_000000.jsonl")
@@ -291,7 +291,7 @@ struct TraceViewRendererTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    let logsDir = tempDir.appendingPathComponent(".perch/tracing")
     try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
 
     let sessionLog = logsDir.appendingPathComponent("trace_20261105_000000.jsonl")
@@ -320,7 +320,7 @@ struct TraceViewRendererTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    let logsDir = tempDir.appendingPathComponent(".perch/tracing")
     try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
 
     let sessionLog = logsDir.appendingPathComponent("trace_20261105_000000.jsonl")
@@ -347,7 +347,7 @@ struct TraceViewRendererTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logsDir = tempDir.appendingPathComponent(".perch/logs")
+    let logsDir = tempDir.appendingPathComponent(".perch/tracing")
     try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
 
     let sessionLog = logsDir.appendingPathComponent("trace_20261105_000000.jsonl")

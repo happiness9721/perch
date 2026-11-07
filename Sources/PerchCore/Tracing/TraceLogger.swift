@@ -22,7 +22,7 @@ public final class TraceLogger: @unchecked Sendable {
   }
 
   public var relativeLatestLogPath: String {
-    ".perch/logs/latest.jsonl"
+    ".perch/tracing/latest.jsonl"
   }
 
   public init(
@@ -32,7 +32,7 @@ public final class TraceLogger: @unchecked Sendable {
   ) {
     self.workspaceURL = workspaceURL
     self._isEnabled = isEnabled
-    self.logsDirectoryURL = workspaceURL.appendingPathComponent(".perch/logs")
+    self.logsDirectoryURL = workspaceURL.appendingPathComponent(".perch/tracing")
 
     let formatter = DateFormatter()
     formatter.dateFormat = "yyyyMMdd_HHmmss"
@@ -157,7 +157,7 @@ public final class TraceLogger: @unchecked Sendable {
     writeLine(entry)
   }
 
-  /// 清除 Workspace 內所有追蹤日誌（包含 .perch/logs 目錄與 latest.jsonl 連結）。
+  /// 清除 Workspace 內所有追蹤日誌（包含 .perch/tracing 目錄與 latest.jsonl 連結）。
   /// 若日誌目錄不存在，則靜默忽略，不拋出錯誤。
   public func clearAllLogs() throws {
     lock.withLock {

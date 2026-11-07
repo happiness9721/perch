@@ -10,7 +10,7 @@ public enum TraceViewRendererError: Error, Equatable, Sendable {
   case htmlRenderingFailed(String)
 }
 
-/// 將 `.perch/logs/latest.jsonl` 與 `latest.log` 轉換為適合人類閱讀的 HTML，
+/// 將 `.perch/tracing/latest.jsonl` 與 `latest.log` 轉換為適合人類閱讀的 HTML，
 /// 並自動開啟預設瀏覽器。
 ///
 /// HTML 規格：
@@ -32,7 +32,7 @@ public final class TraceViewRenderer: @unchecked Sendable {
   ) {
     self.workspaceURL = workspaceURL.standardizedFileURL.resolvingSymlinksInPath()
     self.logsDirectoryURL =
-      (logsDirectoryURL ?? self.workspaceURL.appendingPathComponent(".perch/logs"))
+      (logsDirectoryURL ?? self.workspaceURL.appendingPathComponent(".perch/tracing"))
       .standardizedFileURL.resolvingSymlinksInPath()
     self.traceJSONLURL = self.logsDirectoryURL.appendingPathComponent("latest.jsonl")
     self.debugLogURL = self.logsDirectoryURL.appendingPathComponent("latest.log")
@@ -74,7 +74,7 @@ public final class TraceViewRenderer: @unchecked Sendable {
     // 產生 HTML 內容（trace 與 debug 分別置於各自 tab）
     let html = buildHTML(timeline: timeline, traceEvents: traceEvents, debugEvents: debugEvents)
 
-    // 寫入 HTML 檔案至 .perch/logs/trace_view_<timestamp>.html
+    // 寫入 HTML 檔案至 .perch/tracing/trace_view_<timestamp>.html
     let htmlFileName = "trace_view_\(fileNameTimestamp()).html"
     let htmlURL = logsDirectoryURL.appendingPathComponent(htmlFileName)
 

@@ -102,7 +102,7 @@ struct TracingTests {
     #expect(names.contains("/tracing off"))
   }
 
-  @Test("✅ TraceLogger 正確輸出結構化 JSONL 檔案至 .perch/logs/latest.jsonl (軟連結)")
+  @Test("✅ TraceLogger 正確輸出結構化 JSONL 檔案至 .perch/tracing/latest.jsonl (軟連結)")
   func testTraceLoggerWritesStructuredJSONL() throws {
     let tempDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("perch_trace_\(UUID().uuidString)")

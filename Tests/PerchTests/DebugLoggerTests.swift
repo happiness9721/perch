@@ -5,7 +5,7 @@ import Testing
 @Suite("除錯日誌功能測試 (DebugLogger)")
 struct DebugLoggerTests {
 
-  @Test("✅ DebugLogger 寫入 .log 副檔名日誌檔案至 .perch/logs/")
+  @Test("✅ DebugLogger 寫入 .log 副檔名日誌檔案至 .perch/tracing/")
   func testDebugLoggerWritesLogFile() throws {
     let tempDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("perch_debug_\(UUID().uuidString)")
