@@ -207,7 +207,19 @@ public enum PerchTheme {
     }
     let bottomMenuHeight = submenuLines.count
 
-    let currentHeight = topHeight + inputLines.count + bottomMenuHeight + 3
+    // 固定底部：根據終端機高度，確保輸入框區塊永遠位於畫面最下方
+    let inputBlockHeight = inputLines.count + 2  // 輸入框 + 上下分隔線
+    let statusBarHeight = 1  // 底部狀態列
+    let fixedBottomHeight = inputBlockHeight + statusBarHeight + bottomMenuHeight
+    let maxTopHeight = max(0, rows - fixedBottomHeight - 1)
+
+    // 若上方資訊超過可用空間，只保留最後幾行（最新內容），避免把輸入框往中間擠
+    if topHeight > maxTopHeight {
+      let drop = topHeight - maxTopHeight
+      topLines = Array(topLines.dropFirst(drop))
+    }
+
+    let currentHeight = topLines.count + inputLines.count + bottomMenuHeight + 3
 
     // 2. If previously rendered, move cursor up to the top of menu/prompt area
     if state.previousHeight > 0 {
@@ -215,18 +227,12 @@ public enum PerchTheme {
       TerminalWindow.moveCursorUp(linesUp)
       TerminalWindow.moveCursorToColumn(1)
 
-      // If top area shrunk (e.g. image attachment removed or collapsed), clear old top lines and shift down
-      let topShrink = state.previousTopHeight - topHeight
-      if topShrink > 0 {
-        for _ in 0..<topShrink {
-          print("\u{001B}[2K\u{001B}[1B", terminator: "")
-        }
-      }
-
-      // If bottom submenu shrunk, shift the prompt down so it remains anchored to the bottom!
-      let bottomShrink = state.previousBottomMenuHeight - bottomMenuHeight
-      if bottomShrink > 0 {
-        for _ in 0..<bottomShrink {
+      // 當內容縮減時（例如 Backspace 刪除換行、關閉選單、移除附件或執行完畢移除 Thinking 狀態）：
+      // 舊內容最上方的 shrink 行已不再需要，將其清除並將游標往下移，
+      // 確保新內容的底部依然貼齊終端機畫面最下方（底部錨定），且不會殘留舊分隔線或舊狀態！
+      let shrink = state.previousHeight - currentHeight
+      if shrink > 0 {
+        for _ in 0..<shrink {
           print("\u{001B}[2K\u{001B}[1B", terminator: "")
         }
       }
@@ -293,17 +299,6 @@ public enum PerchTheme {
     let spaceCount = max(1, cols - plainLeft.count - plainRight.count)
     let statusBar = leftStatus + String(repeating: " ", count: spaceCount) + rightStatus
     print("\u{001B}[2K" + statusBar, terminator: "")
-
-    // 9. If previousHeight was taller than currentHeight, clear trailing lines below status bar
-    let topShrink = max(0, state.previousTopHeight - topHeight)
-    let bottomShrink = max(0, state.previousBottomMenuHeight - bottomMenuHeight)
-    let linesBelow = (state.previousHeight - currentHeight) - topShrink - bottomShrink
-    if linesBelow > 0 {
-      for _ in 0..<linesBelow {
-        print("\u{001B}[1B\u{001B}[2K", terminator: "")
-      }
-      TerminalWindow.moveCursorUp(linesBelow)
-    }
     fflush(stdout)
 
     // 10. Move cursor back up to active input line
@@ -319,9 +314,9 @@ public enum PerchTheme {
     TerminalWindow.moveCursorToColumn(cursorColumn)
     fflush(stdout)
 
-    // 12. Update state
+    // 12. Update state (使用截斷後的 topLines.count，與實際渲染行數一致)
     state.previousHeight = currentHeight
-    state.previousTopHeight = topHeight
+    state.previousTopHeight = topLines.count
     state.previousBottomMenuHeight = bottomMenuHeight
     state.previousCursorLine = cursorLine
   }

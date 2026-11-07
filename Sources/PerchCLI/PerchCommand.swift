@@ -1810,6 +1810,8 @@ struct InteractiveCommand: AsyncParsableCommand {
 
           if submitted == "/clear" || submitted == "clear" {
             print("\u{001B}[2J\u{001B}[H", terminator: "")
+            // 重設渲染狀態，避免清除畫面後 renderPrompt 根據舊的 previousHeight 錯誤移動游標
+            session.promptState = PromptRenderState()
             PerchTheme.printHeader(
               workspacePath: context.workspaceURL.path,
               sandboxName: context.sandboxProvider.name
@@ -1820,10 +1822,11 @@ struct InteractiveCommand: AsyncParsableCommand {
             if !skillRegistry.skillIndices.isEmpty {
               print("  [Loaded \(skillRegistry.skillIndices.count) skills]".bold.cyan)
             }
-            if let clearMCPLine = MCPManager.formatHeaderSummary(
+            let clearMCPLine = MCPManager.formatHeaderSummary(
               statuses: mcpStatuses,
               untrustedWorkspaceCount: mcpResolution.untrustedWorkspaceConfigs.count
-            ) {
+            )
+            if let clearMCPLine {
               let hasIssue =
                 mcpStatuses.contains(where: { !$0.isConnected })
                 || !mcpResolution.untrustedWorkspaceConfigs.isEmpty
@@ -1831,6 +1834,16 @@ struct InteractiveCommand: AsyncParsableCommand {
             }
             if let lang = session.settings.language {
               print("  [Preferred language: \(lang)]".bold.magenta)
+            }
+            let (rows, _) = TerminalWindow.size()
+            var headerRows = 5
+            if agentsContext != nil { headerRows += 1 }
+            if !skillRegistry.skillIndices.isEmpty { headerRows += 1 }
+            if clearMCPLine != nil { headerRows += 1 }
+            if session.settings.language != nil { headerRows += 1 }
+            let clearPadding = max(0, rows - headerRows - 4)
+            for _ in 0..<clearPadding {
+              print()
             }
             session.renderPrompt()
             continue
