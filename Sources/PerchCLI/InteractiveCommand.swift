@@ -167,7 +167,8 @@ struct InteractiveCommand: AsyncParsableCommand {
       mcpStatuses: mcpStatuses,
       untrustedWorkspaceCount: mcpResolution.untrustedWorkspaceConfigs.count,
       language: settings.language,
-      padForInteractive: isInteractive
+      padForInteractive: isInteractive,
+      promptState: &session.promptState
     )
 
     let rawMode = TerminalRawMode()
@@ -200,19 +201,20 @@ struct InteractiveCommand: AsyncParsableCommand {
       displayPrompt: String? = nil,
       attachments: [Attachment] = []
     ) {
-      session.printSubmittedPrompt(displayPrompt ?? prompt, attachments: attachments)
-
       var isReadOnly = false
       var turnPrompt = prompt
       if turnPrompt.hasPrefix("/ask ") {
         isReadOnly = true
         turnPrompt = String(turnPrompt.dropFirst(5)).trimmingCharacters(in: .whitespaces)
       } else if turnPrompt == "/ask" {
+        session.printSubmittedPrompt(displayPrompt ?? prompt, attachments: attachments)
         session.printAbovePrompt(
           "  Usage: /ask <question> - Ask a question about the workspace without modifying any files (read-only mode)."
         )
         return
       }
+
+      session.printSubmittedPrompt(displayPrompt ?? prompt, attachments: attachments)
 
       session.isExecuting = true
       let readOnlyMode = isReadOnly
@@ -306,6 +308,8 @@ struct InteractiveCommand: AsyncParsableCommand {
               session.pendingAssistantMessage = true
 
             case .assistantMessage(let message):
+              spinner.stop()
+              session.executionStatus = nil
               let rendered = MarkdownRenderer.render(message)
               session.printAbovePrompt("\n" + rendered)
 
@@ -325,6 +329,9 @@ struct InteractiveCommand: AsyncParsableCommand {
             }
           }
         } catch {
+          spinner.stop()
+          session.isExecuting = false
+          session.executionStatus = nil
           // 使用者主動中斷（ESC / Ctrl+C）：key handler 已印出「Task interrupted by user」，
           // 此處不得再顯示「網路連線異常：cancelled」等重複錯誤。
           let isUserCancellation =
@@ -334,9 +341,6 @@ struct InteractiveCommand: AsyncParsableCommand {
             let friendly = FriendlyErrorFormatter.format(error)
             session.printAbovePrompt(PerchTheme.errorString(friendly))
           }
-          spinner.stop()
-          session.isExecuting = false
-          session.executionStatus = nil
         }
 
         runner.currentTurnTask = nil

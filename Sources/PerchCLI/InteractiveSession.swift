@@ -136,17 +136,19 @@ final class InteractiveSession: @unchecked Sendable {
     mcpStatuses: [MCPServerStatus],
     untrustedWorkspaceCount: Int,
     language: String?,
-    padForInteractive: Bool
+    padForInteractive: Bool,
+    promptState: inout PromptRenderState
   ) {
-    PerchTheme.printHeader(
+    let (rows, cols) = TerminalWindow.size()
+    var bannerLines = PerchTheme.headerLines(
       workspacePath: workspacePath,
       sandboxName: sandboxName
     )
     if agentsContext != nil {
-      print("  [Loaded AGENTS.md project instructions]".bold.green)
+      bannerLines.append("  [Loaded AGENTS.md project instructions]".bold.green)
     }
     if skillCount > 0 {
-      print("  [Loaded \(skillCount) skills]".bold.cyan)
+      bannerLines.append("  [Loaded \(skillCount) skills]".bold.cyan)
     }
     let mcpHeaderLine = MCPManager.formatHeaderSummary(
       statuses: mcpStatuses,
@@ -156,23 +158,26 @@ final class InteractiveSession: @unchecked Sendable {
       let hasIssue =
         mcpStatuses.contains(where: { !$0.isConnected })
         || untrustedWorkspaceCount > 0
-      print(hasIssue ? mcpHeaderLine.bold.yellow : mcpHeaderLine.bold.cyan)
+      bannerLines.append(hasIssue ? mcpHeaderLine.bold.yellow : mcpHeaderLine.bold.cyan)
     }
     if let lang = language {
-      print("  [Preferred language: \(lang)]".bold.magenta)
+      bannerLines.append("  [Preferred language: \(lang)]".bold.magenta)
+    }
+
+    for line in bannerLines {
+      print(line)
+      promptState.recordOutput(line, cols: cols)
     }
 
     if padForInteractive {
-      let (rows, _) = TerminalWindow.size()
-      var headerRows = 5
-      if agentsContext != nil { headerRows += 1 }
-      if skillCount > 0 { headerRows += 1 }
-      if mcpHeaderLine != nil { headerRows += 1 }
-      if language != nil { headerRows += 1 }
-      let padding = max(0, rows - headerRows - 4)
+      let headerRows = promptState.aboveLines.count
+      let initialPromptRows = 4
+      let padding = max(0, rows - headerRows - initialPromptRows)
       for _ in 0..<padding {
         print()
       }
+      promptState.remainingBottomPadding = padding
+      promptState.isCursorAboveBottomPadding = false
     }
   }
 
@@ -256,6 +261,13 @@ final class InteractiveSession: @unchecked Sendable {
         TerminalWindow.moveCursorUp(settingsScreenRenderHeight)
         TerminalWindow.moveCursorToColumn(1)
         TerminalWindow.clearFromCursorToEnd()
+        // 清除設定選單後，游標位於輸出尾端（或捲動後釋出的空白頂端），
+        // 交由後續 printAbovePrompt / renderPrompt 依 remainingBottomPadding 填補並將輸入框錨定於最底部
+        promptState.remainingBottomPadding = max(
+          promptState.remainingBottomPadding,
+          max(0, settingsScreenRenderHeight - 3)
+        )
+        promptState.isCursorAboveBottomPadding = promptState.remainingBottomPadding > 0
         settingsScreenRenderHeight = 0
       }
       print("\u{001B}[?25h", terminator: "")
@@ -677,8 +689,10 @@ final class InteractiveSession: @unchecked Sendable {
       return
     }
     lock.withLock {
-      PerchTheme.clearPrompt(state: &promptState)
+      let (rows, cols) = TerminalWindow.size()
+      PerchTheme.clearPrompt(rows: rows, state: &promptState)
       print(text)
+      promptState.recordOutput(text, cols: cols)
       renderPromptLocked()
     }
   }
@@ -690,18 +704,22 @@ final class InteractiveSession: @unchecked Sendable {
       return
     }
     lock.withLock {
-      PerchTheme.clearPrompt(state: &promptState)
+      let (rows, cols) = TerminalWindow.size()
+      PerchTheme.clearPrompt(rows: rows, state: &promptState)
       if !attachments.isEmpty {
         let mediaLines = PerchTheme.renderMediaAttachmentLines(
           attachments: attachments, isExpanded: false, includeHints: false)
         for m in mediaLines {
           print(m)
+          promptState.recordOutput(m, cols: cols)
         }
       }
       let inputLines = displayPrompt.components(separatedBy: "\n")
       for (idx, inLine) in inputLines.enumerated() {
         let prefix = idx == 0 ? PerchTheme.prompt : "  "
-        print(prefix + inLine)
+        let line = prefix + inLine
+        print(line)
+        promptState.recordOutput(line, cols: cols)
       }
       fflush(stdout)
     }
@@ -718,7 +736,8 @@ final class InteractiveSession: @unchecked Sendable {
   func clearPrompt() {
     guard isInteractive else { return }
     lock.withLock {
-      PerchTheme.clearPrompt(state: &promptState)
+      let (rows, _) = TerminalWindow.size()
+      PerchTheme.clearPrompt(rows: rows, state: &promptState)
     }
   }
 

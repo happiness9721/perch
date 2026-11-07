@@ -6,6 +6,16 @@ public struct PromptRenderState: Sendable {
   public var previousTopHeight: Int = 0
   public var previousBottomMenuHeight: Int = 0
   public var previousCursorLine: Int = 0
+  /// 首次渲染（`previousHeight == 0`）時的基準高度（一般為 4，若附帶執行狀態列則為 5）。
+  public var baselineHeight: Int = 4
+  /// 記錄輸出視窗（輸入框上方）最近印出的每一行內容（每個元素代表單一終端機列），
+  /// 當子選單、展開面板或多行輸入縮減 (`shrink > 0`) 時，用於還原被暫時覆蓋的輸出文字。
+  public var aboveLines: [String] = []
+  /// 啟動、`/clear` 或 `/new` 後，最後一列實際輸出文字與底部基準提示框頂端 (`rows - 3`) 之間尚未被填滿的空白列數。
+  /// 當有新輸出印出時，會優先從最後一列輸出下方開始往下填滿此空白區，直到填滿後才開始捲動畫面。
+  public var remainingBottomPadding: Int = 0
+  /// 標記 `buildClearPromptSequence` 是否已將終端機游標上移至 `remainingBottomPadding` 空白區頂端（緊鄰最後一列輸出下方）。
+  public var isCursorAboveBottomPadding: Bool = false
 
   public var previousMenuHeight: Int {
     get { previousTopHeight }
@@ -16,12 +26,20 @@ public struct PromptRenderState: Sendable {
     previousHeight: Int = 0,
     previousTopHeight: Int = 0,
     previousBottomMenuHeight: Int = 0,
-    previousCursorLine: Int = 0
+    previousCursorLine: Int = 0,
+    baselineHeight: Int = 4,
+    aboveLines: [String] = [],
+    remainingBottomPadding: Int = 0,
+    isCursorAboveBottomPadding: Bool = false
   ) {
     self.previousHeight = previousHeight
     self.previousTopHeight = previousTopHeight
     self.previousBottomMenuHeight = previousBottomMenuHeight
     self.previousCursorLine = previousCursorLine
+    self.baselineHeight = baselineHeight
+    self.aboveLines = aboveLines
+    self.remainingBottomPadding = remainingBottomPadding
+    self.isCursorAboveBottomPadding = isCursorAboveBottomPadding
   }
 
   public init(previousHeight: Int, previousMenuHeight: Int, previousCursorLine: Int) {
@@ -29,6 +47,134 @@ public struct PromptRenderState: Sendable {
     self.previousTopHeight = previousMenuHeight
     self.previousBottomMenuHeight = 0
     self.previousCursorLine = previousCursorLine
+    self.baselineHeight = 4
+    self.aboveLines = []
+    self.remainingBottomPadding = 0
+    self.isCursorAboveBottomPadding = false
+  }
+
+  /// 將印在輸入框上方的輸出文字拆分為單一終端機列並寫入 `aboveLines` 緩衝區；
+  /// 若下方仍有尚未填滿的 `remainingBottomPadding` 空白列，同步扣減對應列數。
+  public mutating func recordOutput(_ text: String, cols: Int = 80, maxStoredLines: Int = 200) {
+    let safeCols = max(10, cols)
+    let rawLines = text.components(separatedBy: "\n")
+    var addedRows = 0
+    for rawLine in rawLines {
+      let wrapped = Self.splitIntoTerminalRows(rawLine, maxCols: safeCols)
+      aboveLines.append(contentsOf: wrapped)
+      addedRows += wrapped.count
+    }
+    if remainingBottomPadding > 0 {
+      remainingBottomPadding = max(0, remainingBottomPadding - addedRows)
+    }
+    if aboveLines.count > maxStoredLines {
+      aboveLines.removeFirst(aboveLines.count - maxStoredLines)
+    }
+  }
+
+  /// 包含實際輸出列與下方尚未填滿的 `remainingBottomPadding` 空白列之完整輸出視窗緩衝區。
+  private var virtualOutputLines: [String] {
+    guard remainingBottomPadding > 0 else { return aboveLines }
+    return aboveLines + Array(repeating: "", count: remainingBottomPadding)
+  }
+
+  /// 查詢指定終端機列 (`1 ... totalRows`) 在輸入框展開前原本顯示的輸出視窗文字。
+  public func restoredOutputLine(atRow row: Int, totalRows: Int) -> String? {
+    let outputBottomRow = totalRows - max(4, baselineHeight)
+    guard row >= 1, row <= outputBottomRow else { return nil }
+    let lines = virtualOutputLines
+    let distanceFromBottom = outputBottomRow - row
+    let index = lines.count - 1 - distanceFromBottom
+    guard index >= 0, index < lines.count else { return nil }
+    let line = lines[index]
+    return line.isEmpty ? nil : line
+  }
+
+  /// 計算當提示框高度為 `promptHeight` 時，上方輸出視窗 (`Rows 1 ... visibleOutputRows`) 應顯示的每一列內容。
+  /// - 若 `virtualOutputLines` 尾端有空白補齊列（例如剛啟動時的底部墊高空行），優先消耗空白列，使上方標題與輸出保持不動；
+  /// - 若輸出文字已靠近提示框頂端，展開提示框時會將最後幾列輸出往上推移，使最新一列輸出始終緊貼提示框上緣而不被遮蓋；
+  ///   當提示框縮回時，上方輸出視窗自動往下拉回原位。
+  public func visibleOutputWindowLines(forPromptHeight promptHeight: Int, totalRows: Int)
+    -> [String]
+  {
+    let effectivePromptHeight = min(totalRows, promptHeight)
+    let visibleOutputRows = max(0, totalRows - effectivePromptHeight)
+    guard visibleOutputRows > 0 else { return [] }
+
+    let baseHeight = max(4, min(totalRows, baselineHeight))
+    let extra = max(0, effectivePromptHeight - baseHeight)
+    let lines = virtualOutputLines
+
+    var trailingBlankPadding = 0
+    for line in lines.reversed() {
+      if line.isEmpty {
+        trailingBlankPadding += 1
+      } else {
+        break
+      }
+    }
+
+    let absorbed = min(extra, trailingBlankPadding)
+    let endIndex = max(0, lines.count - absorbed)
+    let startIndex = max(0, endIndex - visibleOutputRows)
+    let slice = Array(lines[startIndex..<endIndex])
+    if slice.count < visibleOutputRows {
+      return Array(repeating: "", count: visibleOutputRows - slice.count) + slice
+    }
+    return slice
+  }
+
+  /// 將單行字串（可能包含 ANSI 跳脫序列）依終端機寬度拆分為不超過 `maxCols` 的列，避免還原時自動換行。
+  static func splitIntoTerminalRows(_ line: String, maxCols: Int) -> [String] {
+    guard !line.isEmpty else { return [""] }
+    guard line.visibleDisplayWidth > maxCols else { return [line] }
+
+    var rows: [String] = []
+    var currentChunk = ""
+    var currentWidth = 0
+    var activeANSI = ""
+    var idx = line.startIndex
+
+    while idx < line.endIndex {
+      let ch = line[idx]
+      if ch == "\u{001B}" {
+        let start = idx
+        idx = line.index(after: idx)
+        if idx < line.endIndex && line[idx] == "[" {
+          idx = line.index(after: idx)
+          while idx < line.endIndex {
+            let scalar = line[idx].unicodeScalars.first?.value ?? 0
+            idx = line.index(after: idx)
+            if scalar >= 0x40 && scalar <= 0x7E {
+              break
+            }
+          }
+        }
+        let seq = String(line[start..<idx])
+        currentChunk += seq
+        if seq == "\u{001B}[0m" || seq == "\u{001B}[m" {
+          activeANSI = ""
+        } else {
+          activeANSI += seq
+        }
+        continue
+      }
+
+      let w = ch.displayWidth
+      if currentWidth + w > maxCols && currentWidth > 0 {
+        rows.append(currentChunk + (activeANSI.isEmpty ? "" : "\u{001B}[0m"))
+        currentChunk = activeANSI
+        currentWidth = 0
+      }
+      currentChunk.append(ch)
+      currentWidth += w
+      idx = line.index(after: idx)
+    }
+
+    if !currentChunk.isEmpty || rows.isEmpty {
+      rows.append(currentChunk)
+    }
+    return rows
   }
 }
 
@@ -42,22 +188,32 @@ public enum PerchTheme {
     " ╰──╨──╯ ".bgSwiftOrange,
   ]
 
-  public static func printHeader(workspacePath: String, sandboxName: String) {
+  public static func headerLines(workspacePath: String, sandboxName: String) -> [String] {
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     let displayPath =
       workspacePath.hasPrefix(home)
       ? "~" + workspacePath.dropFirst(home.count)
       : workspacePath
 
-    print(
+    return [
       nestLogo[0] + "  " + "perch".bold.cyan + " " + "0.1.0".gray + "  " + displayPath.dim + "  "
-        + "[\(sandboxName)]".gray)
-    print(nestLogo[1] + "  " + "Minimalist Sandboxed AI Coding Agent Harness".dim)
-    print(
+        + "[\(sandboxName)]".gray,
+      nestLogo[1] + "  " + "Minimalist Sandboxed AI Coding Agent Harness".dim,
       nestLogo[2] + "  " + "Type ".dim + "/".cyan + " for commands, ".dim + "Tab".cyan
-        + " to complete, ".dim + "exit".gray + " to quit.".dim)
-    print(nestLogo[3] + "  " + "Workspace locked in sandbox • Zero-trust boundary\n".dim)
+        + " to complete, ".dim + "exit".gray + " to quit.".dim,
+      nestLogo[3] + "  " + "Workspace locked in sandbox • Zero-trust boundary".dim,
+      "",
+    ]
   }
+
+  public static func printHeader(workspacePath: String, sandboxName: String) {
+    for line in headerLines(workspacePath: workspacePath, sandboxName: sandboxName) {
+      print(line)
+    }
+  }
+
+  public static let maxVisibleCommandItems: Int = 5
+  public static let maxCommandMenuHeight: Int = maxVisibleCommandItems + 1
 
   public static func renderCommandMenu(
     menu: CommandMenuState,
@@ -65,7 +221,7 @@ public enum PerchTheme {
   ) -> [String] {
     guard menu.isVisible, !menu.filteredCommands.isEmpty else { return [] }
 
-    let maxVisibleItems = 5
+    let maxVisibleItems = maxVisibleCommandItems
     let totalItems = menu.filteredCommands.count
     let selectedIndex = menu.selectedIndex
 
@@ -183,8 +339,53 @@ public enum PerchTheme {
     guard TerminalWindow.isTTY else { return }
 
     let (rows, cols) = TerminalWindow.size()
+    let sequence = buildPromptRenderSequence(
+      rows: rows,
+      cols: cols,
+      inputLines: inputLines,
+      cursorLine: cursorLine,
+      cursorCol: cursorCol,
+      modelName: modelName,
+      reasoningTier: reasoningTier,
+      isTracing: isTracing,
+      contextUsedTokens: contextUsedTokens,
+      contextWindow: contextWindow,
+      commandMenu: commandMenu,
+      executionStatus: executionStatus,
+      expandedPanel: expandedPanel,
+      mediaLines: mediaLines,
+      hasLastToolOutput: hasLastToolOutput,
+      isLastOutputExpanded: isLastOutputExpanded,
+      state: &state
+    )
+    print(sequence, terminator: "")
+    fflush(stdout)
+  }
 
-    // 1. Format Top Lines (Media Attachments, Expanded Panel or Running Status; Command Menu is now below Lower Separator)
+  /// 產生完整提示框與子選單的 ANSI 控制序列，並更新 `PromptRenderState`。
+  /// - 無子選單時，狀態列永遠位於終端機最底列 (`rows`)，其上依序為下分隔線 (`rows - 1`) 與輸入框 (`rows - 2`)。
+  /// - 開啟子選單、展開面板或新增多行時，提示框自底部錨點向上展開 (`linesUp` 包含 `growth`)，不觸發終端機捲動；
+  ///   關閉或縮減時，自動還原上方輸出視窗被暫時覆蓋的列並將輸入框移回最底部，零位移且不注入多餘換行。
+  public static func buildPromptRenderSequence(
+    rows: Int,
+    cols: Int,
+    inputLines: [String],
+    cursorLine: Int,
+    cursorCol: Int,
+    modelName: String,
+    reasoningTier: String,
+    isTracing: Bool = false,
+    contextUsedTokens: Int = 0,
+    contextWindow: Int = 128_000,
+    commandMenu: CommandMenuState? = nil,
+    executionStatus: String? = nil,
+    expandedPanel: [String]? = nil,
+    mediaLines: [String]? = nil,
+    hasLastToolOutput: Bool = false,
+    isLastOutputExpanded: Bool = false,
+    state: inout PromptRenderState
+  ) -> String {
+    // 1. Format Top Lines (Media Attachments, Expanded Panel or Running Status; Command Menu is below Lower Separator)
     var topLines: [String] = []
     if let media = mediaLines, !media.isEmpty {
       topLines.append(contentsOf: media)
@@ -207,7 +408,7 @@ public enum PerchTheme {
     }
     let bottomMenuHeight = submenuLines.count
 
-    // 固定底部：根據終端機高度，確保輸入框區塊永遠位於畫面最下方
+    // 固定底部：根據終端機高度，確保輸入框與狀態列永遠錨定於畫面最下方
     let inputBlockHeight = inputLines.count + 2  // 輸入框 + 上下分隔線
     let statusBarHeight = 1  // 底部狀態列
     let fixedBottomHeight = inputBlockHeight + statusBarHeight + bottomMenuHeight
@@ -221,45 +422,103 @@ public enum PerchTheme {
 
     let currentHeight = topLines.count + inputLines.count + bottomMenuHeight + 3
 
-    // 2. If previously rendered, move cursor up to the top of menu/prompt area
-    if state.previousHeight > 0 {
-      let linesUp = state.previousTopHeight + 1 + state.previousCursorLine
-      TerminalWindow.moveCursorUp(linesUp)
-      TerminalWindow.moveCursorToColumn(1)
+    var out = ""
 
-      // 當內容縮減時（例如 Backspace 刪除換行、關閉選單、移除附件或執行完畢移除 Thinking 狀態）：
-      // 舊內容最上方的 shrink 行已不再需要，將其清除並將游標往下移，
-      // 確保新內容的底部依然貼齊終端機畫面最下方（底部錨定），且不會殘留舊分隔線或舊狀態！
-      let shrink = state.previousHeight - currentHeight
-      if shrink > 0 {
-        for _ in 0..<shrink {
-          print("\u{001B}[2K\u{001B}[1B", terminator: "")
+    // 2. If previously rendered, move cursor to new top of prompt area anchored at bottom
+    if state.previousHeight > 0 {
+      let effectivePrevHeight = min(rows, state.previousHeight)
+      let effectiveCurHeight = min(rows, currentHeight)
+      let linesToOldTop = state.previousTopHeight + 1 + state.previousCursorLine
+      let delta = effectiveCurHeight - effectivePrevHeight
+
+      let prevWindow = state.visibleOutputWindowLines(
+        forPromptHeight: effectivePrevHeight,
+        totalRows: rows
+      )
+      let curWindow = state.visibleOutputWindowLines(
+        forPromptHeight: effectiveCurHeight,
+        totalRows: rows
+      )
+      let commonCount = min(prevWindow.count, curWindow.count)
+      let windowShifted =
+        delta != 0 && prevWindow.prefix(commonCount) != curWindow.prefix(commonCount)
+
+      if windowShifted {
+        // 輸出視窗文字因提示框展開而往上推移，或因提示框縮回而往下拉回原位：
+        // 從舊游標列移動至畫面第 1 列第 1 欄，重繪上方輸出視窗 (Rows 1 ... curWindow.count)，
+        // 重繪後游標自然停在提示框新頂端 (Row curWindow.count + 1, Col 1)，且不觸發終端機 scrollback。
+        let oldTopRow = max(1, rows - effectivePrevHeight + 1)
+        let oldCursorRow = oldTopRow + linesToOldTop
+        let linesUpToRow1 = max(0, oldCursorRow - 1)
+        if linesUpToRow1 > 0 {
+          out += "\u{001B}[\(linesUpToRow1)A"
         }
+        out += "\u{001B}[1G"
+        for oLine in curWindow {
+          out += "\u{001B}[2K" + oLine + (oLine.isEmpty ? "" : "\u{001B}[0m") + "\n"
+        }
+      } else if delta >= 0 {
+        // 高度不變，或上方尚有足夠空白墊高列可吸收生長：直接向上移動 linesToOldTop + growth 列至新頂部
+        let linesUp = linesToOldTop + delta
+        if linesUp > 0 {
+          out += "\u{001B}[\(linesUp)A"
+        }
+        out += "\u{001B}[1G"
+      } else {
+        // 高度縮減且輸出視窗未發生上下推移（上方為空白墊高列）：清空釋出的 shrink 列並下移至新頂部
+        if linesToOldTop > 0 {
+          out += "\u{001B}[\(linesToOldTop)A"
+        }
+        out += "\u{001B}[1G"
+
+        let shrink = -delta
+        let oldTopRow = max(1, rows - effectivePrevHeight + 1)
+        for i in 0..<shrink {
+          let row = oldTopRow + i
+          if let restored = state.restoredOutputLine(atRow: row, totalRows: rows) {
+            out += "\u{001B}[2K" + restored + "\u{001B}[0m\u{001B}[1B\u{001B}[1G"
+          } else {
+            out += "\u{001B}[2K\u{001B}[1B"
+          }
+        }
+      }
+    } else {
+      let effectiveCurHeight = min(rows, currentHeight)
+      let extraHeight = max(0, effectiveCurHeight - 4)
+      let absorbedExtra = min(state.remainingBottomPadding, extraHeight)
+      let unabsorbedExtra = extraHeight - absorbedExtra
+      state.baselineHeight = 4 + unabsorbedExtra
+      if state.isCursorAboveBottomPadding {
+        let padDown = max(0, state.remainingBottomPadding - absorbedExtra)
+        if padDown > 0 {
+          out += String(repeating: "\n", count: padDown)
+        }
+        state.isCursorAboveBottomPadding = false
       }
     }
 
     // 3. Print Top Lines (Expanded Panel or Running Status)
     for mLine in topLines {
-      print("\u{001B}[2K" + mLine)
+      out += "\u{001B}[2K" + mLine + "\n"
     }
 
     // 4. Upper Separator
     let hr = String(repeating: "─", count: max(10, cols)).gray
-    print("\u{001B}[2K" + hr)
+    out += "\u{001B}[2K" + hr + "\n"
 
     // 5. Input Lines (remains clean inside the input box)
     for (idx, inLine) in inputLines.enumerated() {
       let isFirst = idx == 0
       let prefix = isFirst ? prompt : "  "
-      print("\u{001B}[2K" + prefix + inLine)
+      out += "\u{001B}[2K" + prefix + inLine + "\n"
     }
 
     // 6. Lower Separator
-    print("\u{001B}[2K" + hr)
+    out += "\u{001B}[2K" + hr + "\n"
 
     // 7. Submenu Lines (Commands menu below the lower separator without borders)
     for sLine in submenuLines {
-      print("\u{001B}[2K" + sLine)
+      out += "\u{001B}[2K" + sLine + "\n"
     }
 
     // 8. Status Bar (with Context Usage & Percentage)
@@ -298,27 +557,29 @@ public enum PerchTheme {
       "\(plainCtx)  •  model: \(modelName)  •  reasoning: \(reasoningTier)\(plainTracing)\(plainCtrlO) "
     let spaceCount = max(1, cols - plainLeft.count - plainRight.count)
     let statusBar = leftStatus + String(repeating: " ", count: spaceCount) + rightStatus
-    print("\u{001B}[2K" + statusBar, terminator: "")
-    fflush(stdout)
+    out += "\u{001B}[2K" + statusBar
 
     // 10. Move cursor back up to active input line
     let linesFromBottom = 2 + bottomMenuHeight + (inputLines.count - 1 - cursorLine)
-    TerminalWindow.moveCursorUp(linesFromBottom)
+    if linesFromBottom > 0 {
+      out += "\u{001B}[\(linesFromBottom)A"
+    }
 
     // 11. Position cursor at active column (always visible for typing)
-    print("\u{001B}[?25h", terminator: "")
+    out += "\u{001B}[?25h"
     let activeLine =
       (cursorLine < inputLines.count) ? inputLines[cursorLine] : ""
     let prefixWidth = activeLine.displayPrefixWidth(upTo: cursorCol)
     let cursorColumn = 1 + 2 + prefixWidth
-    TerminalWindow.moveCursorToColumn(cursorColumn)
-    fflush(stdout)
+    out += "\u{001B}[\(cursorColumn)G"
 
     // 12. Update state (使用截斷後的 topLines.count，與實際渲染行數一致)
     state.previousHeight = currentHeight
     state.previousTopHeight = topLines.count
     state.previousBottomMenuHeight = bottomMenuHeight
     state.previousCursorLine = cursorLine
+
+    return out
   }
 
   /// Flicker-free execution spinner update: updates ONLY the status line without touching separators
@@ -345,17 +606,87 @@ public enum PerchTheme {
     fflush(stdout)
   }
 
-  public static func clearPrompt(state: inout PromptRenderState) {
-    guard TerminalWindow.isTTY, state.previousHeight > 0 else { return }
-    print("\u{001B}[?25h", terminator: "")
-    let linesUp = state.previousTopHeight + 1 + state.previousCursorLine
-    TerminalWindow.moveCursorUp(linesUp)
-    TerminalWindow.moveCursorToColumn(1)
-    TerminalWindow.clearFromCursorToEnd()
+  /// 產生清除目前提示框並將游標歸位至基準提示框頂端（`rows - baselineHeight + 1`）的 ANSI 控制序列。
+  /// 若清除前提示框因開啟子選單、展開面板或多行輸入而高於基準高度，會先將上方被往上推移的輸出視窗拉回基準位置，
+  /// 確保後續 `printAbovePrompt` 與 `renderPrompt` 永遠將輸入框錨定於最底部。
+  public static func buildClearPromptSequence(
+    rows: Int,
+    state: inout PromptRenderState
+  ) -> String {
+    guard state.previousHeight > 0 else { return "" }
+    var out = "\u{001B}[?25h"
+    let linesToOldTop = state.previousTopHeight + 1 + state.previousCursorLine
+    let effectivePrevHeight = min(rows, state.previousHeight)
+    let baseHeight = max(4, min(rows, state.baselineHeight))
+    let extraTopRows = max(0, effectivePrevHeight - baseHeight)
+
+    if extraTopRows > 0 {
+      let prevWindow = state.visibleOutputWindowLines(
+        forPromptHeight: effectivePrevHeight,
+        totalRows: rows
+      )
+      let baseWindow = state.visibleOutputWindowLines(
+        forPromptHeight: baseHeight,
+        totalRows: rows
+      )
+      let commonCount = min(prevWindow.count, baseWindow.count)
+      let windowShifted = prevWindow.prefix(commonCount) != baseWindow.prefix(commonCount)
+
+      if windowShifted {
+        let oldTopRow = max(1, rows - effectivePrevHeight + 1)
+        let oldCursorRow = oldTopRow + linesToOldTop
+        let linesUpToRow1 = max(0, oldCursorRow - 1)
+        if linesUpToRow1 > 0 {
+          out += "\u{001B}[\(linesUpToRow1)A"
+        }
+        out += "\u{001B}[1G"
+        for oLine in baseWindow {
+          out += "\u{001B}[2K" + oLine + (oLine.isEmpty ? "" : "\u{001B}[0m") + "\n"
+        }
+      } else {
+        if linesToOldTop > 0 {
+          out += "\u{001B}[\(linesToOldTop)A"
+        }
+        out += "\u{001B}[1G"
+        let oldTopRow = max(1, rows - effectivePrevHeight + 1)
+        for i in 0..<extraTopRows {
+          let row = oldTopRow + i
+          if let restored = state.restoredOutputLine(atRow: row, totalRows: rows) {
+            out += "\u{001B}[2K" + restored + "\u{001B}[0m\u{001B}[1B\u{001B}[1G"
+          } else {
+            out += "\u{001B}[2K\u{001B}[1B"
+          }
+        }
+      }
+    } else {
+      if linesToOldTop > 0 {
+        out += "\u{001B}[\(linesToOldTop)A"
+      }
+      out += "\u{001B}[1G"
+    }
+
+    out += "\u{001B}[J"
+    let padUp = min(max(0, rows - baseHeight), max(0, state.remainingBottomPadding))
+    if padUp > 0 {
+      out += "\u{001B}[\(padUp)A\u{001B}[1G"
+      state.isCursorAboveBottomPadding = true
+    } else {
+      state.isCursorAboveBottomPadding = false
+    }
     state.previousHeight = 0
     state.previousTopHeight = 0
     state.previousBottomMenuHeight = 0
     state.previousCursorLine = 0
+    state.baselineHeight = 4
+    return out
+  }
+
+  public static func clearPrompt(rows: Int? = nil, state: inout PromptRenderState) {
+    guard TerminalWindow.isTTY, state.previousHeight > 0 else { return }
+    let effectiveRows = rows ?? TerminalWindow.size().rows
+    let sequence = buildClearPromptSequence(rows: effectiveRows, state: &state)
+    print(sequence, terminator: "")
+    fflush(stdout)
   }
 
   // MARK: - Tracing Box Formatter

@@ -125,7 +125,8 @@ enum SlashCommandDispatcher {
         mcpStatuses: mcpStatuses,
         untrustedWorkspaceCount: mcpResolution.untrustedWorkspaceConfigs.count,
         language: session.settings.language,
-        padForInteractive: true
+        padForInteractive: session.isInteractive,
+        promptState: &session.promptState
       )
       session.renderPrompt()
       return .handled
@@ -144,8 +145,19 @@ enum SlashCommandDispatcher {
       session.isLastOutputExpanded = false
       session.cumulativeTokens = TokenUsage()
       session.currentContextTokens = 0
-      session.printAbovePrompt("  [✔ 已開啟全新對話，對話歷史已重置]".green)
+      InteractiveSession.printWelcomeBanner(
+        workspacePath: session.context.workspaceURL.path,
+        sandboxName: session.context.sandboxProvider.name,
+        agentsContext: agentsContext,
+        skillCount: skillRegistry.skillIndices.count,
+        mcpStatuses: mcpStatuses,
+        untrustedWorkspaceCount: mcpResolution.untrustedWorkspaceConfigs.count,
+        language: session.settings.language,
+        padForInteractive: session.isInteractive,
+        promptState: &session.promptState
+      )
       session.renderPrompt()
+      session.printAbovePrompt("  [✔ 已開啟全新對話，對話歷史已重置]".green)
       return .handled
     }
 
