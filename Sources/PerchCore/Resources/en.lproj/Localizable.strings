@@ -11,6 +11,7 @@
 "perch.command.tracing" = "Inspect, clear, or view harness <-> model communication logs in HTML";
 "perch.command.clear" = "Clear terminal screen";
 "perch.command.new" = "Start a new conversation (reset chat history)";
+"perch.command.resume" = "Resume previous session (or open session menu)";
 "perch.command.settings" = "Open interactive settings menu to adjust configuration";
 "perch.command.help" = "Show this help";
 "perch.command.exit" = "Exit interactive mode";

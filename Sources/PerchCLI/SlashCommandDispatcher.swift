@@ -145,6 +145,9 @@ enum SlashCommandDispatcher {
       session.isLastOutputExpanded = false
       session.cumulativeTokens = TokenUsage()
       session.currentContextTokens = 0
+      session.sessionId = UUID().uuidString
+      session.sessionTitle = nil
+      session.isSessionPersisted = false
       InteractiveSession.printWelcomeBanner(
         workspacePath: session.context.workspaceURL.path,
         sandboxName: session.context.sandboxProvider.name,
@@ -158,6 +161,56 @@ enum SlashCommandDispatcher {
       )
       session.renderPrompt()
       session.printAbovePrompt("  [✔ 已開啟全新對話，對話歷史已重置]".green)
+      return .handled
+    }
+
+    if submitted == "/resume" || submitted == "/resume " || submitted.hasPrefix("/resume ") {
+      let arg = submitted.dropFirst(7).trimmingCharacters(in: .whitespacesAndNewlines)
+      if arg.isEmpty {
+        session.openSessionSelectScreen()
+        return .handled
+      }
+
+      let targetId: String?
+      if arg == "latest" {
+        targetId =
+          session.sessionDatabase.latestSession(
+            workspacePath: session.context.workspaceURL.path
+          )?.id
+        if targetId == nil {
+          let isEn = (session.language?.lowercased().hasPrefix("en") == true)
+          session.printAbovePrompt(
+            isEn
+              ? "  ⚠ No previous sessions found in this workspace.".yellow
+              : "  ⚠ 此工作區尚無任何歷史 Session。".yellow
+          )
+          session.renderPrompt()
+          return .handled
+        }
+      } else {
+        targetId = arg
+      }
+
+      guard let sId = targetId,
+        let (record, loadedMessages) = session.sessionDatabase.loadSession(id: sId)
+      else {
+        let isEn = (session.language?.lowercased().hasPrefix("en") == true)
+        session.printAbovePrompt(
+          isEn
+            ? "  ⚠ Session not found: \(arg)".yellow
+            : "  ⚠ 找不到指定的 Session：\(arg)".yellow
+        )
+        session.renderPrompt()
+        return .handled
+      }
+
+      await restoreSession(
+        record: record,
+        loadedMessages: loadedMessages,
+        session: session,
+        runner: runner,
+        basePrompts: basePrompts
+      )
       return .handled
     }
 
@@ -456,6 +509,7 @@ enum SlashCommandDispatcher {
     let tracingDesc = LocalizedString.localized("perch.command.tracing", language: language)
     let clearDesc = LocalizedString.localized("perch.command.clear", language: language)
     let newDesc = LocalizedString.localized("perch.command.new", language: language)
+    let resumeDesc = LocalizedString.localized("perch.command.resume", language: language)
     let settingsDesc = LocalizedString.localized("perch.command.settings", language: language)
     let helpDesc = LocalizedString.localized("perch.command.help", language: language)
     let exitDesc = LocalizedString.localized("perch.command.exit", language: language)
@@ -490,6 +544,7 @@ enum SlashCommandDispatcher {
           /tracing [on/off/clear/view] - \(tracingDesc)
           /clear                  - \(clearDesc)
           /new                    - \(newDesc)
+          /resume [latest/<id>]   - \(resumeDesc)
           /settings               - \(settingsDesc)
           /help                   - \(helpDesc)
           exit                    - \(exitDesc)
@@ -506,5 +561,68 @@ enum SlashCommandDispatcher {
         \(attachmentsHeader):
           @<file>                 - \(atFileDesc)
       """
+  }
+
+  /// 恢復指定 Session 的歷史對話並重繪畫面
+  public static func restoreSession(
+    record: SessionRecord,
+    loadedMessages: [ChatMessage],
+    session: InteractiveSession,
+    runner: AgentRunner,
+    basePrompts: [String]
+  ) async {
+    // 組合最新 System Prompt
+    var prompts = basePrompts
+    if let langPrompt = session.settings.languageInstruction {
+      prompts.append(langPrompt)
+    }
+    let updatedSystemPrompt = prompts.isEmpty ? nil : prompts.joined(separator: "\n\n")
+
+    // 更新 runner loop
+    await runner.loop.restoreConversation(
+      messages: loadedMessages,
+      cumulativeUsage: record.cumulativeUsage,
+      systemPrompt: updatedSystemPrompt
+    )
+
+    // 更新 session 狀態
+    session.sessionId = record.id
+    session.sessionTitle = record.title
+    session.isSessionPersisted = true
+    session.cumulativeTokens = record.cumulativeUsage
+    session.currentContextTokens = record.cumulativeUsage.totalTokens
+    session.clearAttachedFiles()
+    session.clearPendingBashOutputs()
+
+    // 清屏重繪 + 回放
+    print("\u{001B}[2J\u{001B}[H", terminator: "")
+    session.promptState = PromptRenderState()
+
+    let isEn = (session.language?.lowercased().hasPrefix("en") == true)
+    let bannerTitle = isEn ? "Resumed Session" : "已恢復 Session"
+    print("  ✔ [\(bannerTitle): \(record.title)]".bold.green)
+    print(
+      "     ID: \(record.id) | Messages: \(record.messageCount) | Cumulative: \(record.cumulativeUsage.totalTokens) tokens"
+        .dim)
+    print()
+
+    // 回放最近 1~2 輪對話（至多最後 4 則非 system 訊息）
+    let nonSystem = loadedMessages.filter { $0.role != .system }
+    let replayMessages = nonSystem.suffix(4)
+    for msg in replayMessages {
+      switch msg.role {
+      case .user:
+        print("❯ \(msg.content)".cyan)
+      case .assistant:
+        let rendered = MarkdownRenderer.render(msg.content)
+        print(rendered)
+      case .tool:
+        print("  ✔ tool output (\(msg.content.count) chars)".dim)
+      default:
+        break
+      }
+    }
+    print()
+    session.renderPrompt()
   }
 }

@@ -132,6 +132,11 @@ public struct CommandMenuState: Sendable, Equatable {
           insertText: "/new"
         ),
         PerchCommandItem(
+          name: "/resume",
+          description: "Resume previous conversation session (or open session menu)",
+          insertText: "/resume"
+        ),
+        PerchCommandItem(
           name: "/exit",
           description: "Exit interactive harness",
           insertText: "/exit"
@@ -238,6 +243,11 @@ public struct CommandMenuState: Sendable, Equatable {
           name: "/new",
           description: "開啟全新對話（重置對話歷史）",
           insertText: "/new"
+        ),
+        PerchCommandItem(
+          name: "/resume",
+          description: "恢復歷史對話 Session（可加 latest 或開啟選單）",
+          insertText: "/resume"
         ),
         PerchCommandItem(
           name: "/exit",

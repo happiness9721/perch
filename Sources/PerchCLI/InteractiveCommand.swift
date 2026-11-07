@@ -159,17 +159,49 @@ struct InteractiveCommand: AsyncParsableCommand {
     )
     let runner = AgentRunner(client: client, registry: registry, loop: initialLoop)
 
-    InteractiveSession.printWelcomeBanner(
-      workspacePath: context.workspaceURL.path,
-      sandboxName: context.sandboxProvider.name,
-      agentsContext: agentsContext,
-      skillCount: skillRegistry.skillIndices.count,
-      mcpStatuses: mcpStatuses,
-      untrustedWorkspaceCount: mcpResolution.untrustedWorkspaceConfigs.count,
-      language: settings.language,
-      padForInteractive: isInteractive,
-      promptState: &session.promptState
-    )
+    var didResumeAtStartup = false
+    if common.resume || common.sessionId != nil {
+      let targetId: String?
+      if let sid = common.sessionId, !sid.isEmpty {
+        targetId = sid
+      } else {
+        targetId = session.sessionDatabase.latestSession(workspacePath: workspaceURL.path)?.id
+      }
+
+      if let sId = targetId,
+        let (record, loadedMessages) = session.sessionDatabase.loadSession(id: sId)
+      {
+        await SlashCommandDispatcher.restoreSession(
+          record: record,
+          loadedMessages: loadedMessages,
+          session: session,
+          runner: runner,
+          basePrompts: basePrompts
+        )
+        didResumeAtStartup = true
+      } else {
+        let isEn = (settings.language?.lowercased().hasPrefix("en") == true)
+        print(
+          isEn
+            ? "  ⚠ No session found to resume.".yellow
+            : "  ⚠ 找不到可恢復的 Session。".yellow
+        )
+      }
+    }
+
+    if !didResumeAtStartup {
+      InteractiveSession.printWelcomeBanner(
+        workspacePath: context.workspaceURL.path,
+        sandboxName: context.sandboxProvider.name,
+        agentsContext: agentsContext,
+        skillCount: skillRegistry.skillIndices.count,
+        mcpStatuses: mcpStatuses,
+        untrustedWorkspaceCount: mcpResolution.untrustedWorkspaceConfigs.count,
+        language: settings.language,
+        padForInteractive: isInteractive,
+        promptState: &session.promptState
+      )
+    }
 
     let rawMode = TerminalRawMode()
     if isInteractive {
@@ -343,6 +375,9 @@ struct InteractiveCommand: AsyncParsableCommand {
           }
         }
 
+        let currentMessages = await runner.loop.messages
+        session.autoSaveSession(messages: currentMessages)
+
         runner.currentTurnTask = nil
         spinner.stop()
         session.isExecuting = false
@@ -448,6 +483,29 @@ struct InteractiveCommand: AsyncParsableCommand {
             let msg = isEn ? "  [Changes discarded, settings not saved]" : "  [已捨棄變更，未儲存設定]"
             session.printAbovePrompt(msg.dim)
             session.renderPrompt()
+          }
+          continue
+        }
+
+        // MARK: - Session Select TUI 互動操作處理
+        if let screen = session.sessionSelectScreen {
+          let action = screen.handleKey(key)
+          switch action {
+          case .continueRunning:
+            session.renderSessionSelectScreen()
+          case .resumeSession(let targetId):
+            session.closeSessionSelectScreen()
+            if let (record, loadedMessages) = session.sessionDatabase.loadSession(id: targetId) {
+              await SlashCommandDispatcher.restoreSession(
+                record: record,
+                loadedMessages: loadedMessages,
+                session: session,
+                runner: runner,
+                basePrompts: basePrompts
+              )
+            }
+          case .dismiss:
+            session.closeSessionSelectScreen()
           }
           continue
         }

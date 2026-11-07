@@ -382,6 +382,32 @@ public actor AgentLoop {
     return true
   }
 
+  /// 恢復對話歷史，並動態將第一則 system prompt 刷新為目前最新的 systemPrompt。
+  /// 同時保留累積的 Token 使用量與重置最後一輪狀態。
+  public func restoreConversation(
+    messages: [ChatMessage],
+    cumulativeUsage: TokenUsage,
+    systemPrompt: String? = nil
+  ) {
+    var updatedMessages = messages
+    if let systemPrompt, !systemPrompt.isEmpty {
+      if let first = updatedMessages.first, first.role == .system {
+        updatedMessages[0] = ChatMessage(role: .system, content: systemPrompt)
+      } else {
+        updatedMessages.insert(ChatMessage(role: .system, content: systemPrompt), at: 0)
+      }
+    } else if let first = updatedMessages.first, first.role == .system {
+      updatedMessages.removeFirst()
+    }
+    self.messages = updatedMessages
+    self.cumulativeUsage = cumulativeUsage
+    self.latestTurnUsage = nil
+    self.previousTurnMessagesCount = nil
+    debugLogger?.log(
+      "Conversation restored (messages count: \(self.messages.count), tokens: \(cumulativeUsage.totalTokens))"
+    )
+  }
+
   /// 重置對話歷史，僅保留系統提示詞（system prompt）。
   /// 適用於 `/new` 指令，開啟全新對話輪次。
   public func resetConversation() {

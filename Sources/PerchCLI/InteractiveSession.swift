@@ -58,6 +58,12 @@ final class InteractiveSession: @unchecked Sendable {
   var settings: AgentSettings
   var settingsScreen: SettingsScreenController? = nil
   var settingsScreenRenderHeight: Int = 0
+  var sessionId: String = UUID().uuidString
+  var sessionTitle: String? = nil
+  var isSessionPersisted: Bool = false
+  var sessionDatabase: SessionDatabase = .shared
+  var sessionSelectScreen: SessionSelectScreenController? = nil
+  var sessionSelectScreenRenderHeight: Int = 0
   private let lock = NSLock()
 
   init(
@@ -272,6 +278,90 @@ final class InteractiveSession: @unchecked Sendable {
       }
       print("\u{001B}[?25h", terminator: "")
       fflush(stdout)
+    }
+  }
+
+  func openSessionSelectScreen() {
+    clearPrompt()
+    print("\u{001B}[?25l", terminator: "")
+    fflush(stdout)
+    sessionSelectScreen = SessionSelectScreenController(
+      workspacePath: context.workspaceURL.path,
+      database: sessionDatabase,
+      language: language
+    )
+    renderSessionSelectScreen()
+  }
+
+  func closeSessionSelectScreen() {
+    clearSessionSelectScreen()
+    sessionSelectScreen = nil
+    renderPrompt()
+  }
+
+  func renderSessionSelectScreen() {
+    guard let screen = sessionSelectScreen else { return }
+    lock.withLock {
+      let (_, cols) = TerminalWindow.size()
+      let rendered = screen.render(cols: cols)
+      let lines = rendered.components(separatedBy: "\n")
+
+      if sessionSelectScreenRenderHeight > 0 {
+        TerminalWindow.moveCursorUp(sessionSelectScreenRenderHeight)
+        TerminalWindow.moveCursorToColumn(1)
+        TerminalWindow.clearFromCursorToEnd()
+      }
+
+      print(rendered)
+      fflush(stdout)
+      sessionSelectScreenRenderHeight = lines.count
+    }
+  }
+
+  func clearSessionSelectScreen() {
+    lock.withLock {
+      if sessionSelectScreenRenderHeight > 0 {
+        TerminalWindow.moveCursorUp(sessionSelectScreenRenderHeight)
+        TerminalWindow.moveCursorToColumn(1)
+        TerminalWindow.clearFromCursorToEnd()
+        promptState.remainingBottomPadding = max(
+          promptState.remainingBottomPadding,
+          max(0, sessionSelectScreenRenderHeight - 3)
+        )
+        promptState.isCursorAboveBottomPadding = promptState.remainingBottomPadding > 0
+        sessionSelectScreenRenderHeight = 0
+      }
+      print("\u{001B}[?25h", terminator: "")
+      fflush(stdout)
+    }
+  }
+
+  func autoSaveSession(messages: [ChatMessage]) {
+    lock.withLock {
+      let userMessages = messages.filter { $0.role == .user }
+      guard let firstUser = userMessages.first else { return }
+
+      if sessionTitle == nil {
+        let firstLine = firstUser.content.components(separatedBy: "\n").first ?? ""
+        let trimmed = firstLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        sessionTitle = String(trimmed.prefix(60))
+      }
+
+      let title = sessionTitle ?? "New Session"
+      let record = SessionRecord(
+        id: sessionId,
+        workspacePath: context.workspaceURL.path,
+        title: title,
+        model: currentModelName,
+        reasoningTier: reasoningTier,
+        createdAt: Date(),
+        updatedAt: Date(),
+        cumulativeUsage: cumulativeTokens,
+        messageCount: messages.count
+      )
+
+      try? sessionDatabase.saveSession(record, messages: messages)
+      isSessionPersisted = true
     }
   }
 

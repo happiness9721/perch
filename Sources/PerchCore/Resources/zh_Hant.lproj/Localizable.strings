@@ -11,6 +11,7 @@
 "perch.command.tracing" = "檢視、清除或以 HTML 開啟模組與模型的通訊追蹤日誌";
 "perch.command.clear" = "清除終端機畫面";
 "perch.command.new" = "開啟全新對話（重置對話歷史）";
+"perch.command.resume" = "恢復歷史對話 Session（可加 latest 或開啟選單）";
 "perch.command.settings" = "開啟設定選單調整設定項目";
 "perch.command.help" = "顯示此說明訊息";
 "perch.command.exit" = "結束互動模式";

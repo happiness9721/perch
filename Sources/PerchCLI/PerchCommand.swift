@@ -55,6 +55,18 @@ struct CommonOptions: ParsableArguments {
     help: "Display token usage statistics (in, out, cache) after each turn."
   )
   var tokens: Bool = false
+
+  @Flag(
+    name: [.customShort("r"), .customLong("resume")],
+    help: "Resume the latest conversation session in this workspace."
+  )
+  var resume: Bool = false
+
+  @Option(
+    name: [.customLong("session"), .customLong("resume-id")],
+    help: "Resume a specific conversation session by ID."
+  )
+  var sessionId: String?
 }
 
 // MARK: - Single-Turn Run Command

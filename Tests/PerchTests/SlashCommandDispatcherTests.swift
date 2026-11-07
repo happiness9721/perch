@@ -97,4 +97,113 @@ struct SlashCommandDispatcherTests {
     )
     #expect(resExit == .exit)
   }
+
+  @Test("✅ /resume 指令開啟選單、/resume latest 與 /resume <id> 恢復對話歷史")
+  func testResumeCommands() async throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_resume_test_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let dbURL = tempDir.appendingPathComponent("sessions.sqlite3")
+    let db = SessionDatabase(databaseURL: dbURL)
+
+    let skillRegistry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
+    let context = try ToolContext(workspaceURL: tempDir, skillRegistry: skillRegistry)
+    let session = InteractiveSession(
+      context: context,
+      model: "mock-local",
+      reasoning: "standard",
+      tracing: false,
+      debugLog: false,
+      tokens: false,
+      contextWindow: 128_000,
+      isInteractive: false
+    )
+    session.sessionDatabase = db
+
+    let client = MockLocalModel()
+    let registry = ToolRegistry.createDefault()
+    let loop = AgentLoop(context: context, registry: registry, client: client)
+    let runner = AgentRunner(client: client, registry: registry, loop: loop)
+    let mcpManager = MCPManager()
+    var mcpResolution = MCPConfigurationResolution()
+    var mcpStatuses: [MCPServerStatus] = []
+
+    // 儲存一筆舊 Session
+    let pastRecord = SessionRecord(
+      id: "sess-123",
+      workspacePath: tempDir.path,
+      title: "Previous task",
+      model: "mock-local",
+      reasoningTier: "standard",
+      createdAt: Date(),
+      updatedAt: Date(),
+      cumulativeUsage: TokenUsage(promptTokens: 80, completionTokens: 40),
+      messageCount: 2
+    )
+    let pastMessages = [
+      ChatMessage(role: .user, content: "Initial prompt"),
+      ChatMessage(role: .assistant, content: "Initial response"),
+    ]
+    try db.saveSession(pastRecord, messages: pastMessages)
+
+    // 1. 測試無引數 /resume：開啟 SessionSelectScreen
+    let resMenu = await SlashCommandDispatcher.dispatch(
+      "/resume",
+      session: session,
+      runner: runner,
+      workspaceURL: tempDir,
+      skillRegistry: skillRegistry,
+      agentsContext: nil,
+      basePrompts: [],
+      mcpManager: mcpManager,
+      mcpResolution: &mcpResolution,
+      mcpStatuses: &mcpStatuses
+    )
+    #expect(resMenu == .handled)
+    #expect(session.sessionSelectScreen != nil)
+    session.closeSessionSelectScreen()
+
+    // 2. 測試 /resume latest：自動載入最近一筆 Session
+    let resLatest = await SlashCommandDispatcher.dispatch(
+      "/resume latest",
+      session: session,
+      runner: runner,
+      workspaceURL: tempDir,
+      skillRegistry: skillRegistry,
+      agentsContext: nil,
+      basePrompts: [],
+      mcpManager: mcpManager,
+      mcpResolution: &mcpResolution,
+      mcpStatuses: &mcpStatuses
+    )
+    #expect(resLatest == .handled)
+    #expect(session.sessionId == "sess-123")
+    #expect(session.sessionTitle == "Previous task")
+    #expect(session.cumulativeTokens.promptTokens == 80)
+    let restoredMessages = await runner.loop.messages
+    #expect(restoredMessages.count == 2)
+    #expect(restoredMessages[0].content == "Initial prompt")
+    #expect(restoredMessages[1].content == "Initial response")
+
+    // 3. 測試 /new：重設 sessionId 與對話歷史
+    let resNew = await SlashCommandDispatcher.dispatch(
+      "/new",
+      session: session,
+      runner: runner,
+      workspaceURL: tempDir,
+      skillRegistry: skillRegistry,
+      agentsContext: nil,
+      basePrompts: [],
+      mcpManager: mcpManager,
+      mcpResolution: &mcpResolution,
+      mcpStatuses: &mcpStatuses
+    )
+    #expect(resNew == .handled)
+    #expect(session.sessionId != "sess-123")
+    #expect(session.sessionTitle == nil)
+    let clearedMessages = await runner.loop.messages
+    #expect(clearedMessages.isEmpty)
+  }
 }
