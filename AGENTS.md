@@ -17,7 +17,7 @@ Granting unrestricted local machine permissions to autonomous agents is a critic
 ### Core Tools
 | Tool | Description | Security Constraints |
 | :--- | :--- | :--- |
-| `read` | Read file contents (full or line range) or `skill://<name>` | Strictly deny reading outside Workspace; `O_NOFOLLOW`, hardlink (`st_nlink == 1`) & regular-file checks; auto-redact `.env` secrets & PEM private keys |
+| `read` | Read file contents (full or line range) or `skill://<name>` | Strictly deny reading outside Workspace; `O_NOFOLLOW`, hardlink (`st_nlink == 1`) & regular-file checks; auto-redact `.env` secrets & PEM private keys. **MANDATORY**: Call `read(path: "skill://write-swift")` before any Swift code creation, modification, or review |
 | `write` | Write or overwrite file (auto-creates parent dirs) | Strictly deny writing outside Workspace or to protected targets; atomic `O_CREAT \| O_EXCL` temp file + `rename` |
 | `edit` | Exact string search and replace | Strictly deny modifying outside Workspace or protected targets |
 | `bash` | Execute shell command (captures stdout/stderr/code) | Working directory locked to Workspace; OS sandbox applied; prohibited in `/ask` read-only mode |
@@ -36,6 +36,12 @@ Granting unrestricted local machine permissions to autonomous agents is a critic
 - **Sole external dependency**: [`apple/swift-argument-parser`](https://github.com/apple/swift-argument-parser) for type-safe CLI interfaces.
 - **Standard Library first**: All file I/O, process execution (`Process`/`Pipe`), and path normalization must use Swift Standard Library and `Foundation`.
 - **No extra dependencies**: Third-party file watchers, shell wrappers, JSON parsers, or networking libraries are strictly prohibited.
+
+### 2.3 Mandatory Skills & Quality Standards (`skills-lock.json`)
+- **Compulsory `write-swift` Skill Loading**:
+  - The project locks and tracks skills via [`skills-lock.json`](skills-lock.json), specifically locking `write-swift` (`.agents/skills/write-swift/SKILL.md`).
+  - **MANDATORY FOR ALL SWIFT WORK**: Before writing, modifying, creating, or refactoring ANY Swift file (`*.swift`), you MUST first use the `read` tool to load `skill://write-swift` (`read(path: "skill://write-swift")`). Never skip this step.
+  - All Swift implementation must strictly follow the patterns in `write-swift`: Swift 6 data-race safety, approachable concurrency (`@Sendable`, actors, task groups), value-type modeling, modern Swift Testing (`@Test`, `#expect`), and explicit API design.
 
 ---
 
@@ -162,11 +168,11 @@ public protocol AgentTool: Sendable {
 
 ## 5. TDD Workflow
 
-Development strictly follows **Test-Driven Development (TDD)**:
+Development strictly follows **Test-Driven Development (TDD)** and modern Swift standards. Always ensure `read(path: "skill://write-swift")` has been executed before planning or writing Swift implementations:
 
 ### 5.1 Red-Green-Refactor
-1. **Red**: Write test cases for new features or security boundaries. Run `swift test` and ensure tests fail as expected.
-2. **Green**: Write minimal implementation code to pass tests. Re-run `swift test`.
+1. **Red**: Load `skill://write-swift`. Write test cases using Swift Testing (`@Test`, `#expect`) for new features or security boundaries. Run `swift test` and ensure tests fail as expected.
+2. **Green**: Write minimal implementation code to pass tests complying with Swift 6 strict concurrency. Re-run `swift test`.
 3. **Refactor**: Clean code, eliminate redundancy, and format via `swift format format --in-place --recursive Sources Tests`. Keep tests green.
 
 ### 5.2 Testing Rules
