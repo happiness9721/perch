@@ -2295,38 +2295,3 @@ private struct TimelineEntry: Sendable {
   let traceEvent: TraceEvent?
   let debugEvent: DebugEvent?
 }
-
-// MARK: - Sanitize Helper (仿照 TraceLogger.sanitizeObject)
-
-extension TraceLogger {
-  /// 遮蔽字典中的機密鍵值（api_key, authorization 等），供 TraceViewRenderer 使用。
-  fileprivate static func sanitize(_ obj: [String: Any]) -> [String: Any] {
-    var sanitized: [String: Any] = [:]
-    for (k, v) in obj {
-      let lower = k.lowercased()
-      if lower == "authorization" || lower == "api_key" || lower == "apikey" {
-        if let str = v as? String, str.count > 10 {
-          sanitized[k] = String(str.prefix(7)) + "...***"
-        } else {
-          sanitized[k] = "***"
-        }
-      } else if let dict = v as? [String: Any] {
-        sanitized[k] = sanitize(dict)
-      } else if let arr = v as? [Any] {
-        sanitized[k] = arr.map { sanitizeAny($0) }
-      } else {
-        sanitized[k] = v
-      }
-    }
-    return sanitized
-  }
-
-  private static func sanitizeAny(_ value: Any) -> Any {
-    if let dict = value as? [String: Any] {
-      return sanitize(dict)
-    } else if let arr = value as? [Any] {
-      return arr.map { sanitizeAny($0) }
-    }
-    return value
-  }
-}

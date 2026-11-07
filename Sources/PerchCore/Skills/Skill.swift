@@ -22,6 +22,38 @@ public struct Skill: Sendable, Equatable {
   }
 
   public static func parse(content: String, filePath: String, isProjectScope: Bool) -> Skill? {
+    guard let parsed = parseMetadataAndBody(content: content, filePath: filePath) else {
+      return nil
+    }
+    return Skill(
+      name: parsed.name,
+      description: parsed.description,
+      content: parsed.body,
+      sourcePath: filePath,
+      isProjectScope: isProjectScope
+    )
+  }
+
+  public static func parseIndex(
+    content: String,
+    filePath: String,
+    isProjectScope: Bool
+  ) -> SkillIndex? {
+    guard let parsed = parseMetadataAndBody(content: content, filePath: filePath) else {
+      return nil
+    }
+    return SkillIndex(
+      name: parsed.name,
+      description: parsed.description,
+      sourcePath: filePath,
+      isProjectScope: isProjectScope
+    )
+  }
+
+  private static func parseMetadataAndBody(
+    content: String,
+    filePath: String
+  ) -> (name: String, description: String, body: String)? {
     let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return nil }
 
@@ -36,14 +68,13 @@ public struct Skill: Sendable, Equatable {
         body = String(scanner[endRange.upperBound...]).trimmingCharacters(
           in: .whitespacesAndNewlines)
 
+        let quoteTrimSet = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"'"))
         for line in frontmatter.components(separatedBy: "\n") {
           let lineTrimmed = line.trimmingCharacters(in: .whitespaces)
           if lineTrimmed.hasPrefix("name:") {
-            parsedName = lineTrimmed.dropFirst(5).trimmingCharacters(
-              in: .whitespaces.union(CharacterSet(charactersIn: "\"'")))
+            parsedName = lineTrimmed.dropFirst(5).trimmingCharacters(in: quoteTrimSet)
           } else if lineTrimmed.hasPrefix("description:") {
-            parsedDescription = lineTrimmed.dropFirst(12).trimmingCharacters(
-              in: .whitespaces.union(CharacterSet(charactersIn: "\"'")))
+            parsedDescription = lineTrimmed.dropFirst(12).trimmingCharacters(in: quoteTrimSet)
           }
         }
       }
@@ -78,12 +109,6 @@ public struct Skill: Sendable, Equatable {
       }
     }
 
-    return Skill(
-      name: finalName,
-      description: finalDescription,
-      content: body,
-      sourcePath: filePath,
-      isProjectScope: isProjectScope
-    )
+    return (name: finalName, description: finalDescription, body: body)
   }
 }

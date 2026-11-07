@@ -42,7 +42,6 @@ public struct FuzzyPathMatcher {
     let scored = allFiles.map { fileURL in
       let relativePath = relativePath(from: workspaceURL, to: fileURL)
       let fileName = fileURL.lastPathComponent
-      let fileDir = fileURL.deletingLastPathComponent().path
       let dirRelative = self.relativePath(
         from: workspaceURL, to: fileURL.deletingLastPathComponent())
 
@@ -177,7 +176,7 @@ public struct FuzzyPathMatcher {
     return path
   }
 
-  /// Levenshtein 編輯距離（字元級）
+  /// Levenshtein 編輯距離（字元級，單列滾動陣列 O(n) 空間）
   private func levenshteinDistance(_ a: String, _ b: String) -> Int {
     let aChars = Array(a)
     let bChars = Array(b)
@@ -187,26 +186,27 @@ public struct FuzzyPathMatcher {
     if m == 0 { return n }
     if n == 0 { return m }
 
-    var dp = [[Int]](repeating: [Int](repeating: 0, count: n + 1), count: m + 1)
-
-    for i in 0...m { dp[i][0] = i }
-    for j in 0...n { dp[0][j] = j }
+    var prevRow = Array(0...n)
+    var currRow = [Int](repeating: 0, count: n + 1)
 
     for i in 1...m {
+      currRow[0] = i
+      let aChar = aChars[i - 1]
       for j in 1...n {
-        if aChars[i - 1] == bChars[j - 1] {
-          dp[i][j] = dp[i - 1][j - 1]
+        if aChar == bChars[j - 1] {
+          currRow[j] = prevRow[j - 1]
         } else {
-          dp[i][j] =
+          currRow[j] =
             1
             + min(
-              dp[i - 1][j],  // 刪除
-              dp[i][j - 1],  // 插入
-              dp[i - 1][j - 1]  // 替換
+              prevRow[j],  // 刪除
+              currRow[j - 1],  // 插入
+              prevRow[j - 1]  // 替換
             )
         }
       }
+      swap(&prevRow, &currRow)
     }
-    return dp[m][n]
+    return prevRow[n]
   }
 }

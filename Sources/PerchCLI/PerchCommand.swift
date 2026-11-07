@@ -392,39 +392,28 @@ final class InteractiveSession: @unchecked Sendable {
 
   func renderPrompt() {
     guard isInteractive else { return }
-    lock.lock()
-    defer { lock.unlock() }
-    let model = currentModelName
-    let tier = reasoningTier
-    let tracing = isTracingEnabled
-    let ctxTokens = currentContextTokens
-    let ctxWindow = currentContextWindow
-    let inputLines = textInput.lines
-    let cursorLine = textInput.cursorLine
-    let cursorCol = textInput.cursorCol
-    let menu = commandMenu
-    let status = executionStatus
-    let hasLastOutput = lastToolFullOutput != nil
-    let expanded = isLastOutputExpanded
-    let (rows, cols) = TerminalWindow.size()
-    let panel = buildExpandedPanel(maxCols: cols, maxRows: rows)
-    let media = buildMediaPanel()
+    lock.withLock {
+      renderPromptLocked()
+    }
+  }
 
+  private func renderPromptLocked() {
+    let (rows, cols) = TerminalWindow.size()
     PerchTheme.renderPrompt(
-      inputLines: inputLines,
-      cursorLine: cursorLine,
-      cursorCol: cursorCol,
-      modelName: model,
-      reasoningTier: tier,
-      isTracing: tracing,
-      contextUsedTokens: ctxTokens,
-      contextWindow: ctxWindow,
-      commandMenu: menu,
-      executionStatus: status,
-      expandedPanel: panel,
-      mediaLines: media,
-      hasLastToolOutput: hasLastOutput,
-      isLastOutputExpanded: expanded,
+      inputLines: textInput.lines,
+      cursorLine: textInput.cursorLine,
+      cursorCol: textInput.cursorCol,
+      modelName: currentModelName,
+      reasoningTier: reasoningTier,
+      isTracing: isTracingEnabled,
+      contextUsedTokens: currentContextTokens,
+      contextWindow: currentContextWindow,
+      commandMenu: commandMenu,
+      executionStatus: executionStatus,
+      expandedPanel: buildExpandedPanel(maxCols: cols, maxRows: rows),
+      mediaLines: buildMediaPanel(),
+      hasLastToolOutput: lastToolFullOutput != nil,
+      isLastOutputExpanded: isLastOutputExpanded,
       state: &promptState
     )
   }
@@ -789,45 +778,11 @@ final class InteractiveSession: @unchecked Sendable {
       print(text)
       return
     }
-    lock.lock()
-    defer { lock.unlock() }
-
-    PerchTheme.clearPrompt(state: &promptState)
-    print(text)
-
-    let model = currentModelName
-    let tier = reasoningTier
-    let tracing = isTracingEnabled
-    let ctxTokens = currentContextTokens
-    let ctxWindow = currentContextWindow
-    let inputLines = textInput.lines
-    let cursorLine = textInput.cursorLine
-    let cursorCol = textInput.cursorCol
-    let menu = commandMenu
-    let status = executionStatus
-    let hasLastOutput = lastToolFullOutput != nil
-    let expanded = isLastOutputExpanded
-    let (rows, cols) = TerminalWindow.size()
-    let panel = buildExpandedPanel(maxCols: cols, maxRows: rows)
-    let media = buildMediaPanel()
-
-    PerchTheme.renderPrompt(
-      inputLines: inputLines,
-      cursorLine: cursorLine,
-      cursorCol: cursorCol,
-      modelName: model,
-      reasoningTier: tier,
-      isTracing: tracing,
-      contextUsedTokens: ctxTokens,
-      contextWindow: ctxWindow,
-      commandMenu: menu,
-      executionStatus: status,
-      expandedPanel: panel,
-      mediaLines: media,
-      hasLastToolOutput: hasLastOutput,
-      isLastOutputExpanded: expanded,
-      state: &promptState
-    )
+    lock.withLock {
+      PerchTheme.clearPrompt(state: &promptState)
+      print(text)
+      renderPromptLocked()
+    }
   }
 
   func printSubmittedPrompt(_ promptText: String, attachments: [Attachment] = []) {
@@ -931,19 +886,17 @@ final class InteractiveSession: @unchecked Sendable {
 
   // MARK: - Model Switching (Ctrl+P cycle)
 
-  func cycleNextModel(
-    runner: AgentRunner,
-    combinedSystemPrompt: String?
-  ) {
+  func cycleNextModel(runner: AgentRunner) async {
     let summaries = ModelRegistry.shared.availableModelSummaries
     guard !summaries.isEmpty else { return }
 
-    lock.lock()
-    let currentIdx = summaries.firstIndex(where: { $0.id == currentModelName }) ?? -1
-    let nextIdx = (currentIdx + 1) % summaries.count
-    let newModel = summaries[nextIdx].id
-    currentModelName = newModel
-    lock.unlock()
+    let newModel: String = lock.withLock {
+      let currentIdx = summaries.firstIndex(where: { $0.id == currentModelName }) ?? -1
+      let nextIdx = (currentIdx + 1) % summaries.count
+      let model = summaries[nextIdx].id
+      currentModelName = model
+      return model
+    }
 
     let newClient = ModelRegistry.shared.createClient(
       named: newModel,
@@ -951,16 +904,11 @@ final class InteractiveSession: @unchecked Sendable {
     )
     runner.client = newClient
 
-    lock.lock()
-    currentContextWindow = newClient.contextWindow
-    lock.unlock()
+    lock.withLock {
+      currentContextWindow = newClient.contextWindow
+    }
 
-    runner.loop = AgentLoop(
-      context: context,
-      registry: runner.registry,
-      client: newClient,
-      systemPrompt: combinedSystemPrompt
-    )
+    await runner.loop.updateClient(newClient)
     renderPrompt()
   }
 }
@@ -1651,7 +1599,7 @@ struct InteractiveCommand: AsyncParsableCommand {
 
         case .ctrlP:
           if !session.isExecuting {
-            session.cycleNextModel(runner: runner, combinedSystemPrompt: combinedSystemPrompt)
+            await session.cycleNextModel(runner: runner)
           }
 
         case .ctrlO:
@@ -1850,6 +1798,9 @@ struct InteractiveCommand: AsyncParsableCommand {
           }
 
           if submitted == "/new" {
+            print("\u{001B}[2J\u{001B}[H", terminator: "")
+            // 重設渲染狀態，避免清除畫面後 renderPrompt 根據舊的 previousHeight 錯誤移動游標
+            session.promptState = PromptRenderState()
             await runner.loop.resetConversation()
             session.clearAttachedFiles()
             session.clearPendingBashOutputs()
@@ -1919,12 +1870,7 @@ struct InteractiveCommand: AsyncParsableCommand {
               )
               runner.client = newClient
               session.currentContextWindow = newClient.contextWindow
-              runner.loop = AgentLoop(
-                context: context,
-                registry: runner.registry,
-                client: newClient,
-                systemPrompt: combinedSystemPrompt
-              )
+              await runner.loop.updateClient(newClient)
               session.renderPrompt()
               continue
             }
@@ -2135,20 +2081,6 @@ struct InteractiveCommand: AsyncParsableCommand {
             } catch {
               session.printAbovePrompt(
                 "✖ 產生追蹤 HTML 檢視失敗：\(error.localizedDescription)".red)
-            }
-            continue
-          }
-
-          if submitted == "/tracing clear" || submitted == "/trace clear" {
-            do {
-              try session.traceLogger.clearAllLogs()
-              try session.debugLogger.clearAllLogs()
-              session.printAbovePrompt(
-                "✔ 已清除所有追蹤與除錯日誌（\(session.traceLogger.relativeLatestLogPath) / \(session.debugLogger.relativeLatestLogPath)）"
-                  .green)
-            } catch {
-              session.printAbovePrompt(
-                "✖ 清除日誌失敗：\(error.localizedDescription)".red)
             }
             continue
           }

@@ -184,7 +184,7 @@ public final class TraceLogger: @unchecked Sendable {
             at: logsDirectoryURL, withIntermediateDirectories: true)
         }
 
-        let sanitizedObject = sanitizeObject(jsonObject)
+        let sanitizedObject = Self.sanitize(jsonObject)
         let data = try JSONSerialization.data(
           withJSONObject: sanitizedObject, options: [.sortedKeys])
         guard var string = String(data: data, encoding: .utf8) else { return }
@@ -217,15 +217,21 @@ public final class TraceLogger: @unchecked Sendable {
   /// 避免單一 latest.jsonl 無限累積導致檔案過大。
   private func updateLatestSymlink() {
     do {
+      let relativeSessionPath = sessionLogURL.lastPathComponent
+      if let currentDest = try? FileManager.default.destinationOfSymbolicLink(
+        atPath: latestLogURL.path),
+        currentDest == relativeSessionPath
+      {
+        return
+      }
       // 若 latest.jsonl 已存在（舊檔案或舊連結），先移除
       if FileManager.default.fileExists(atPath: latestLogURL.path)
-        || FileManager.default.fileExists(atPath: latestLogURL.path, isDirectory: nil)
+        || (try? FileManager.default.attributesOfItem(atPath: latestLogURL.path)) != nil
       {
         try? FileManager.default.removeItem(at: latestLogURL)
       }
 
       // 建立相對軟連結，指向目前的 session 日誌檔
-      let relativeSessionPath = sessionLogURL.lastPathComponent
       try FileManager.default.createSymbolicLink(
         atPath: latestLogURL.path,
         withDestinationPath: relativeSessionPath)
@@ -234,25 +240,29 @@ public final class TraceLogger: @unchecked Sendable {
     }
   }
 
-  private func sanitizeObject(_ obj: Any) -> Any {
-    if let dict = obj as? [String: Any] {
-      var sanitized: [String: Any] = [:]
-      for (k, v) in dict {
-        if k.lowercased() == "authorization" || k.lowercased() == "api_key"
-          || k.lowercased() == "apikey"
-        {
-          if let str = v as? String, str.count > 10 {
-            sanitized[k] = str.prefix(7) + "...***"
-          } else {
-            sanitized[k] = "***"
-          }
+  /// 遮蔽字典中的機密鍵值（api_key, authorization 等），供 TraceLogger 與 TraceViewRenderer 共用。
+  static func sanitize(_ dict: [String: Any]) -> [String: Any] {
+    var sanitized: [String: Any] = [:]
+    for (k, v) in dict {
+      let lower = k.lowercased()
+      if lower == "authorization" || lower == "api_key" || lower == "apikey" {
+        if let str = v as? String, str.count > 10 {
+          sanitized[k] = String(str.prefix(7)) + "...***"
         } else {
-          sanitized[k] = sanitizeObject(v)
+          sanitized[k] = "***"
         }
+      } else {
+        sanitized[k] = sanitizeAny(v)
       }
-      return sanitized
+    }
+    return sanitized
+  }
+
+  private static func sanitizeAny(_ obj: Any) -> Any {
+    if let dict = obj as? [String: Any] {
+      return sanitize(dict)
     } else if let arr = obj as? [Any] {
-      return arr.map { sanitizeObject($0) }
+      return arr.map { sanitizeAny($0) }
     }
     return obj
   }
@@ -262,7 +272,7 @@ public final class TraceLogger: @unchecked Sendable {
     if let data = trimmed.data(using: .utf8),
       let json = try? JSONSerialization.jsonObject(with: data)
     {
-      return sanitizeObject(json)
+      return Self.sanitizeAny(json)
     }
     return trimmed
   }

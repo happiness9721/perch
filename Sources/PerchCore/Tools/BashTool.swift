@@ -370,8 +370,10 @@ public struct BashTool: AgentTool {
       var result: [pid_t] = []
       var queue: [pid_t] = [rootPid]
       var visited: Set<pid_t> = [rootPid]
-      while !queue.isEmpty {
-        let current = queue.removeFirst()
+      var head = 0
+      while head < queue.count {
+        let current = queue[head]
+        head += 1
         if let kids = childrenMap[current] {
           for kid in kids where !visited.contains(kid) {
             visited.insert(kid)
@@ -423,9 +425,7 @@ public struct BashTool: AgentTool {
     let limit: Int
 
     var truncated: Bool {
-      lock.lock()
-      defer { lock.unlock() }
-      return _truncated
+      lock.withLock { _truncated }
     }
 
     init(limit: Int) {
@@ -433,24 +433,22 @@ public struct BashTool: AgentTool {
     }
 
     func append(_ chunk: Data) {
-      lock.lock()
-      defer { lock.unlock() }
-      guard !_truncated else { return }
-      let remaining = limit - data.count
-      if chunk.count <= remaining {
-        data.append(chunk)
-      } else {
-        if remaining > 0 {
-          data.append(chunk.prefix(remaining))
+      lock.withLock {
+        guard !_truncated else { return }
+        let remaining = limit - data.count
+        if chunk.count <= remaining {
+          data.append(chunk)
+        } else {
+          if remaining > 0 {
+            data.append(chunk.prefix(remaining))
+          }
+          _truncated = true
         }
-        _truncated = true
       }
     }
 
     func snapshot() -> (Data, Bool) {
-      lock.lock()
-      defer { lock.unlock() }
-      return (data, _truncated)
+      lock.withLock { (data, _truncated) }
     }
   }
 

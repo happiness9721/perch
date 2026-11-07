@@ -92,20 +92,24 @@ public struct MarkdownRenderer {
 
   // MARK: - Inline Formatting (Bold, Code, Links)
 
+  private static let inlineCodeRegex = try? NSRegularExpression(pattern: #"`([^`]+)`"#)
+  private static let boldRegex = try? NSRegularExpression(pattern: #"\*\*([^*]+)\*\*"#)
+
   public static func renderInline(_ text: String) -> String {
+    guard text.contains("`") || text.contains("**") else {
+      return text
+    }
     var result = text
 
     // Inline code: `code` -> yellow
-    let codePattern = #"`([^`]+)`"#
-    if let regex = try? NSRegularExpression(pattern: codePattern) {
+    if result.contains("`"), let regex = inlineCodeRegex {
       let range = NSRange(result.startIndex..., in: result)
       result = regex.stringByReplacingMatches(
         in: result, range: range, withTemplate: "\u{001B}[33m$1\u{001B}[0m")
     }
 
     // Bold: **text** -> bold
-    let boldPattern = #"\*\*([^*]+)\*\*"#
-    if let regex = try? NSRegularExpression(pattern: boldPattern) {
+    if result.contains("**"), let regex = boldRegex {
       let range = NSRange(result.startIndex..., in: result)
       result = regex.stringByReplacingMatches(
         in: result, range: range, withTemplate: "\u{001B}[1m$1\u{001B}[0m")

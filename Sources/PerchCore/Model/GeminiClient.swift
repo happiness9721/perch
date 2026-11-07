@@ -1,9 +1,5 @@
 import Foundation
 
-private final class UsageBox: @unchecked Sendable {
-  var usage: TokenUsage?
-}
-
 public struct GeminiClient: LLMClient {
   public let name: String
   public let modelId: String
@@ -14,7 +10,7 @@ public struct GeminiClient: LLMClient {
   public let contextWindow: Int
   public let timeoutInterval: TimeInterval
   public var traceHandler: (@Sendable (String, String) -> Void)?
-  private let usageBox = UsageBox()
+  private let usageBox = ThreadSafeUsageBox()
 
   public var latestUsage: TokenUsage? {
     usageBox.usage
@@ -94,16 +90,7 @@ public struct GeminiClient: LLMClient {
       request.setValue(v, forHTTPHeaderField: k)
     }
 
-    var systemSections: [String] = [
-      "You are Perch, an expert AI coding assistant. You are operating strictly inside the user's workspace. Always use the provided tools (read, write, edit, bash) to explore and modify the workspace as instructed. Be concise and precise."
-    ]
-    for msg in messages where msg.role == .system {
-      let trimmed = msg.content.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !trimmed.isEmpty {
-        systemSections.append(trimmed)
-      }
-    }
-    let systemPrompt = systemSections.joined(separator: "\n\n")
+    let systemPrompt = LLMRequestHelper.buildSystemPrompt(from: messages)
 
     // 建立 toolCallId 到 toolName 的映射以供 tool 回應使用
     var toolCallIdToName: [String: String] = [:]
@@ -172,21 +159,12 @@ public struct GeminiClient: LLMClient {
       }
     }
 
-    var decls: [[String: Any]] = []
-    for tool in tools {
-      var decl: [String: Any] = [
+    let decls: [[String: Any]] = tools.map { tool in
+      [
         "name": tool.name,
         "description": tool.description,
+        "parameters": LLMRequestHelper.parametersSchema(for: tool),
       ]
-      if let schema = tool.parametersSchema {
-        decl["parameters"] = schema
-      } else {
-        decl["parameters"] = [
-          "type": "object",
-          "properties": [:] as [String: Any],
-        ]
-      }
-      decls.append(decl)
     }
 
     var body: [String: Any] = [
@@ -205,58 +183,14 @@ public struct GeminiClient: LLMClient {
       ]
     }
 
-    let requestData = try JSONSerialization.data(
-      withJSONObject: body, options: [.prettyPrinted, .sortedKeys])
-    request.httpBody = requestData
-
-    let startTime = ContinuousClock().now
-    if let trace = traceHandler {
-      let bodyString = String(data: requestData, encoding: .utf8) ?? ""
-      trace("TRACE → MODEL: \(modelId)", bodyString)
-    }
-
-    let data: Data
-    let response: URLResponse
-    do {
-      (data, response) = try await session.data(for: request)
-    } catch {
-      let elapsed = ContinuousClock().now - startTime
-      let elapsedMs = Int(
-        elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
-      if let trace = traceHandler {
-        trace(
-          "TRACE ✖ ERROR: \(modelId) [duration: \(elapsedMs)ms]",
-          "\((error as NSError).localizedDescription)")
-      }
-      if error.isTimeout {
-        throw PerchAPIError.requestTimeout(url: baseUrl, attempts: 1)
-      }
-      throw error
-    }
-
-    let elapsed = ContinuousClock().now - startTime
-    let elapsedMs = Int(
-      elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
-
-    guard let httpResponse = response as? HTTPURLResponse else {
-      throw PerchAPIError.invalidResponse("Not an HTTP response")
-    }
-
-    if let trace = traceHandler {
-      let prettyData =
-        (try? JSONSerialization.jsonObject(with: data)).flatMap {
-          try? JSONSerialization.data(withJSONObject: $0, options: [.prettyPrinted, .sortedKeys])
-        } ?? data
-      let responseString = String(data: prettyData, encoding: .utf8) ?? ""
-      trace(
-        "TRACE ← MODEL: \(modelId) [HTTP \(httpResponse.statusCode), duration: \(elapsedMs)ms]",
-        responseString)
-    }
-
-    guard (200...299).contains(httpResponse.statusCode) else {
-      let errorBody = String(data: data, encoding: .utf8) ?? ""
-      throw PerchAPIError.httpError(statusCode: httpResponse.statusCode, body: errorBody)
-    }
+    let data = try await LLMRequestHelper.performJSONRequest(
+      request,
+      body: body,
+      modelId: modelId,
+      baseUrl: baseUrl,
+      session: session,
+      traceHandler: traceHandler
+    )
 
     guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
       throw PerchAPIError.invalidResponse("Missing JSON root in response")

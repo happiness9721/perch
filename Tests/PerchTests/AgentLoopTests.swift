@@ -107,4 +107,64 @@ struct AgentLoopTests {
     )
     #expect(loop.maxSteps == 100)
   }
+
+  @Test("✅ updateClient 可動態切換模型並完整保留既有對話紀錄與 System Prompt")
+  func testUpdateClientPreservesConversationHistory() async throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    struct SecondaryMockModel: LLMClient {
+      let name = "SecondaryMock"
+      func generateResponse(messages: [ChatMessage], tools: [any AgentTool]) async throws
+        -> ModelResponse
+      {
+        .message("Response from SecondaryMock (history count: \(messages.count))")
+      }
+    }
+
+    let loop = AgentLoop(
+      context: context,
+      registry: ToolRegistry.createDefault(),
+      client: MockLocalModel(),
+      systemPrompt: "Keep this system prompt"
+    )
+
+    _ = try await loop.runTurn(prompt: "First turn") { _ in }
+    let countAfterFirstTurn = await loop.messages.count
+    #expect(countAfterFirstTurn == 3)  // system + user + assistant
+
+    await loop.updateClient(SecondaryMockModel())
+    #expect(await loop.client.name == "SecondaryMock")
+    #expect(await loop.messages.count == countAfterFirstTurn)
+
+    let secondReply = try await loop.runTurn(prompt: "Second turn") { _ in }
+    #expect(secondReply.contains("SecondaryMock"))
+    #expect(await loop.messages.count == 5)
+    #expect(await loop.messages.first?.content == "Keep this system prompt")
+  }
+
+  @Test("✅ 單次工具呼叫在 DebugLogger 中僅記錄一次 Tool call finished")
+  func testToolCallFinishedLoggedExactlyOnce() async throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    let testFile = context.workspaceURL.appendingPathComponent("note.txt")
+    try "Note content".write(to: testFile, atomically: true, encoding: .utf8)
+
+    let debugLogger = DebugLogger(workspaceURL: tempURL, isEnabled: true)
+
+    let loop = AgentLoop(
+      context: context,
+      registry: ToolRegistry.createDefault(),
+      client: MockLocalModel(),
+      debugLogger: debugLogger
+    )
+
+    _ = try await loop.runTurn(prompt: "view note.txt") { _ in }
+
+    let content = try String(contentsOf: debugLogger.sessionLogURL, encoding: .utf8)
+    let entries = content.components(separatedBy: "\n")
+    let finishedEntries = entries.filter { $0.contains("Tool call finished: read") }
+    #expect(finishedEntries.count == 1)
+  }
 }

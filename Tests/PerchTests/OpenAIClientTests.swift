@@ -265,4 +265,98 @@ struct OpenAIClientTests {
     #expect(combinedContent.contains("# Project Context (AGENTS.md)"))
     #expect(combinedContent.contains("# Available Skills"))
   }
+
+  @Test("✅ 支援 Vision 時將使用者訊息中的圖片附件序列化為 image_url 結構")
+  func testSerializesVisionAttachmentsWhenSupported() async throws {
+    let testId = UUID().uuidString
+    let mockSession = createMockSession()
+    let capturedBodyBox = NSLock()
+    nonisolated(unsafe) var capturedMessages: [[String: Any]] = []
+
+    MockOpenAIURLProtocol.register(testId: testId) { request in
+      var bodyData = request.httpBody
+      if bodyData == nil, let stream = request.httpBodyStream {
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        let bufferSize = 4096
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: bufferSize)
+        defer { buffer.deallocate() }
+        while stream.hasBytesAvailable {
+          let readCount = stream.read(buffer, maxLength: bufferSize)
+          if readCount > 0 {
+            data.append(buffer, count: readCount)
+          } else {
+            break
+          }
+        }
+        bodyData = data
+      }
+      if let bodyData,
+        let payload = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any],
+        let msgs = payload["messages"] as? [[String: Any]]
+      {
+        capturedBodyBox.lock()
+        capturedMessages = msgs
+        capturedBodyBox.unlock()
+      }
+
+      let json = """
+        {
+          "id": "chatcmpl-vision",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "I see an image."
+              },
+              "finish_reason": "stop"
+            }
+          ]
+        }
+        """
+      let response = HTTPURLResponse(
+        url: request.url!,
+        statusCode: 200,
+        httpVersion: nil,
+        headerFields: nil
+      )!
+      return (response, Data(json.utf8))
+    }
+    defer { MockOpenAIURLProtocol.unregister(testId: testId) }
+
+    let client = OpenAIClient(
+      modelId: "gpt-4o",
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: "sk-test",
+      customHeaders: ["X-Test-Id": testId],
+      session: mockSession,
+      supportsVision: true
+    )
+
+    let attachment = Attachment(
+      relativePath: "screenshot.png",
+      absolutePath: "/tmp/screenshot.png",
+      mimeType: "image/png",
+      data: Data([0x89, 0x50, 0x4E, 0x47])
+    )
+    _ = try await client.generateResponse(
+      messages: [
+        ChatMessage(role: .user, content: "Describe this image", attachments: [attachment])
+      ],
+      tools: []
+    )
+
+    let userMessages = capturedMessages.filter { ($0["role"] as? String) == "user" }
+    #expect(userMessages.count == 1)
+    let contentArray = userMessages.first?["content"] as? [[String: Any]]
+    #expect(contentArray?.count == 2)
+    let imageBlock = contentArray?.first { ($0["type"] as? String) == "image_url" }
+    let imageUrlDict = imageBlock?["image_url"] as? [String: Any]
+    let urlString = imageUrlDict?["url"] as? String
+    #expect(urlString == "data:image/png;base64,\(attachment.data.base64EncodedString())")
+    let textBlock = contentArray?.first { ($0["type"] as? String) == "text" }
+    #expect((textBlock?["text"] as? String) == "Describe this image")
+  }
 }

@@ -1,9 +1,5 @@
 import Foundation
 
-private final class UsageBox: @unchecked Sendable {
-  var usage: TokenUsage?
-}
-
 public struct OpenAIClient: LLMClient {
   public let name: String
   public let modelId: String
@@ -14,7 +10,7 @@ public struct OpenAIClient: LLMClient {
   public let contextWindow: Int
   public let timeoutInterval: TimeInterval
   public var traceHandler: (@Sendable (String, String) -> Void)?
-  private let usageBox = UsageBox()
+  private let usageBox = ThreadSafeUsageBox()
 
   public var latestUsage: TokenUsage? {
     usageBox.usage
@@ -74,20 +70,10 @@ public struct OpenAIClient: LLMClient {
       request.setValue(v, forHTTPHeaderField: k)
     }
 
-    var systemSections: [String] = [
-      "You are Perch, an expert AI coding assistant. You are operating strictly inside the user's workspace. Always use the provided tools (read, write, edit, bash) to explore and modify the workspace as instructed. Be concise and precise."
-    ]
-    for msg in messages where msg.role == .system {
-      let trimmed = msg.content.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !trimmed.isEmpty {
-        systemSections.append(trimmed)
-      }
-    }
-
     var serializedMessages: [[String: Any]] = [
       [
         "role": "system",
-        "content": systemSections.joined(separator: "\n\n"),
+        "content": LLMRequestHelper.buildSystemPrompt(from: messages),
       ]
     ]
 
@@ -96,10 +82,32 @@ public struct OpenAIClient: LLMClient {
       case .system:
         continue
       case .user:
-        serializedMessages.append([
-          "role": "user",
-          "content": msg.content,
-        ])
+        if supportsVision && !msg.attachments.isEmpty {
+          var contentBlocks: [[String: Any]] = []
+          for att in msg.attachments where att.isImage {
+            contentBlocks.append([
+              "type": "image_url",
+              "image_url": [
+                "url": "data:\(att.mimeType);base64,\(att.data.base64EncodedString())"
+              ],
+            ])
+          }
+          if !msg.content.isEmpty {
+            contentBlocks.append([
+              "type": "text",
+              "text": msg.content,
+            ])
+          }
+          serializedMessages.append([
+            "role": "user",
+            "content": contentBlocks,
+          ])
+        } else {
+          serializedMessages.append([
+            "role": "user",
+            "content": msg.content,
+          ])
+        }
       case .assistant:
         if let toolCalls = msg.toolCalls, !toolCalls.isEmpty {
           var callsPayload: [[String: Any]] = []
@@ -139,24 +147,15 @@ public struct OpenAIClient: LLMClient {
       }
     }
 
-    var toolsPayload: [[String: Any]] = []
-    for tool in tools {
-      var functionDict: [String: Any] = [
-        "name": tool.name,
-        "description": tool.description,
-      ]
-      if let schema = tool.parametersSchema {
-        functionDict["parameters"] = schema
-      } else {
-        functionDict["parameters"] = [
-          "type": "object",
-          "properties": [:] as [String: Any],
-        ]
-      }
-      toolsPayload.append([
+    let toolsPayload: [[String: Any]] = tools.map { tool in
+      [
         "type": "function",
-        "function": functionDict,
-      ])
+        "function": [
+          "name": tool.name,
+          "description": tool.description,
+          "parameters": LLMRequestHelper.parametersSchema(for: tool),
+        ] as [String: Any],
+      ]
     }
 
     var body: [String: Any] = [
@@ -167,58 +166,14 @@ public struct OpenAIClient: LLMClient {
       body["tools"] = toolsPayload
     }
 
-    let requestData = try JSONSerialization.data(
-      withJSONObject: body, options: [.prettyPrinted, .sortedKeys])
-    request.httpBody = requestData
-
-    let startTime = ContinuousClock().now
-    if let trace = traceHandler {
-      let bodyString = String(data: requestData, encoding: .utf8) ?? ""
-      trace("TRACE → MODEL: \(modelId)", bodyString)
-    }
-
-    let data: Data
-    let response: URLResponse
-    do {
-      (data, response) = try await session.data(for: request)
-    } catch {
-      let elapsed = ContinuousClock().now - startTime
-      let elapsedMs = Int(
-        elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
-      if let trace = traceHandler {
-        trace(
-          "TRACE ✖ ERROR: \(modelId) [duration: \(elapsedMs)ms]",
-          "\((error as NSError).localizedDescription)")
-      }
-      if error.isTimeout {
-        throw PerchAPIError.requestTimeout(url: baseUrl, attempts: 1)
-      }
-      throw error
-    }
-
-    let elapsed = ContinuousClock().now - startTime
-    let elapsedMs = Int(
-      elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
-
-    guard let httpResponse = response as? HTTPURLResponse else {
-      throw PerchAPIError.invalidResponse("Not an HTTP response")
-    }
-
-    if let trace = traceHandler {
-      let prettyData =
-        (try? JSONSerialization.jsonObject(with: data)).flatMap {
-          try? JSONSerialization.data(withJSONObject: $0, options: [.prettyPrinted, .sortedKeys])
-        } ?? data
-      let responseString = String(data: prettyData, encoding: .utf8) ?? ""
-      trace(
-        "TRACE ← MODEL: \(modelId) [HTTP \(httpResponse.statusCode), duration: \(elapsedMs)ms]",
-        responseString)
-    }
-
-    guard (200...299).contains(httpResponse.statusCode) else {
-      let errorBody = String(data: data, encoding: .utf8) ?? ""
-      throw PerchAPIError.httpError(statusCode: httpResponse.statusCode, body: errorBody)
-    }
+    let data = try await LLMRequestHelper.performJSONRequest(
+      request,
+      body: body,
+      modelId: modelId,
+      baseUrl: baseUrl,
+      session: session,
+      traceHandler: traceHandler
+    )
 
     guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
       let choices = json["choices"] as? [[String: Any]],

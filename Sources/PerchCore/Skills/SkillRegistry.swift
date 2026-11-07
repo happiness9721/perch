@@ -79,12 +79,9 @@ public final class SkillRegistry: @unchecked Sendable {
 
   /// Lazy-load 特定名稱的技能完整內容。首次呼叫會讀取檔案並快取，後續命中快取。
   public func loadSkill(named name: String) -> Skill? {
-    cacheLock.lock()
-    if let cached = skillCache[name] {
-      cacheLock.unlock()
+    if let cached = cacheLock.withLock({ skillCache[name] }) {
       return cached
     }
-    cacheLock.unlock()
 
     guard let index = skillIndices.first(where: { $0.name == name }) else {
       return nil
@@ -99,9 +96,9 @@ public final class SkillRegistry: @unchecked Sendable {
       return nil
     }
 
-    cacheLock.lock()
-    skillCache[name] = skill
-    cacheLock.unlock()
+    cacheLock.withLock {
+      skillCache[name] = skill
+    }
     return skill
   }
 
@@ -112,9 +109,9 @@ public final class SkillRegistry: @unchecked Sendable {
 
   /// 向後相容：回傳目前已快取的完整技能。若未 lazy-load 過，則為空陣列。
   public var loadedSkills: [Skill] {
-    cacheLock.lock()
-    defer { cacheLock.unlock() }
-    return Array(skillCache.values)
+    cacheLock.withLock {
+      Array(skillCache.values)
+    }
   }
 
   private static func scanDirectoryIndices(
@@ -170,62 +167,9 @@ public final class SkillRegistry: @unchecked Sendable {
   /// 僅解析 frontmatter 中繼資料，不保留完整內容，以降低初始化記憶體佔用。
   private static func parseSkillIndex(from fileURL: URL, isProjectScope: Bool) -> SkillIndex? {
     guard let content = try? String(contentsOf: fileURL, encoding: .utf8) else { return nil }
-    let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return nil }
-
-    var parsedName: String?
-    var parsedDescription: String?
-
-    if trimmed.hasPrefix("---") {
-      let scanner = trimmed.dropFirst(3)
-      if let endRange = scanner.range(of: "---") {
-        let frontmatter = String(scanner[..<endRange.lowerBound])
-        for line in frontmatter.components(separatedBy: "\n") {
-          let lineTrimmed = line.trimmingCharacters(in: .whitespaces)
-          if lineTrimmed.hasPrefix("name:") {
-            parsedName = lineTrimmed.dropFirst(5).trimmingCharacters(
-              in: .whitespaces.union(CharacterSet(charactersIn: "\"'")))
-          } else if lineTrimmed.hasPrefix("description:") {
-            parsedDescription = lineTrimmed.dropFirst(12).trimmingCharacters(
-              in: .whitespaces.union(CharacterSet(charactersIn: "\"'")))
-          }
-        }
-      }
-    }
-
-    let url = URL(fileURLWithPath: fileURL.path)
-    let finalName: String
-    if let name = parsedName, !name.isEmpty {
-      finalName = name
-    } else {
-      let lastComponent = url.lastPathComponent
-      if lastComponent.lowercased() == "skill.md" {
-        finalName = url.deletingLastPathComponent().lastPathComponent
-      } else {
-        finalName = url.deletingPathExtension().lastPathComponent
-      }
-    }
-
-    let finalDescription: String
-    if let desc = parsedDescription, !desc.isEmpty {
-      finalDescription = desc
-    } else {
-      let lines = trimmed.components(separatedBy: "\n")
-        .map { $0.trimmingCharacters(in: .whitespaces) }
-        .filter { !$0.isEmpty }
-      if let first = lines.first {
-        let clean = first.replacingOccurrences(of: "#", with: "").trimmingCharacters(
-          in: .whitespaces)
-        finalDescription = clean.isEmpty ? finalName : clean
-      } else {
-        finalDescription = finalName
-      }
-    }
-
-    return SkillIndex(
-      name: finalName,
-      description: finalDescription,
-      sourcePath: fileURL.path,
+    return Skill.parseIndex(
+      content: content,
+      filePath: fileURL.path,
       isProjectScope: isProjectScope
     )
   }

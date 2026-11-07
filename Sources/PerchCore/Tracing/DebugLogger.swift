@@ -161,10 +161,18 @@ public final class DebugLogger: @unchecked Sendable {
 
   private func updateLatestSymlink() {
     do {
-      if FileManager.default.fileExists(atPath: latestLogURL.path) {
+      let relativeSessionPath = sessionLogURL.lastPathComponent
+      if let currentDest = try? FileManager.default.destinationOfSymbolicLink(
+        atPath: latestLogURL.path),
+        currentDest == relativeSessionPath
+      {
+        return
+      }
+      if FileManager.default.fileExists(atPath: latestLogURL.path)
+        || (try? FileManager.default.attributesOfItem(atPath: latestLogURL.path)) != nil
+      {
         try? FileManager.default.removeItem(at: latestLogURL)
       }
-      let relativeSessionPath = sessionLogURL.lastPathComponent
       try FileManager.default.createSymbolicLink(
         atPath: latestLogURL.path,
         withDestinationPath: relativeSessionPath)

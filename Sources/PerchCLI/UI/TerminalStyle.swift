@@ -171,7 +171,8 @@ extension String {
 
   /// 移除 ANSI 顏色/樣式 escape sequences（\u{001B}[...m）
   public var strippingANSI: String {
-    replacingOccurrences(
+    guard utf8.contains(0x1B) else { return self }
+    return replacingOccurrences(
       of: "\u{001B}\\[[0-9;]*[a-zA-Z]",
       with: "",
       options: .regularExpression
@@ -280,19 +281,15 @@ public final class TerminalKeyReader: @unchecked Sendable {
   public init() {}
 
   public func resetBuffer() {
-    lock.lock()
-    unreadBuffer.removeAll()
-    lock.unlock()
+    lock.withLock {
+      unreadBuffer.removeAll()
+    }
   }
 
   private func readByte(from fd: Int32) -> UInt8? {
-    lock.lock()
-    if !unreadBuffer.isEmpty {
-      let byte = unreadBuffer.removeFirst()
-      lock.unlock()
-      return byte
+    if let buffered = lock.withLock({ unreadBuffer.isEmpty ? nil : unreadBuffer.removeFirst() }) {
+      return buffered
     }
-    lock.unlock()
 
     var b: UInt8 = 0
     let n = read(fd, &b, 1)
@@ -300,12 +297,9 @@ public final class TerminalKeyReader: @unchecked Sendable {
   }
 
   private func hasPendingInput(from fd: Int32, timeoutMs: Int32) -> Bool {
-    lock.lock()
-    if !unreadBuffer.isEmpty {
-      lock.unlock()
+    if lock.withLock({ !unreadBuffer.isEmpty }) {
       return true
     }
-    lock.unlock()
 
     var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
     guard poll(&pfd, 1, timeoutMs) > 0, (pfd.revents & Int16(POLLIN)) != 0 else {
@@ -315,9 +309,9 @@ public final class TerminalKeyReader: @unchecked Sendable {
     var peekByte: UInt8 = 0
     let n = read(fd, &peekByte, 1)
     if n == 1 {
-      lock.lock()
-      unreadBuffer.insert(peekByte, at: 0)
-      lock.unlock()
+      lock.withLock {
+        unreadBuffer.insert(peekByte, at: 0)
+      }
       return true
     }
     return false

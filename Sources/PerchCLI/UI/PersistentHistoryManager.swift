@@ -30,22 +30,21 @@ public struct PersistentHistoryManager: Sendable {
   }
 
   private func withDatabase<T>(_ body: (OpaquePointer) throws -> T) rethrows -> T? {
-    lock.lock()
-    defer { lock.unlock() }
+    try lock.withLock {
+      let dirPath = historyURL.deletingLastPathComponent().path
+      try? FileManager.default.createDirectory(
+        atPath: dirPath, withIntermediateDirectories: true, attributes: nil)
 
-    let dirPath = historyURL.deletingLastPathComponent().path
-    try? FileManager.default.createDirectory(
-      atPath: dirPath, withIntermediateDirectories: true, attributes: nil)
+      var db: OpaquePointer?
+      guard sqlite3_open(historyURL.path, &db) == SQLITE_OK, let db else {
+        if let db { sqlite3_close(db) }
+        return nil
+      }
+      defer { sqlite3_close(db) }
 
-    var db: OpaquePointer?
-    guard sqlite3_open(historyURL.path, &db) == SQLITE_OK, let db else {
-      if let db { sqlite3_close(db) }
-      return nil
+      sqlite3_busy_timeout(db, 3000)
+      return try body(db)
     }
-    defer { sqlite3_close(db) }
-
-    sqlite3_busy_timeout(db, 3000)
-    return try body(db)
   }
 
   private func ensureTableCreated() {

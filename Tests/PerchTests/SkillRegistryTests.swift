@@ -286,4 +286,25 @@ struct SkillRegistryTests {
     #expect(all.first?.name == "skill-a")
     #expect(registry.loadedSkills.count == 1)  // 全部快取後可取得
   }
+
+  @Test("✅ Frontmatter 缺少 description 時，SkillIndex 與 Skill 皆從內文首行擷取描述")
+  func testFrontmatterWithoutDescriptionExtractsFromBody() throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let skillsDir = tempDir.appendingPathComponent(".agents/skills/partial-fm")
+    try FileManager.default.createDirectory(at: skillsDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    try """
+    ---
+    name: custom-linter
+    ---
+    # Custom Linter Workflow
+    Run linter before committing.
+    """.write(to: skillsDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+
+    let registry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
+    #expect(registry.skillIndices.count == 1)
+    #expect(registry.skillIndices[0].name == "custom-linter")
+    #expect(registry.skillIndices[0].description == "Custom Linter Workflow")
+  }
 }

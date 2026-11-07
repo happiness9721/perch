@@ -15,16 +15,15 @@ public final class TerminalSpinner: @unchecked Sendable {
 
   public func start(message: String? = nil) {
     guard TerminalWindow.isTTY else { return }
-    lock.lock()
-    if let msg = message {
-      self.message = msg
+    let shouldStart: Bool = lock.withLock {
+      if let msg = message {
+        self.message = msg
+      }
+      guard !isRunning else { return false }
+      isRunning = true
+      return true
     }
-    guard !isRunning else {
-      lock.unlock()
-      return
-    }
-    isRunning = true
-    lock.unlock()
+    guard shouldStart else { return }
 
     task = Task { [weak self, frames, onTick] in
       var index = 0
@@ -47,20 +46,19 @@ public final class TerminalSpinner: @unchecked Sendable {
   }
 
   public func updateMessage(_ msg: String) {
-    lock.lock()
-    self.message = msg
-    lock.unlock()
+    lock.withLock {
+      self.message = msg
+    }
   }
 
   public func stop() {
     guard TerminalWindow.isTTY else { return }
-    lock.lock()
-    guard isRunning else {
-      lock.unlock()
-      return
+    let shouldStop: Bool = lock.withLock {
+      guard isRunning else { return false }
+      isRunning = false
+      return true
     }
-    isRunning = false
-    lock.unlock()
+    guard shouldStop else { return }
 
     task?.cancel()
     task = nil

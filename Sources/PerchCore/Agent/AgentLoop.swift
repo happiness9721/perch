@@ -44,7 +44,7 @@ public enum AgentEvent: Sendable {
 public actor AgentLoop {
   public nonisolated let context: ToolContext
   public private(set) var registry: ToolRegistry
-  public nonisolated let client: any LLMClient
+  public private(set) var client: any LLMClient
   public nonisolated let maxSteps: Int
   public nonisolated let maxConsecutiveTimeouts: Int
   public nonisolated let retryDelayNanoseconds: UInt64
@@ -93,6 +93,11 @@ public actor AgentLoop {
   /// 動態更新可用工具註冊表（例如 `/mcp reload` 或 `/mcp trust` 後熱更新）
   public func updateRegistry(_ newRegistry: ToolRegistry) {
     self.registry = newRegistry
+  }
+
+  /// 動態切換語言模型客戶端，同時保留目前對話歷史與系統提示詞。
+  public func updateClient(_ newClient: any LLMClient) {
+    self.client = newClient
   }
 
   /// 更新系統提示詞（若首則訊息為 .system 則更新，否則插入；若為 nil 則移除）
@@ -180,6 +185,7 @@ public actor AgentLoop {
           )
         }
 
+        let modelRequestStart = clock.now
         while true {
           do {
             debugLogger?.logModelRequestStarted(model: client.name)
@@ -232,7 +238,8 @@ public actor AgentLoop {
         }
 
         onEvent(.modelThinkingFinished)
-        debugLogger?.logModelResponseFinished(model: client.name, durationMs: 0)
+        let modelDurationMs = (clock.now - modelRequestStart).milliseconds
+        debugLogger?.logModelResponseFinished(model: client.name, durationMs: modelDurationMs)
         guard let response else { break }
 
         switch response {
@@ -313,10 +320,7 @@ public actor AgentLoop {
               throw CancellationError()
             }
 
-            let elapsed = clock.now - start
-            let ms = Int(
-              elapsed.components.seconds * 1000
-                + elapsed.components.attoseconds / 1_000_000_000_000_000)
+            let ms = (clock.now - start).milliseconds
 
             debugLogger?.logToolCallFinished(
               toolName: call.name,
@@ -345,11 +349,6 @@ public actor AgentLoop {
                 durationMs: ms,
                 isFullRead: isFullRead
               ))
-
-            debugLogger?.logToolCallFinished(
-              toolName: call.name,
-              success: result.success,
-              durationMs: ms)
 
             messages.append(
               ChatMessage(
