@@ -17,13 +17,19 @@ public struct ToolRegistry: Sendable {
     self.tools = orderedNames.compactMap { map[$0] }
   }
 
-  public static func createDefault() -> ToolRegistry {
-    ToolRegistry(tools: [
+  public static let coreToolNames: Set<String> = ["read", "write", "edit", "bash"]
+
+  public static func createDefault(additionalTools: [any AgentTool] = []) -> ToolRegistry {
+    var allTools: [any AgentTool] = [
       ReadTool(),
       WriteTool(),
       EditTool(),
       BashTool(),
-    ])
+    ]
+    for extra in additionalTools where !coreToolNames.contains(extra.name) {
+      allTools.append(extra)
+    }
+    return ToolRegistry(tools: allTools)
   }
 
   public func tool(named name: String) -> (any AgentTool)? {

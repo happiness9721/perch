@@ -3,6 +3,7 @@ import Foundation
 public struct ReadTool: AgentTool {
   public let name = "read"
   public let description = "Read file contents (supports full read or line range)."
+  public let isReadOnlySafe = true
   public let maxFileBytes: Int
 
   public var parametersSchema: [String: Any]? {
@@ -115,8 +116,54 @@ public struct ReadTool: AgentTool {
     guard let rawText = String(data: fileData, encoding: .utf8) else {
       return .failure("Unable to decode file content as UTF-8: '\(path)'")
     }
-    let text = TerminalOutputSanitizer.sanitize(rawText)
+    let sanitized = TerminalOutputSanitizer.sanitize(rawText)
+    let text = Self.redactPrivateKeyBlocks(sanitized)
     return sliceLines(text: text, startLine: startLine, endLine: endLine)
+  }
+
+  /// 自動脫敏遮蔽文字內容中的多行 PEM 私鑰區塊（保留 BEGIN/END 標頭與周圍程式碼，僅遮蔽金鑰本體）
+  public static func redactPrivateKeyBlocks(_ text: String) -> String {
+    guard text.contains("PRIVATE KEY-----") else { return text }
+
+    let lines = text.components(separatedBy: "\n")
+    var outputLines: [String] = []
+    outputLines.reserveCapacity(lines.count)
+
+    var i = 0
+    while i < lines.count {
+      let line = lines[i]
+      let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+      if trimmed.hasPrefix("-----BEGIN ") && trimmed.hasSuffix("PRIVATE KEY-----") {
+        // 尋找對應的 -----END ... PRIVATE KEY-----
+        var endIndex: Int? = nil
+        var j = i + 1
+        while j < lines.count {
+          let candidate = lines[j].trimmingCharacters(in: .whitespacesAndNewlines)
+          if candidate.hasPrefix("-----END ") && candidate.hasSuffix("PRIVATE KEY-----") {
+            endIndex = j
+            break
+          }
+          if candidate.hasPrefix("-----BEGIN ") && candidate.hasSuffix("PRIVATE KEY-----") {
+            break
+          }
+          j += 1
+        }
+
+        if let matchedEnd = endIndex {
+          outputLines.append(line)
+          outputLines.append(
+            "[REDACTED_BY_PERCH_SECURITY: Private key data masked to prevent context leakage]"
+          )
+          outputLines.append(lines[matchedEnd])
+          i = matchedEnd + 1
+          continue
+        }
+      }
+      outputLines.append(line)
+      i += 1
+    }
+
+    return outputLines.joined(separator: "\n")
   }
 
   private func sliceLines(text: String, startLine: Int?, endLine: Int?) -> ToolResult {

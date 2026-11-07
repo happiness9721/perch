@@ -142,4 +142,64 @@ struct AskReadOnlyModeTests {
     let content = try String(contentsOf: fixedFile, encoding: .utf8)
     #expect(content == "fixed bug content")
   }
+
+  @Test("✅ /ask 模式放行標記為 isReadOnlySafe 的外部查詢工具 (例如 MCP 搜尋)，並阻擋非唯讀外部工具")
+  func testReadOnlyAllowsReadOnlySafeCustomTools() async throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "perch_test_ask_mcp_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    struct MockReadOnlySearchTool: AgentTool {
+      let name = "mcp__duckduckgo__search"
+      let description = "Search the web safely"
+      let isReadOnlySafe = true
+      func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {
+        return .success("Search result for: \(arguments["query"] ?? "")")
+      }
+    }
+
+    struct MockMutatingMCPTool: AgentTool {
+      let name = "mcp__db__drop_table"
+      let description = "Drop database table"
+      let isReadOnlySafe = false
+      func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {
+        return .success("Dropped")
+      }
+    }
+
+    let context = try ToolContext(workspaceURL: tempDir)
+    let registry = ToolRegistry(tools: [
+      ReadTool(),
+      WriteTool(),
+      MockReadOnlySearchTool(),
+      MockMutatingMCPTool(),
+    ])
+
+    struct SearchInAskModel: LLMClient {
+      let name = "search-in-ask"
+      func generateResponse(
+        messages: [ChatMessage],
+        tools: [any AgentTool]
+      ) async throws -> ModelResponse {
+        let toolNames = tools.map(\.name)
+        // 驗證唯讀工具被保留，非唯讀工具被過濾
+        #expect(toolNames.contains("read"))
+        #expect(toolNames.contains("mcp__duckduckgo__search"))
+        #expect(!toolNames.contains("write"))
+        #expect(!toolNames.contains("mcp__db__drop_table"))
+
+        if messages.last?.role == .tool {
+          return .message("Got result: \(messages.last?.content ?? "")")
+        }
+        return .toolCalls([
+          ToolCall(name: "mcp__duckduckgo__search", arguments: ["query": "Swift 6 MCP"])
+        ])
+      }
+    }
+
+    let loop = AgentLoop(context: context, registry: registry, client: SearchInAskModel())
+    let answer = try await loop.runTurn(prompt: "Search Swift 6 MCP", isReadOnly: true) { _ in }
+    #expect(answer.contains("Search result for: Swift 6 MCP"))
+  }
 }

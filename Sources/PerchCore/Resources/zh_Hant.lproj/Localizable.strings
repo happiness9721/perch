@@ -6,6 +6,7 @@
 "perch.command.reasoning" = "切換推理層級（例如 low、standard、high）";
 "perch.command.skills" = "列出所有已載入的專案與全域技能";
 "perch.command.skill" = "檢視特定技能的指令內容";
+"perch.command.mcp" = "列出、檢視、重載或信任 MCP 伺服器與工具";
 "perch.command.tokens" = "檢視並切換 Token 使用量統計";
 "perch.command.tracing" = "檢視、清除或以 HTML 開啟模組與模型的通訊追蹤日誌";
 "perch.command.clear" = "清除終端機畫面";

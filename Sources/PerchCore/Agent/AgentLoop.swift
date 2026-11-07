@@ -43,7 +43,7 @@ public enum AgentEvent: Sendable {
 
 public actor AgentLoop {
   public nonisolated let context: ToolContext
-  public nonisolated let registry: ToolRegistry
+  public private(set) var registry: ToolRegistry
   public nonisolated let client: any LLMClient
   public nonisolated let maxSteps: Int
   public nonisolated let maxConsecutiveTimeouts: Int
@@ -90,6 +90,11 @@ public actor AgentLoop {
     }
   }
 
+  /// 動態更新可用工具註冊表（例如 `/mcp reload` 或 `/mcp trust` 後熱更新）
+  public func updateRegistry(_ newRegistry: ToolRegistry) {
+    self.registry = newRegistry
+  }
+
   /// 更新系統提示詞（若首則訊息為 .system 則更新，否則插入；若為 nil 則移除）
   public func updateSystemPrompt(_ newPrompt: String?) {
     if let first = messages.first, first.role == .system {
@@ -129,7 +134,9 @@ public actor AgentLoop {
       // Filter available tools if in read-only mode
       let availableTools =
         isReadOnly
-        ? registry.tools.filter { $0.name == "read" || $0.name == "view_file" }
+        ? registry.tools.filter {
+          $0.isReadOnlySafe || $0.name == "read" || $0.name == "view_file"
+        }
         : registry.tools
 
       var consecutiveTimeouts = 0
@@ -271,10 +278,21 @@ public actor AgentLoop {
 
             let start = clock.now
             let result: ToolResult
-            if isReadOnly
-              && (call.name == "write" || call.name == "edit" || call.name == "bash"
-                || call.name == "write_file")
-            {
+            let isProhibitedInReadOnly: Bool = {
+              guard isReadOnly else { return false }
+              if call.name == "write" || call.name == "edit" || call.name == "bash"
+                || call.name == "write_file"
+              {
+                return true
+              }
+              if let target = registry.tool(named: call.name) {
+                return
+                  !(target.isReadOnlySafe || target.name == "read"
+                  || target.name == "view_file")
+              }
+              return false
+            }()
+            if isProhibitedInReadOnly {
               result = .failure("Tool '\(call.name)' is prohibited in /ask read-only mode.")
             } else {
               do {

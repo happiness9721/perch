@@ -76,7 +76,10 @@ public struct LinuxBubblewrapSandboxProvider: SandboxProvider {
     if FileManager.default.fileExists(atPath: gitConfigURL.path) {
       protectedPaths.append(gitConfigURL.path)
     }
-    for protectedName in [".vscode", ".idea", ".github", ".husky", ".envrc", ".perch"] {
+    for protectedName in [
+      ".vscode", ".idea", ".github", ".husky", ".envrc", ".perch", ".agents", ".agent",
+      ".mcp.json", ".claude", ".cursor",
+    ] {
       let u = URL(fileURLWithPath: canonicalWorkspace).appendingPathComponent(protectedName)
       if FileManager.default.fileExists(atPath: u.path) {
         protectedPaths.append(u.path)

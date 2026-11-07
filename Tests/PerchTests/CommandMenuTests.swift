@@ -19,10 +19,17 @@ struct CommandMenuTests {
     #expect(menu.selectedCommand?.name == "/model")
   }
 
-  @Test("✅ 輸入 '/m' 正確過濾至相符指令 (如 /model)")
+  @Test("✅ 輸入 '/m' 正確過濾至相符指令 (如 /model 與 /mcp 系列)")
   func testMenuFiltering() {
     var menu = CommandMenuState()
     menu.update(query: "/m")
+    #expect(menu.isVisible)
+    #expect(
+      menu.filteredCommands.map(\.name) == ["/model", "/mcp", "/mcp reload", "/mcp trust"]
+    )
+    #expect(menu.selectedCommand?.name == "/model")
+
+    menu.update(query: "/mo")
     #expect(menu.isVisible)
     #expect(menu.filteredCommands.count == 1)
     #expect(menu.selectedCommand?.name == "/model")
@@ -88,6 +95,15 @@ struct CommandMenuTests {
     menu.update(query: "/sk")
     #expect(menu.isVisible)
     #expect(menu.filteredCommands.contains { $0.name == "/skills" })
+  }
+
+  @Test("✅ 指令選單包含 /mcp、/mcp reload 與 /mcp trust 指令")
+  func testMenuContainsMCPCommands() {
+    var menu = CommandMenuState()
+    menu.update(query: "/mcp ")
+    #expect(menu.isVisible)
+    #expect(menu.filteredCommands.contains { $0.name == "/mcp reload" })
+    #expect(menu.filteredCommands.contains { $0.name == "/mcp trust" })
   }
 
   @Test("✅ 指令選單包含 /tracing view 追蹤檢視指令")

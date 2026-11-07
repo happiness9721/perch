@@ -6,6 +6,7 @@
 "perch.command.reasoning" = "Switch reasoning tier (e.g. low, standard, high)";
 "perch.command.skills" = "List all loaded project and global skills";
 "perch.command.skill" = "Inspect instructions of a specific skill";
+"perch.command.mcp" = "List, inspect, reload, or trust MCP servers and tools";
 "perch.command.tokens" = "Inspect and toggle token usage statistics";
 "perch.command.tracing" = "Inspect, clear, or view harness <-> model communication logs in HTML";
 "perch.command.clear" = "Clear terminal screen";

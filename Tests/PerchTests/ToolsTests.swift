@@ -83,6 +83,54 @@ struct ToolsTests {
     }
   }
 
+  @Test("🛡️ ReadTool 自動脫敏遮蔽檔案內容中的 PEM 私鑰區塊，同時保留周圍正常程式碼")
+  func testReadToolRedactsPrivateKeyBlocks() async throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    let testFile = context.workspaceURL.appendingPathComponent("AuthFixture.swift")
+    let content = """
+      import Foundation
+
+      struct AuthFixture {
+        static let publicNote = "Normal code remains intact"
+        static let rsaKey = \"\"\"
+      -----BEGIN RSA PRIVATE KEY-----
+      MIIEowIBAAKCAQEA0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAt
+      super_secret_private_key_payload_line_2
+      -----END RSA PRIVATE KEY-----
+      \"\"\"
+        static let sshKey = \"\"\"
+      -----BEGIN OPENSSH PRIVATE KEY-----
+      b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+      -----END OPENSSH PRIVATE KEY-----
+      \"\"\"
+        static func verify() -> Bool { return true }
+      }
+      """
+    try content.write(to: testFile, atomically: true, encoding: .utf8)
+
+    let tool = ReadTool()
+    let result = try await tool.execute(arguments: ["path": "AuthFixture.swift"], context: context)
+    #expect(result.success)
+    // 確認正常程式碼完全保留
+    #expect(result.output.contains("Normal code remains intact"))
+    #expect(result.output.contains("static func verify() -> Bool { return true }"))
+    #expect(result.output.contains("-----BEGIN RSA PRIVATE KEY-----"))
+    #expect(result.output.contains("-----END RSA PRIVATE KEY-----"))
+    #expect(result.output.contains("-----BEGIN OPENSSH PRIVATE KEY-----"))
+    #expect(result.output.contains("-----END OPENSSH PRIVATE KEY-----"))
+    // 確認私鑰本體已被遮蔽，不洩漏原始金鑰內容
+    #expect(result.output.contains("[REDACTED_BY_PERCH_SECURITY"))
+    #expect(
+      !result.output.contains(
+        "MIIEowIBAAKCAQEA0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAt"))
+    #expect(!result.output.contains("super_secret_private_key_payload_line_2"))
+    #expect(
+      !result.output.contains(
+        "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW"))
+  }
+
   // MARK: - WriteTool 測試
 
   @Test("✅ WriteTool 寫入檔案與自動建立父目錄")

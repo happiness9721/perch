@@ -195,12 +195,12 @@ public struct MacOSSeatbeltSandboxProvider: SandboxProvider {
       "(allow file-read* file-write* (subpath \"\(Self.escapeSBPLString($0))\"))"
     }.joined(separator: "\n")
 
-    // 保護 Workspace 內的延遲執行與設定檔 (.git/hooks, .git/config, .vscode, .idea, .github, .husky, .envrc, .perch)
+    // 保護 Workspace 內的延遲執行與設定檔 (.git/hooks, .git/config, .vscode, .idea, .github, .husky, .envrc, .perch, .agents, .agent, .mcp.json, .claude, .cursor)
     // 注意：放行 .git 其餘目錄與檔案（如 .git/index.lock, .git/objects, .git/refs），允許正常的 git 指令運作
     let protectedWriteClauses = workspacePaths.map { ws -> String in
       let esc = Self.escapeSBPLRegex(ws)
       return
-        "(deny file-write* (regex #\"^\(esc)/(.*/)?(\\.git/(hooks|config)|\\.vscode|\\.idea|\\.github|\\.husky|\\.envrc|\\.perch)(/.*)?$\"))"
+        "(deny file-write* (regex #\"^\(esc)/(.*/)?(\\.git/(hooks|config)|\\.vscode|\\.idea|\\.github|\\.husky|\\.envrc|\\.perch|\\.agents|\\.agent|\\.mcp\\.json|\\.claude|\\.cursor)(/.*)?$\"))"
     }.joined(separator: "\n")
 
     // 阻擋讀取或寫入 Workspace 內的 .env 機密檔（放行 .env.example 等範本）與私鑰

@@ -122,10 +122,16 @@ struct SafePathResolverTests {
       ".vscode/settings.json",
       ".envrc",
       ".github/workflows/ci.yml",
+      ".agents/mcp.json",
+      ".agents/skills/custom/SKILL.md",
+      ".mcp.json",
+      ".claude/settings.json",
+      ".cursor/mcp.json",
       ".env",
       ".env.local",
       "sub/.git/hooks/post-checkout",
       "sub/.env.production",
+      "sub/.mcp.json",
     ]
 
     for path in protectedWritePaths {

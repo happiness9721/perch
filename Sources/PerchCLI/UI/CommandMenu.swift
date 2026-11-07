@@ -92,6 +92,21 @@ public struct CommandMenuState: Sendable, Equatable {
           insertText: "/skills"
         ),
         PerchCommandItem(
+          name: "/mcp",
+          description: "List loaded MCP servers and tools",
+          insertText: "/mcp"
+        ),
+        PerchCommandItem(
+          name: "/mcp reload",
+          description: "Reload MCP configuration and restart servers",
+          insertText: "/mcp reload"
+        ),
+        PerchCommandItem(
+          name: "/mcp trust",
+          description: "Trust and load workspace .mcp.json configuration",
+          insertText: "/mcp trust"
+        ),
+        PerchCommandItem(
           name: "/settings",
           description: "Open interactive settings menu to adjust configuration",
           insertText: "/settings"
@@ -183,6 +198,21 @@ public struct CommandMenuState: Sendable, Equatable {
           name: "/skills",
           description: "列出所有已載入的專案與全域技能",
           insertText: "/skills"
+        ),
+        PerchCommandItem(
+          name: "/mcp",
+          description: "列出所有已載入的 MCP 伺服器與工具",
+          insertText: "/mcp"
+        ),
+        PerchCommandItem(
+          name: "/mcp reload",
+          description: "重新載入 MCP 設定並重啟伺服器",
+          insertText: "/mcp reload"
+        ),
+        PerchCommandItem(
+          name: "/mcp trust",
+          description: "信任並載入當前專案的 .mcp.json 設定",
+          insertText: "/mcp trust"
         ),
         PerchCommandItem(
           name: "/settings",
@@ -356,6 +386,11 @@ public struct CommandMenuState: Sendable, Equatable {
       let subQuery = trimmed.lowercased()
       filteredCommands = allCommands.filter { item in
         item.name.lowercased().hasPrefix(subQuery) && item.name != "/tracing"
+      }
+    } else if trimmed.hasPrefix("/mcp ") {
+      let subQuery = trimmed.lowercased()
+      filteredCommands = allCommands.filter { item in
+        item.name.lowercased().hasPrefix(subQuery) && item.name != "/mcp"
       }
     } else {
       let lowerQuery = trimmed.lowercased()

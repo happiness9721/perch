@@ -9,7 +9,7 @@ import Foundation
 public struct SafePathResolver: Sendable {
   public let workspaceURL: URL
 
-  /// 受保護之不可寫入目錄/檔案名稱（防範延遲執行注入：git hooks, IDE tasks, direnv 等）
+  /// 受保護之不可寫入目錄/檔案名稱（防範延遲執行注入：git hooks, IDE tasks, direnv, MCP/Agent 設定等）
   public static let protectedWriteComponentNames: Set<String> = [
     ".git",
     ".vscode",
@@ -18,6 +18,11 @@ public struct SafePathResolver: Sendable {
     ".husky",
     ".envrc",
     ".perch",
+    ".agents",
+    ".agent",
+    ".mcp.json",
+    ".claude",
+    ".cursor",
   ]
 
   /// 允許讀取與寫入之 .env 範本檔後綴
