@@ -2038,7 +2038,7 @@ private func localizedHelpText(language: String?) -> String {
         /skills                 - \(skillsDesc)
         /skill <name>           - \(skillDesc)
         /tokens [on/off]        - \(tokensDesc)
-        /tracing [on/off]       - \(tracingDesc)
+        /tracing [on/off/clear/view] - \(tracingDesc)
         /clear                  - \(clearDesc)
         /new                    - \(newDesc)
         /settings               - \(settingsDesc)
