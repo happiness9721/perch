@@ -88,7 +88,10 @@ Sources/
 │   │   ├── TerminalSpinner.swift         # Non-blocking terminal spinner
 │   │   ├── TerminalStyle.swift           # ANSI styles, display width & raw key reader
 │   │   └── TextInputState.swift          # Multi-line text buffer & cursor state
-│   └── PerchCommand.swift    # CLI Entrypoint (interactive REPL, single-run, tool subcommands)
+│   ├── InteractiveCommand.swift          # Interactive REPL loop & event rendering
+│   ├── InteractiveSession.swift          # REPL session state, @file & image attachments
+│   ├── PerchCommand.swift                # CLI Entrypoint & single-run subcommand
+│   └── SlashCommandDispatcher.swift      # REPL /slash & !/!! command dispatcher & /help
 └── PerchCore/                # Core domain logic and tool library
     ├── Core/
     │   ├── AgentTool.swift       # Tool protocol and interface
