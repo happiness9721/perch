@@ -90,6 +90,19 @@ public actor AgentLoop {
     }
   }
 
+  /// 更新系統提示詞（若首則訊息為 .system 則更新，否則插入；若為 nil 則移除）
+  public func updateSystemPrompt(_ newPrompt: String?) {
+    if let first = messages.first, first.role == .system {
+      if let newPrompt, !newPrompt.isEmpty {
+        messages[0] = ChatMessage(role: .system, content: newPrompt)
+      } else {
+        messages.removeFirst()
+      }
+    } else if let newPrompt, !newPrompt.isEmpty {
+      messages.insert(ChatMessage(role: .system, content: newPrompt), at: 0)
+    }
+  }
+
   public func runTurn(
     prompt: String,
     isReadOnly: Bool = false,

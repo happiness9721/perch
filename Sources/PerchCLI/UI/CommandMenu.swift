@@ -27,93 +27,198 @@ public struct CommandMenuState: Sendable, Equatable {
     case file
   }
 
-  public static let defaultCommands: [PerchCommandItem] = [
-    PerchCommandItem(
-      name: "/model",
-      description: "Switch or view active model",
-      insertText: "/model "
-    ),
-    PerchCommandItem(
-      name: "/reasoning",
-      description: "Set reasoning tier (low/standard/high)",
-      insertText: "/reasoning "
-    ),
-    PerchCommandItem(
-      name: "/ask",
-      description: "Ask question about workspace in read-only mode (no file edits)",
-      insertText: "/ask "
-    ),
-    PerchCommandItem(
-      name: "/tokens",
-      description: "Toggle turn token consumption metrics",
-      insertText: "/tokens "
-    ),
-    PerchCommandItem(
-      name: "/tokens on",
-      description: "Show token usage (in/out/cache) after each turn",
-      insertText: "/tokens on"
-    ),
-    PerchCommandItem(
-      name: "/tokens off",
-      description: "Hide token usage after each turn",
-      insertText: "/tokens off"
-    ),
-    PerchCommandItem(
-      name: "/tracing",
-      description: "Toggle model request/response inspection",
-      insertText: "/tracing "
-    ),
-    PerchCommandItem(
-      name: "/tracing on",
-      description: "Enable verbose model request/response tracing",
-      insertText: "/tracing on"
-    ),
-    PerchCommandItem(
-      name: "/tracing off",
-      description: "Disable model request/response tracing",
-      insertText: "/tracing off"
-    ),
-    PerchCommandItem(
-      name: "/tracing clear",
-      description: "Clear all tracing log files",
-      insertText: "/tracing clear"
-    ),
-    PerchCommandItem(
-      name: "/tracing view",
-      description: "Generate and open human-readable HTML tracing view",
-      insertText: "/tracing view"
-    ),
-    PerchCommandItem(
-      name: "/skills",
-      description: "List loaded skills and instructions",
-      insertText: "/skills"
-    ),
-    PerchCommandItem(
-      name: "/help",
-      description: "Show harness help guide",
-      insertText: "/help"
-    ),
-    PerchCommandItem(
-      name: "/detach",
-      description: "Clear attached files and media",
-      insertText: "/detach"
-    ),
-    PerchCommandItem(
-      name: "/clear",
-      description: "Clear conversation history",
-      insertText: "/clear"
-    ),
-    PerchCommandItem(
-      name: "/new",
-      description: "Start a new conversation (reset chat history)",
-      insertText: "/new"
-    ),
-    PerchCommandItem(
-      name: "/exit",
-      description: "Exit interactive harness",
-      insertText: "/exit"
-    ),
-  ]
+  public static func defaultCommands(for language: String? = nil) -> [PerchCommandItem] {
+    let isEn = language?.lowercased().hasPrefix("en") == true
+    if isEn {
+      return [
+        PerchCommandItem(
+          name: "/model",
+          description: "Switch or view active model (or press Ctrl+P)",
+          insertText: "/model "
+        ),
+        PerchCommandItem(
+          name: "/reasoning",
+          description: "Set reasoning tier (low/standard/high)",
+          insertText: "/reasoning "
+        ),
+        PerchCommandItem(
+          name: "/ask",
+          description: "Ask question about workspace in read-only mode (no file edits)",
+          insertText: "/ask "
+        ),
+        PerchCommandItem(
+          name: "/tokens",
+          description: "Toggle turn token consumption metrics",
+          insertText: "/tokens "
+        ),
+        PerchCommandItem(
+          name: "/tokens on",
+          description: "Show token usage (in/out/cache) after each turn",
+          insertText: "/tokens on"
+        ),
+        PerchCommandItem(
+          name: "/tokens off",
+          description: "Hide token usage after each turn",
+          insertText: "/tokens off"
+        ),
+        PerchCommandItem(
+          name: "/tracing",
+          description: "Toggle model request/response inspection",
+          insertText: "/tracing "
+        ),
+        PerchCommandItem(
+          name: "/tracing on",
+          description: "Enable verbose model request/response tracing",
+          insertText: "/tracing on"
+        ),
+        PerchCommandItem(
+          name: "/tracing off",
+          description: "Disable model request/response tracing",
+          insertText: "/tracing off"
+        ),
+        PerchCommandItem(
+          name: "/tracing clear",
+          description: "Clear all tracing log files",
+          insertText: "/tracing clear"
+        ),
+        PerchCommandItem(
+          name: "/tracing view",
+          description: "Generate and open human-readable HTML tracing view",
+          insertText: "/tracing view"
+        ),
+        PerchCommandItem(
+          name: "/skills",
+          description: "List loaded skills and instructions",
+          insertText: "/skills"
+        ),
+        PerchCommandItem(
+          name: "/settings",
+          description: "Open interactive settings menu to adjust configuration",
+          insertText: "/settings"
+        ),
+        PerchCommandItem(
+          name: "/help",
+          description: "Show harness help guide",
+          insertText: "/help"
+        ),
+        PerchCommandItem(
+          name: "/detach",
+          description: "Clear attached files and media",
+          insertText: "/detach"
+        ),
+        PerchCommandItem(
+          name: "/clear",
+          description: "Clear conversation history",
+          insertText: "/clear"
+        ),
+        PerchCommandItem(
+          name: "/new",
+          description: "Start a new conversation (reset chat history)",
+          insertText: "/new"
+        ),
+        PerchCommandItem(
+          name: "/exit",
+          description: "Exit interactive harness",
+          insertText: "/exit"
+        ),
+      ]
+    } else {
+      return [
+        PerchCommandItem(
+          name: "/model",
+          description: "檢視或切換使用中的模型（或按 Ctrl+P）",
+          insertText: "/model "
+        ),
+        PerchCommandItem(
+          name: "/reasoning",
+          description: "切換推理層級（例如 low、standard、high）",
+          insertText: "/reasoning "
+        ),
+        PerchCommandItem(
+          name: "/ask",
+          description: "以唯讀模式詢問程式碼庫（不會修改檔案）",
+          insertText: "/ask "
+        ),
+        PerchCommandItem(
+          name: "/tokens",
+          description: "檢視並切換 Token 使用量統計",
+          insertText: "/tokens "
+        ),
+        PerchCommandItem(
+          name: "/tokens on",
+          description: "每輪對話回覆後顯示使用的 Token 數量與快取",
+          insertText: "/tokens on"
+        ),
+        PerchCommandItem(
+          name: "/tokens off",
+          description: "隱藏每輪對話後的 Token 使用量統計",
+          insertText: "/tokens off"
+        ),
+        PerchCommandItem(
+          name: "/tracing",
+          description: "檢視或切換通訊追蹤日誌狀態",
+          insertText: "/tracing "
+        ),
+        PerchCommandItem(
+          name: "/tracing on",
+          description: "開啟詳細通訊追蹤日誌 (latest.jsonl)",
+          insertText: "/tracing on"
+        ),
+        PerchCommandItem(
+          name: "/tracing off",
+          description: "關閉詳細通訊追蹤日誌",
+          insertText: "/tracing off"
+        ),
+        PerchCommandItem(
+          name: "/tracing clear",
+          description: "清除所有通訊追蹤紀錄檔案",
+          insertText: "/tracing clear"
+        ),
+        PerchCommandItem(
+          name: "/tracing view",
+          description: "生成並於瀏覽器開啟可讀 HTML 追蹤檢視頁",
+          insertText: "/tracing view"
+        ),
+        PerchCommandItem(
+          name: "/skills",
+          description: "列出所有已載入的專案與全域技能",
+          insertText: "/skills"
+        ),
+        PerchCommandItem(
+          name: "/settings",
+          description: "開啟設定選單調整設定項目",
+          insertText: "/settings"
+        ),
+        PerchCommandItem(
+          name: "/help",
+          description: "顯示指令與快捷鍵說明",
+          insertText: "/help"
+        ),
+        PerchCommandItem(
+          name: "/detach",
+          description: "清除已附加的檔案與圖片媒體",
+          insertText: "/detach"
+        ),
+        PerchCommandItem(
+          name: "/clear",
+          description: "清除終端機畫面與對話記錄",
+          insertText: "/clear"
+        ),
+        PerchCommandItem(
+          name: "/new",
+          description: "開啟全新對話（重置對話歷史）",
+          insertText: "/new"
+        ),
+        PerchCommandItem(
+          name: "/exit",
+          description: "結束 Perch 互動模式",
+          insertText: "/exit"
+        ),
+      ]
+    }
+  }
+
+  public static let defaultCommands: [PerchCommandItem] = defaultCommands(for: nil)
 
   public init(commands: [PerchCommandItem] = defaultCommands) {
     self.allCommands = commands
@@ -122,6 +227,21 @@ public struct CommandMenuState: Sendable, Equatable {
     self.selectedIndex = 0
     self.isVisible = false
     self.activeTrigger = .none
+  }
+
+  public mutating func updateLanguage(_ language: String?) {
+    let newDefaults = Self.defaultCommands(for: language)
+    var updated: [PerchCommandItem] = []
+    for def in newDefaults {
+      updated.append(def)
+    }
+    for existing in allCommands {
+      if !newDefaults.contains(where: { $0.name == existing.name }) {
+        updated.append(existing)
+      }
+    }
+    self.allCommands = updated
+    self.filteredCommands = updated
   }
 
   public mutating func addCommands(_ commands: [PerchCommandItem]) {

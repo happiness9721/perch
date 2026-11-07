@@ -10,6 +10,7 @@
 "perch.command.tracing" = "/tracing [on/off/clear/view] - 檢視、清除或以 HTML 開啟模組與模型的通訊追蹤日誌";
 "perch.command.clear" = "/clear                  - 清除終端機畫面";
 "perch.command.new" = "/new                    - 開啟全新對話（重置對話歷史）";
+"perch.command.settings" = "/settings               - 開啟設定選單調整設定項目";
 "perch.command.help" = "/help                   - 顯示此說明訊息";
 "perch.command.exit" = "exit                    - 結束互動模式";
 "perch.command.bang" = "!<command>              - 透過 bash 執行 shell 指令，輸出會帶入下一輪對話";

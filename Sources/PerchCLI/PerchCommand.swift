@@ -114,11 +114,13 @@ struct RunCommand: AsyncParsableCommand {
     let agentsLoader = AgentsContextLoader(workspaceURL: workspaceURL)
     let agentsContext = agentsLoader.loadContext()
 
-    var systemPrompts: [String] = []
-    if let ag = agentsContext { systemPrompts.append(ag) }
+    var basePrompts: [String] = []
+    if let ag = agentsContext { basePrompts.append(ag) }
     if !skillRegistry.systemPromptSummary.isEmpty {
-      systemPrompts.append(skillRegistry.systemPromptSummary)
+      basePrompts.append(skillRegistry.systemPromptSummary)
     }
+
+    var systemPrompts: [String] = basePrompts
     if let langPrompt = settings.languageInstruction {
       systemPrompts.append(langPrompt)
     }
@@ -198,7 +200,10 @@ final class InteractiveSession: @unchecked Sendable {
   }
   var pendingBashOutputs: [PendingBashOutput] = []
   /// 使用者偏好語言（來自 settings.json），用於切換介面語系
-  let language: String?
+  var language: String?
+  var settings: AgentSettings
+  var settingsScreen: SettingsScreenController? = nil
+  var settingsScreenRenderHeight: Int = 0
   private let lock = NSLock()
 
   init(
@@ -210,8 +215,11 @@ final class InteractiveSession: @unchecked Sendable {
     tokens: Bool,
     contextWindow: Int,
     isInteractive: Bool,
+    settings: AgentSettings? = nil,
     language: String? = nil
   ) {
+    let effectiveSettings = settings ?? AgentSettings.load(workspaceURL: context.workspaceURL)
+    self.settings = effectiveSettings
     let dl =
       context.debugLogger ?? DebugLogger(workspaceURL: context.workspaceURL, isEnabled: debugLog)
     self.debugLogger = dl
@@ -236,7 +244,9 @@ final class InteractiveSession: @unchecked Sendable {
     self.isTokensEnabled = tokens
     self.currentContextWindow = contextWindow
     self.isInteractive = isInteractive
-    self.language = language
+    let activeLang = language ?? effectiveSettings.language
+    self.language = activeLang
+    self.commandMenu = CommandMenuState(commands: CommandMenuState.defaultCommands(for: activeLang))
 
     // 從持久化歷史檔案載入歷史紀錄
     let persistentEntries = PersistentHistoryManager.shared.load()
@@ -279,6 +289,84 @@ final class InteractiveSession: @unchecked Sendable {
       cursorColumn: cursorColumn,
       state: &promptState
     )
+  }
+
+  func openSettingsScreen() {
+    clearPrompt()
+    print("\u{001B}[?25l", terminator: "")
+    fflush(stdout)
+    settingsScreen = SettingsScreenController(
+      settings: settings,
+      workspaceURL: context.workspaceURL
+    )
+    renderSettingsScreen()
+  }
+
+  func closeSettingsScreen() {
+    clearSettingsScreen()
+    settingsScreen = nil
+    renderPrompt()
+  }
+
+  func renderSettingsScreen() {
+    guard let screen = settingsScreen else { return }
+    lock.lock()
+    defer { lock.unlock() }
+
+    let (_, cols) = TerminalWindow.size()
+    let rendered = screen.render(cols: cols)
+    let lines = rendered.components(separatedBy: "\n")
+
+    if settingsScreenRenderHeight > 0 {
+      TerminalWindow.moveCursorUp(settingsScreenRenderHeight)
+      TerminalWindow.moveCursorToColumn(1)
+      TerminalWindow.clearFromCursorToEnd()
+    }
+
+    print(rendered)
+    fflush(stdout)
+    settingsScreenRenderHeight = lines.count
+  }
+
+  func clearSettingsScreen() {
+    lock.lock()
+    defer { lock.unlock() }
+
+    if settingsScreenRenderHeight > 0 {
+      TerminalWindow.moveCursorUp(settingsScreenRenderHeight)
+      TerminalWindow.moveCursorToColumn(1)
+      TerminalWindow.clearFromCursorToEnd()
+      settingsScreenRenderHeight = 0
+    }
+    print("\u{001B}[?25h", terminator: "")
+    fflush(stdout)
+  }
+
+  func openSettingsMenu() {
+    openSettingsScreen()
+  }
+
+  func closeSettingsMenu() {
+    closeSettingsScreen()
+  }
+
+  func setLanguage(_ newLanguage: String?) {
+    lock.lock()
+    defer { lock.unlock() }
+    self.language = newLanguage
+    self.commandMenu.updateLanguage(newLanguage)
+  }
+
+  func updateLanguage(_ newLanguage: String?, runner: AgentRunner, basePrompts: [String]) async {
+    setLanguage(newLanguage)
+
+    // 重新組合最新語言偏好的 system prompt 並立即更新至執行中的 loop
+    var prompts = basePrompts
+    if let langPrompt = settings.languageInstruction {
+      prompts.append(langPrompt)
+    }
+    let updatedPrompt = prompts.isEmpty ? nil : prompts.joined(separator: "\n\n")
+    await runner.loop.updateSystemPrompt(updatedPrompt)
   }
 
   func renderPrompt() {
@@ -848,6 +936,7 @@ struct InteractiveCommand: AsyncParsableCommand {
       tokens: showTokens,
       contextWindow: 128_000,
       isInteractive: isInteractive,
+      settings: settings,
       language: settings.language
     )
 
@@ -873,11 +962,13 @@ struct InteractiveCommand: AsyncParsableCommand {
     let agentsLoader = AgentsContextLoader(workspaceURL: workspaceURL)
     let agentsContext = agentsLoader.loadContext()
 
-    var systemPrompts: [String] = []
-    if let ag = agentsContext { systemPrompts.append(ag) }
+    var basePrompts: [String] = []
+    if let ag = agentsContext { basePrompts.append(ag) }
     if !skillRegistry.systemPromptSummary.isEmpty {
-      systemPrompts.append(skillRegistry.systemPromptSummary)
+      basePrompts.append(skillRegistry.systemPromptSummary)
     }
+
+    var systemPrompts: [String] = basePrompts
     if let langPrompt = settings.languageInstruction {
       systemPrompts.append(langPrompt)
     }
@@ -1078,7 +1169,7 @@ struct InteractiveCommand: AsyncParsableCommand {
               spinner.updateMessage("\(reason), retrying (\(attempt)/\(maxRetries))...")
 
             case .taskCompleted:
-              if settings.enableTaskCompletionSound == true {
+              if session.settings.enableTaskCompletionSound == true {
                 SoundPlayer.play()
               }
             }
@@ -1162,6 +1253,49 @@ struct InteractiveCommand: AsyncParsableCommand {
       readerThread.start()
 
       replLoop: for await key in keyStream {
+        // MARK: - Settings TUI 互動操作處理
+        if let screen = session.settingsScreen {
+          let action = screen.handleKey(key)
+          switch action {
+          case .continueRunning:
+            session.renderSettingsScreen()
+          case .saveAndExit(let newSettings):
+            session.settings = newSettings
+            session.clearSettingsScreen()
+            session.settingsScreen = nil
+            do {
+              let savedURL = try session.settings.save(workspaceURL: session.context.workspaceURL)
+              let isEn = (newSettings.language?.lowercased().hasPrefix("en") == true)
+              let msg =
+                isEn
+                ? "  ✔ Settings saved to \(savedURL.lastPathComponent)"
+                : "  ✔ 設定已儲存至 \(savedURL.lastPathComponent)"
+              session.printAbovePrompt(msg.green)
+            } catch {
+              session.printAbovePrompt("  ✖ 儲存設定失敗：\(error.localizedDescription)".red)
+            }
+            if let tracing = session.settings.enableTracing {
+              session.isTracingEnabled = tracing
+              session.isDebugLogEnabled = tracing
+            }
+            if let tokens = session.settings.showTokenUsage { session.isTokensEnabled = tokens }
+
+            // 立即更新語言環境 (CommandMenu、runner 系統提示詞、語言偏好)
+            await session.updateLanguage(
+              newSettings.language, runner: runner, basePrompts: basePrompts)
+
+            session.renderPrompt()
+          case .discardAndExit:
+            session.clearSettingsScreen()
+            session.settingsScreen = nil
+            let isEn = (session.language?.lowercased().hasPrefix("en") == true)
+            let msg = isEn ? "  [Changes discarded, settings not saved]" : "  [已捨棄變更，未儲存設定]"
+            session.printAbovePrompt(msg.dim)
+            session.renderPrompt()
+          }
+          continue
+        }
+
         switch key {
         case .char(let ch):
           session.textInput.insertCharacter(ch)
@@ -1388,6 +1522,7 @@ struct InteractiveCommand: AsyncParsableCommand {
           if session.commandMenu.isVisible, let selected = session.commandMenu.selectedCommand {
             if submitted == "/" || submitted == "/model" || submitted == "/tracing"
               || submitted == "/tokens" || submitted == "/reasoning"
+              || submitted == "/settings"
               || submitted.hasPrefix("/model ")
             {
               submitted = selected.insertText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1518,7 +1653,7 @@ struct InteractiveCommand: AsyncParsableCommand {
             if !skillRegistry.skillIndices.isEmpty {
               print("  [Loaded \(skillRegistry.skillIndices.count) skills]".bold.cyan)
             }
-            if let lang = settings.language {
+            if let lang = session.settings.language {
               print("  [Preferred language: \(lang)]".bold.magenta)
             }
             session.renderPrompt()
@@ -1536,6 +1671,51 @@ struct InteractiveCommand: AsyncParsableCommand {
             session.cumulativeTokens = TokenUsage()
             session.currentContextTokens = 0
             session.printAbovePrompt("  [✔ 已開啟全新對話，對話歷史已重置]".green)
+            session.renderPrompt()
+            continue
+          }
+
+          if submitted == "/settings" {
+            session.openSettingsScreen()
+            continue
+          }
+
+          if submitted.hasPrefix("/settings ") {
+            let arg = String(submitted.dropFirst(10)).trimmingCharacters(
+              in: .whitespacesAndNewlines)
+            let result = SettingsMenuFormatter.handleInput(arg, settings: &session.settings)
+            switch result {
+            case .updated(let key, let displayValue):
+              do {
+                let savedURL = try session.settings.save(
+                  workspaceURL: session.context.workspaceURL)
+                if let displayValue {
+                  session.printAbovePrompt(
+                    "  ✔ 已更新 \(key) = \(displayValue) (已存入 \(savedURL.lastPathComponent))".green)
+                } else {
+                  session.printAbovePrompt(
+                    "  ✔ 已清除 \(key) 設定 (已存入 \(savedURL.lastPathComponent))".green)
+                }
+              } catch {
+                session.printAbovePrompt("  ✖ 儲存設定失敗：\(error.localizedDescription)".red)
+              }
+              if let tracing = session.settings.enableTracing {
+                session.isTracingEnabled = tracing
+                session.isDebugLogEnabled = tracing
+              }
+              if let tokens = session.settings.showTokenUsage { session.isTokensEnabled = tokens }
+              await session.updateLanguage(
+                session.settings.language, runner: runner, basePrompts: basePrompts)
+
+            case .promptValue:
+              session.openSettingsScreen()
+
+            case .exit:
+              session.printAbovePrompt("  [目前不在設定選單中]".dim)
+
+            case .invalid(let message):
+              session.printAbovePrompt("  ⚠ \(message)".yellow)
+            }
             session.renderPrompt()
             continue
           }
@@ -1778,6 +1958,30 @@ struct InteractiveCommand: AsyncParsableCommand {
           }
           continue
         }
+        if line == "/settings" || line.hasPrefix("/settings ") {
+          let settingsURL = AgentSettings.settingsFileURL(
+            workspaceURL: session.context.workspaceURL)
+          if line == "/settings" {
+            let menuText = SettingsMenuFormatter.formatMenu(
+              settings: session.settings,
+              filePath: settingsURL.path
+            )
+            print(menuText)
+          } else {
+            let arg = String(line.dropFirst(10)).trimmingCharacters(
+              in: .whitespacesAndNewlines)
+            let result = SettingsMenuFormatter.handleInput(arg, settings: &session.settings)
+            if case .updated(let key, let displayValue) = result {
+              _ = try? session.settings.save(workspaceURL: session.context.workspaceURL)
+              if let displayValue {
+                print("Updated \(key) = \(displayValue)")
+              } else {
+                print("Unset \(key)")
+              }
+            }
+          }
+          continue
+        }
         let finalPrompt = session.buildPromptWithAttachments(line)
         session.clearPendingBashOutputs()
         executeTurn(prompt: finalPrompt)
@@ -1805,6 +2009,7 @@ private func localizedHelpText(language: String?) -> String {
   let tracingDesc = LocalizedString.localized("perch.command.tracing", language: language)
   let clearDesc = LocalizedString.localized("perch.command.clear", language: language)
   let newDesc = LocalizedString.localized("perch.command.new", language: language)
+  let settingsDesc = LocalizedString.localized("perch.command.settings", language: language)
   let helpDesc = LocalizedString.localized("perch.command.help", language: language)
   let exitDesc = LocalizedString.localized("perch.command.exit", language: language)
 
@@ -1836,6 +2041,7 @@ private func localizedHelpText(language: String?) -> String {
         /tracing [on/off]       - \(tracingDesc)
         /clear                  - \(clearDesc)
         /new                    - \(newDesc)
+        /settings               - \(settingsDesc)
         /help                   - \(helpDesc)
         exit                    - \(exitDesc)
         !<command>              - \(bangDesc)

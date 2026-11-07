@@ -203,4 +203,15 @@ struct TextInputStateTests {
     #expect(state.lines == ["first line", "second "])
     #expect(state.cursorCol == 7)
   }
+
+  @Test("✅ setLine 設定多行文字時正確拆分行並將游標置於末尾")
+  func testSetLineMultiline() {
+    var state = TextInputState()
+    state.setLine("line1\nline2\nline3")
+    #expect(state.lineCount == 3)
+    #expect(state.lines == ["line1", "line2", "line3"])
+    #expect(state.cursorLine == 2)
+    #expect(state.cursorCol == 5)
+    #expect(state.fullText == "line1\nline2\nline3")
+  }
 }

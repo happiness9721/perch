@@ -9,7 +9,6 @@ struct AgentSettingsTests {
     let jsonString = """
       {
         "defaultModel": "nvidia/nemotron-3-ultra-550b-a55b",
-        "defaultProvider": "nvidia",
         "language": "zh-TW",
         "reasoningTier": "high",
         "enableTracing": true,
@@ -21,19 +20,17 @@ struct AgentSettingsTests {
 
     #expect(settings != nil)
     #expect(settings?.defaultModel == "nvidia/nemotron-3-ultra-550b-a55b")
-    #expect(settings?.defaultProvider == "nvidia")
     #expect(settings?.language == "zh-TW")
     #expect(settings?.reasoningTier == "high")
     #expect(settings?.enableTracing == true)
     #expect(settings?.showTokenUsage == true)
   }
 
-  @Test("✅ 支援別名解析 (model, provider, userLanguage, reasoning, tracing, tokens)")
+  @Test("✅ 支援別名解析 (model, userLanguage, reasoning, tracing, tokens)")
   func testParseAliasSettings() throws {
     let jsonString = """
       {
         "model": "openai/gpt-4o",
-        "provider": "openai",
         "userLanguage": "繁體中文",
         "reasoning": "standard",
         "tracing": false,
@@ -45,7 +42,6 @@ struct AgentSettingsTests {
 
     #expect(settings != nil)
     #expect(settings?.defaultModel == "openai/gpt-4o")
-    #expect(settings?.defaultProvider == "openai")
     #expect(settings?.language == "繁體中文")
     #expect(settings?.reasoningTier == "standard")
     #expect(settings?.enableTracing == false)
@@ -165,5 +161,102 @@ struct AgentSettingsTests {
     #expect(loaded.defaultModel == "custom-model")
     #expect(loaded.language == "en")
     #expect(loaded.reasoningTier == nil)
+  }
+
+  @Test("✅ propertyOrder 欄位順序與程式碼完全一致")
+  func testPropertyOrderExact() {
+    let expected = [
+      "defaultModel",
+      "language",
+      "reasoningTier",
+      "enableTracing",
+      "showTokenUsage",
+      "enableTaskCompletionSound",
+      "enableDebugLog",
+      "enableSandboxedBash",
+    ]
+    #expect(AgentSettings.propertyOrder == expected)
+  }
+
+  @Test("✅ toJSONString 序列化嚴格按照程式碼屬性排序，且未設定之欄位予以排除")
+  func testToJSONStringOrderedKeysAndOmitNil() {
+    var settings = AgentSettings()
+    settings.defaultModel = "nvidia/nemotron"
+    settings.language = "zh-TW"
+    settings.enableSandboxedBash = false
+
+    let jsonStr = settings.toJSONString()
+
+    // 確認有設定的欄位存在
+    #expect(jsonStr.contains("\"defaultModel\": \"nvidia/nemotron\""))
+    #expect(jsonStr.contains("\"language\": \"zh-TW\""))
+    #expect(jsonStr.contains("\"enableSandboxedBash\": false"))
+
+    // 確認未設定 (nil) 之欄位未留下任何設定
+    #expect(!jsonStr.contains("reasoningTier"))
+    #expect(!jsonStr.contains("enableTracing"))
+    #expect(!jsonStr.contains("showTokenUsage"))
+    #expect(!jsonStr.contains("enableTaskCompletionSound"))
+    #expect(!jsonStr.contains("enableDebugLog"))
+
+    // 確認順序嚴格符合：defaultModel 在 language 之前，language 在 enableSandboxedBash 之前
+    let rangeModel = try! #require(jsonStr.range(of: "defaultModel"))
+    let rangeLang = try! #require(jsonStr.range(of: "language"))
+    let rangeBash = try! #require(jsonStr.range(of: "enableSandboxedBash"))
+
+    #expect(rangeModel.lowerBound < rangeLang.lowerBound)
+    #expect(rangeLang.lowerBound < rangeBash.lowerBound)
+  }
+
+  @Test("✅ 所有欄位皆未設定時 toJSONString 產生合法空物件")
+  func testToJSONStringAllNil() {
+    let settings = AgentSettings()
+    let jsonStr = settings.toJSONString()
+    #expect(jsonStr.trimmingCharacters(in: .whitespacesAndNewlines) == "{}")
+  }
+
+  @Test("✅ save 儲存至檔案並以 load 重新載入，內容完全正確")
+  func testSaveAndReload() throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "perch_save_settings_\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    var settings = AgentSettings()
+    settings.defaultModel = "claude-3-5-sonnet"
+    settings.showTokenUsage = true
+    settings.enableSandboxedBash = true
+
+    let savedURL = try settings.save(workspaceURL: tempDir)
+    #expect(FileManager.default.fileExists(atPath: savedURL.path))
+
+    let loaded = AgentSettings.load(workspaceURL: tempDir)
+    #expect(loaded.defaultModel == "claude-3-5-sonnet")
+    #expect(loaded.showTokenUsage == true)
+    #expect(loaded.enableSandboxedBash == true)
+    #expect(loaded.language == nil)
+  }
+
+  @Test("✅ setValue 支援名稱、別名、編號與清空")
+  func testSetValueAndUnset() {
+    var settings = AgentSettings()
+
+    // 依編號設定
+    settings.setValue("gpt-4o", forKey: "1")
+    #expect(settings.defaultModel == "gpt-4o")
+
+    // 依名稱設定
+    settings.setValue("zh-TW", forKey: "language")
+    #expect(settings.language == "zh-TW")
+
+    // 依別名設定布林值
+    settings.setValue("false", forKey: "sandbox")
+    #expect(settings.enableSandboxedBash == false)
+
+    // 清除欄位
+    settings.setValue(nil, forKey: "1")
+    #expect(settings.defaultModel == nil)
+
+    settings.setValue("unset", forKey: "language")
+    #expect(settings.language == nil)
   }
 }

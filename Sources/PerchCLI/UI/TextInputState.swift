@@ -205,9 +205,14 @@ public struct TextInputState: Sendable, Equatable {
   }
 
   public mutating func setLine(_ text: String) {
-    lines = [text]
-    cursorLine = 0
-    cursorCol = text.count
+    let normalized =
+      text
+      .replacingOccurrences(of: "\r\n", with: "\n")
+      .replacingOccurrences(of: "\r", with: "\n")
+    let parts = normalized.components(separatedBy: "\n")
+    self.lines = parts.isEmpty ? [""] : parts
+    self.cursorLine = lines.count - 1
+    self.cursorCol = lines.last?.count ?? 0
   }
 
   /// 替換目前游標所在行的內容（用於自動補完等需要局部替換的情境）

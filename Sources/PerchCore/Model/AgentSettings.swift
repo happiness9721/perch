@@ -3,7 +3,6 @@ import Foundation
 /// User preferences and harness defaults loaded from `settings.json`
 public struct AgentSettings: Sendable, Equatable {
   public var defaultModel: String?
-  public var defaultProvider: String?
   public var language: String?
   public var reasoningTier: String?
   public var enableTracing: Bool?
@@ -14,7 +13,6 @@ public struct AgentSettings: Sendable, Equatable {
 
   public init(
     defaultModel: String? = nil,
-    defaultProvider: String? = nil,
     language: String? = nil,
     reasoningTier: String? = nil,
     enableTracing: Bool? = nil,
@@ -24,7 +22,6 @@ public struct AgentSettings: Sendable, Equatable {
     enableSandboxedBash: Bool? = nil
   ) {
     self.defaultModel = defaultModel
-    self.defaultProvider = defaultProvider
     self.language = language
     self.reasoningTier = reasoningTier
     self.enableTracing = enableTracing
@@ -64,6 +61,156 @@ public struct AgentSettings: Sendable, Equatable {
       """
   }
 
+  /// 程式碼屬性定義的固定順序，用於確保 settings.json 的 key 排序完全與程式碼定義一致
+  public static let propertyOrder: [String] = [
+    "defaultModel",
+    "language",
+    "reasoningTier",
+    "enableTracing",
+    "showTokenUsage",
+    "enableTaskCompletionSound",
+    "enableDebugLog",
+    "enableSandboxedBash",
+  ]
+
+  /// 依據屬性名稱取得設定值（若為 nil 回傳 nil）
+  public func value(forKey key: String) -> Any? {
+    switch key {
+    case "defaultModel": return defaultModel
+    case "language": return language
+    case "reasoningTier": return reasoningTier
+    case "enableTracing": return enableTracing
+    case "showTokenUsage": return showTokenUsage
+    case "enableTaskCompletionSound": return enableTaskCompletionSound
+    case "enableDebugLog": return enableDebugLog
+    case "enableSandboxedBash": return enableSandboxedBash
+    default: return nil
+    }
+  }
+
+  /// 依據屬性名稱或編號設定值，傳入 nil、空字串、"unset"、"none" 或 "null" 表示不設定該欄位
+  public mutating func setValue(_ value: Any?, forKey key: String) {
+    let lower = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    switch lower {
+    case "defaultmodel", "model", "1":
+      self.defaultModel = Self.parseString(value)
+    case "language", "userlanguage", "2":
+      self.language = Self.parseString(value)
+    case "reasoningtier", "reasoning", "3":
+      self.reasoningTier = Self.parseString(value)
+    case "enabletracing", "tracing", "4":
+      self.enableTracing = Self.parseBool(value)
+    case "showtokenusage", "tokens", "5":
+      self.showTokenUsage = Self.parseBool(value)
+    case "enabletaskcompletionsound", "sound", "6":
+      self.enableTaskCompletionSound = Self.parseBool(value)
+    case "enabledebuglog", "debuglog", "7":
+      self.enableDebugLog = Self.parseBool(value)
+    case "enablesandboxedbash", "sandboxedbash", "sandboxbash", "sandbox", "8":
+      self.enableSandboxedBash = Self.parseBool(value)
+    default:
+      break
+    }
+  }
+
+  private static func parseString(_ value: Any?) -> String? {
+    guard let value else { return nil }
+    guard let str = value as? String else { return nil }
+    let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty || trimmed.lowercased() == "unset" || trimmed.lowercased() == "none"
+      || trimmed.lowercased() == "null"
+    {
+      return nil
+    }
+    return trimmed
+  }
+
+  private static func parseBool(_ value: Any?) -> Bool? {
+    guard let value else { return nil }
+    if let b = value as? Bool { return b }
+    if let str = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+      if str.isEmpty || str == "unset" || str == "none" || str == "null" { return nil }
+      if str == "true" || str == "on" || str == "yes" || str == "1" { return true }
+      if str == "false" || str == "off" || str == "no" || str == "0" { return false }
+    }
+    return nil
+  }
+
+  /// 將設定序列化為格式化 JSON 字串，鍵名順序嚴格遵循程式碼定義順序。
+  /// 未設定 (nil) 之欄位不會包含在 JSON 中。
+  public func toJSONString() -> String {
+    var lines: [String] = []
+
+    for key in Self.propertyOrder {
+      guard let val = value(forKey: key) else { continue }
+      if let str = val as? String {
+        let escaped =
+          str
+          .replacingOccurrences(of: "\\", with: "\\\\")
+          .replacingOccurrences(of: "\"", with: "\\\"")
+          .replacingOccurrences(of: "\n", with: "\\n")
+          .replacingOccurrences(of: "\r", with: "\\r")
+          .replacingOccurrences(of: "\t", with: "\\t")
+        lines.append("  \"\(key)\": \"\(escaped)\"")
+      } else if let boolVal = val as? Bool {
+        lines.append("  \"\(key)\": \(boolVal ? "true" : "false")")
+      }
+    }
+
+    if lines.isEmpty {
+      return "{}\n"
+    }
+    return "{\n" + lines.joined(separator: ",\n") + "\n}\n"
+  }
+
+  /// 取得預設或現有的 settings.json 檔案路徑
+  public static func settingsFileURL(
+    workspaceURL: URL? = nil,
+    customHomeURL: URL? = nil
+  ) -> URL {
+    let homeURL = customHomeURL ?? FileManager.default.homeDirectoryForCurrentUser
+    var candidateURLs: [URL] = []
+
+    if let ws = workspaceURL {
+      candidateURLs.append(ws.appendingPathComponent(".perch/agent/settings.json"))
+      candidateURLs.append(ws.appendingPathComponent(".perch/settings.json"))
+    }
+
+    candidateURLs.append(homeURL.appendingPathComponent(".perch/agent/settings.json"))
+    candidateURLs.append(homeURL.appendingPathComponent(".perch/agent.settings.json"))
+    candidateURLs.append(homeURL.appendingPathComponent(".perch/settings.json"))
+
+    for url in candidateURLs {
+      if FileManager.default.fileExists(atPath: url.path) {
+        return url
+      }
+    }
+
+    if let ws = workspaceURL {
+      return ws.appendingPathComponent(".perch/settings.json")
+    }
+    return homeURL.appendingPathComponent(".perch/settings.json")
+  }
+
+  /// 將目前設定寫入檔案。未設定 (nil) 的欄位不會寫入，寫入的鍵名嚴格按照程式碼順序排序。
+  @discardableResult
+  public func save(
+    workspaceURL: URL? = nil,
+    customHomeURL: URL? = nil,
+    targetURL: URL? = nil
+  ) throws -> URL {
+    let destURL =
+      targetURL
+      ?? Self.settingsFileURL(workspaceURL: workspaceURL, customHomeURL: customHomeURL)
+    let parentDir = destURL.deletingLastPathComponent()
+    try FileManager.default.createDirectory(
+      atPath: parentDir.path, withIntermediateDirectories: true, attributes: nil)
+
+    let jsonString = toJSONString()
+    try jsonString.write(to: destURL, atomically: true, encoding: .utf8)
+    return destURL
+  }
+
   /// Load settings from workspace or user home directory
   public static func load(
     workspaceURL: URL? = nil,
@@ -100,7 +247,6 @@ public struct AgentSettings: Sendable, Equatable {
     }
 
     let model = (json["defaultModel"] as? String) ?? (json["model"] as? String)
-    let provider = (json["defaultProvider"] as? String) ?? (json["provider"] as? String)
 
     let lang =
       (json["language"] as? String)
@@ -138,7 +284,6 @@ public struct AgentSettings: Sendable, Equatable {
 
     return AgentSettings(
       defaultModel: model,
-      defaultProvider: provider,
       language: lang,
       reasoningTier: reasoning,
       enableTracing: tracing,
