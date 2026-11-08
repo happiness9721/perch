@@ -260,20 +260,19 @@ public final class ModelRegistry: @unchecked Sendable {
         let modelProvider = (modelDict["provider"] as? String)?.trimmingCharacters(
           in: .whitespacesAndNewlines)
         let effectiveProvider =
-          (modelProvider != nil && !modelProvider!.isEmpty) ? modelProvider! : providerName
+          (modelProvider?.isEmpty == false ? modelProvider : nil) ?? providerName
 
         // 模型層級 api 優先，若無則繼承自 provider
         let modelApi = (modelDict["api"] as? String)?.trimmingCharacters(
           in: .whitespacesAndNewlines)
         let effectiveApi =
-          (modelApi != nil && !modelApi!.isEmpty)
-          ? modelApi! : (providerApi ?? "openai-completions")
+          (modelApi?.isEmpty == false ? modelApi : nil) ?? (providerApi ?? "openai-completions")
 
         // 模型層級 baseUrl 優先，若無則繼承自 provider
         let modelBaseUrl = (modelDict["baseUrl"] as? String)?.trimmingCharacters(
           in: .whitespacesAndNewlines)
         var effectiveBaseUrl =
-          (modelBaseUrl != nil && !modelBaseUrl!.isEmpty) ? modelBaseUrl! : providerBaseUrl
+          (modelBaseUrl?.isEmpty == false ? modelBaseUrl : nil) ?? providerBaseUrl
 
         let apiLower = effectiveApi.lowercased()
         let provLower = effectiveProvider.lowercased()

@@ -889,102 +889,35 @@ struct InteractiveCommand: AsyncParsableCommand {
         }
       }
     } else {
-      while let line = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines) {
+      pipeLoop: while let line = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines) {
         guard !line.isEmpty else { continue }
-        if line == "exit" || line == "quit" { break }
-        if line.hasPrefix("!!") {
-          let command = String(line.dropFirst(2)).trimmingCharacters(in: .whitespacesAndNewlines)
-          guard !command.isEmpty else { continue }
-          _ = try? await runner.registry.execute(
-            toolName: "bash",
-            arguments: ["command": command],
-            context: session.context
-          )
+        let dispatchResult = await SlashCommandDispatcher.dispatch(
+          line,
+          session: session,
+          runner: runner,
+          workspaceURL: workspaceURL,
+          skillRegistry: skillRegistry,
+          agentsContext: agentsContext,
+          basePrompts: basePrompts,
+          mcpManager: mcpManager,
+          mcpResolution: &mcpResolution,
+          mcpStatuses: &mcpStatuses
+        )
+        switch dispatchResult {
+        case .handled:
+          continue
+        case .exit:
+          break pipeLoop
+        case .notCommand:
+          break
+        case .executePrompt(let prompt, let displayPrompt, let isReadOnly):
+          session.clearPendingBashOutputs()
+          executeTurn(
+            prompt: prompt, displayPrompt: displayPrompt, attachments: [], isReadOnly: isReadOnly)
+          await runner.currentTurnTask?.value
           continue
         }
-        if line.hasPrefix("!") {
-          let command = String(line.dropFirst(1)).trimmingCharacters(in: .whitespacesAndNewlines)
-          guard !command.isEmpty else { continue }
-          do {
-            let res = try await runner.registry.execute(
-              toolName: "bash",
-              arguments: ["command": command],
-              context: session.context
-            )
-            session.addPendingBashOutput(
-              command: command,
-              output: res.output,
-              exitCode: res.success ? 0 : 1
-            )
-          } catch {
-            session.addPendingBashOutput(
-              command: command,
-              output: error.localizedDescription,
-              exitCode: 1
-            )
-          }
-          continue
-        }
-        if line == "/mcp" || line == "/mcp list" || line == "/mcps" {
-          let mcpList = MCPManager.formatMCPStatusList(
-            statuses: mcpStatuses,
-            untrustedWorkspaceConfigs: mcpResolution.untrustedWorkspaceConfigs
-          )
-          session.printAbovePrompt(TextTruncator.truncateForDisplay(mcpList, maxLines: 10))
-          continue
-        }
-        if line == "/settings" || line.hasPrefix("/settings ") {
-          let settingsURL = AgentSettings.settingsFileURL(
-            workspaceURL: session.context.workspaceURL)
-          if line == "/settings" {
-            let menuText = SettingsMenuFormatter.formatMenu(
-              settings: session.settings,
-              filePath: settingsURL.path
-            )
-            session.printAbovePrompt(TextTruncator.truncateForDisplay(menuText, maxLines: 10))
-          } else {
-            let arg = String(line.dropFirst(10)).trimmingCharacters(
-              in: .whitespacesAndNewlines)
-            let result = SettingsMenuFormatter.handleInput(arg, settings: &session.settings)
-            if case .updated(let key, let displayValue) = result {
-              _ = try? session.settings.save(workspaceURL: session.context.workspaceURL)
-              if let displayValue {
-                print("Updated \(key) = \(displayValue)")
-              } else {
-                print("Unset \(key)")
-              }
-            }
-          }
-          continue
-        }
-        if line.hasPrefix("/todo") {
-          let dispatchResult = await SlashCommandDispatcher.dispatch(
-            line,
-            session: session,
-            runner: runner,
-            workspaceURL: workspaceURL,
-            skillRegistry: skillRegistry,
-            agentsContext: agentsContext,
-            basePrompts: basePrompts,
-            mcpManager: mcpManager,
-            mcpResolution: &mcpResolution,
-            mcpStatuses: &mcpStatuses
-          )
-          switch dispatchResult {
-          case .handled:
-            continue
-          case .exit:
-            break
-          case .notCommand:
-            break
-          case .executePrompt(let prompt, let displayPrompt, let isReadOnly):
-            session.clearPendingBashOutputs()
-            executeTurn(
-              prompt: prompt, displayPrompt: displayPrompt, attachments: [], isReadOnly: isReadOnly)
-            await runner.currentTurnTask?.value
-            continue
-          }
-        }
+
         let finalPrompt = session.buildPromptWithAttachments(line)
         let displayPrompt = session.buildPromptWithAttachments(line, forDisplay: true)
         session.clearPendingBashOutputs()

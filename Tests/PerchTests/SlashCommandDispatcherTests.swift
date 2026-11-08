@@ -278,4 +278,138 @@ struct SlashCommandDispatcherTests {
     #expect(session.promptState.remainingBottomPadding == expectedPadding)
     #expect(session.promptState.isCursorAboveBottomPadding == false)
   }
+
+  @Test("✅ SlashCommandHandler 支援自訂指令擴充與責任鏈處理 (Command Pattern)")
+  func testCustomCommandHandlerChain() async throws {
+    final class ExecutionTracker: @unchecked Sendable {
+      var pingHandled = false
+    }
+    let tracker = ExecutionTracker()
+
+    struct PingCommandHandler: SlashCommandHandler {
+      let tracker: ExecutionTracker
+
+      func canHandle(_ input: String) -> Bool {
+        input == "/ping"
+      }
+
+      func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+        tracker.pingHandled = true
+        return .handled
+      }
+    }
+
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "perch-custom-handler-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let skillRegistry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
+    let context = try ToolContext(workspaceURL: tempDir, skillRegistry: skillRegistry)
+    let session = InteractiveSession(
+      context: context,
+      model: "mock-local",
+      reasoning: "standard",
+      tracing: false,
+      debugLog: false,
+      tokens: false,
+      contextWindow: 128_000,
+      isInteractive: false
+    )
+
+    let client = MockLocalModel()
+    let registry = ToolRegistry.createDefault()
+    let loop = AgentLoop(context: context, registry: registry, client: client)
+    let runner = AgentRunner(client: client, registry: registry, loop: loop)
+    let mcpManager = MCPManager()
+    var mcpResolution = MCPConfigurationResolution()
+    var mcpStatuses: [MCPServerStatus] = []
+
+    let customHandlers: [any SlashCommandHandler] = [
+      PingCommandHandler(tracker: tracker),
+      ExitCommandHandler(),
+    ]
+
+    // 1. /ping 被 PingCommandHandler 處理
+    let resPing = await SlashCommandDispatcher.dispatch(
+      "/ping",
+      session: session,
+      runner: runner,
+      workspaceURL: tempDir,
+      skillRegistry: skillRegistry,
+      agentsContext: nil,
+      basePrompts: [],
+      mcpManager: mcpManager,
+      mcpResolution: &mcpResolution,
+      mcpStatuses: &mcpStatuses,
+      handlers: customHandlers
+    )
+    #expect(resPing == .handled)
+    #expect(tracker.pingHandled == true)
+
+    // 2. exit 被 ExitCommandHandler 處理
+    let resExit = await SlashCommandDispatcher.dispatch(
+      "exit",
+      session: session,
+      runner: runner,
+      workspaceURL: tempDir,
+      skillRegistry: skillRegistry,
+      agentsContext: nil,
+      basePrompts: [],
+      mcpManager: mcpManager,
+      mcpResolution: &mcpResolution,
+      mcpStatuses: &mcpStatuses,
+      handlers: customHandlers
+    )
+    #expect(resExit == .exit)
+
+    // 3. 未註冊的指令回傳 .notCommand
+    let resUnknown = await SlashCommandDispatcher.dispatch(
+      "/tokens on",
+      session: session,
+      runner: runner,
+      workspaceURL: tempDir,
+      skillRegistry: skillRegistry,
+      agentsContext: nil,
+      basePrompts: [],
+      mcpManager: mcpManager,
+      mcpResolution: &mcpResolution,
+      mcpStatuses: &mcpStatuses,
+      handlers: customHandlers
+    )
+    #expect(resUnknown == .notCommand)
+  }
+
+  @Test("✅ 各核心 SlashCommandHandler 之 canHandle 邊界檢查正確")
+  func testIndividualHandlersCanHandle() {
+    let exitHandler = ExitCommandHandler()
+    #expect(exitHandler.canHandle("exit"))
+    #expect(exitHandler.canHandle("quit"))
+    #expect(exitHandler.canHandle("/exit"))
+    #expect(exitHandler.canHandle("/quit"))
+    #expect(!exitHandler.canHandle("exit now"))
+
+    let clearHandler = ClearCommandHandler()
+    #expect(clearHandler.canHandle("/clear"))
+    #expect(clearHandler.canHandle("clear"))
+    #expect(!clearHandler.canHandle("clear all"))
+
+    let bangHandler = BangCommandHandler()
+    #expect(bangHandler.canHandle("!ls"))
+    #expect(bangHandler.canHandle("!!git status"))
+    #expect(!bangHandler.canHandle("/ls"))
+
+    let detachHandler = DetachCommandHandler()
+    #expect(detachHandler.canHandle("/detach"))
+    #expect(!detachHandler.canHandle("/detach all"))
+
+    let newHandler = NewSessionCommandHandler()
+    #expect(newHandler.canHandle("/new"))
+    #expect(!newHandler.canHandle("/new conversation"))
+
+    let helpHandler = HelpCommandHandler()
+    #expect(helpHandler.canHandle("help"))
+    #expect(helpHandler.canHandle("/help"))
+    #expect(!helpHandler.canHandle("/help me"))
+  }
 }

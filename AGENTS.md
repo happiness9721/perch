@@ -43,6 +43,18 @@ Granting unrestricted local machine permissions to autonomous agents is a critic
   - **MANDATORY FOR ALL SWIFT WORK**: Before writing, modifying, creating, or refactoring ANY Swift file (`*.swift`), you MUST first use the `read` tool to load `skill://write-swift` (`read(path: "skill://write-swift")`). Never skip this step.
   - All Swift implementation must strictly follow the patterns in `write-swift`: Swift 6 data-race safety, approachable concurrency (`@Sendable`, actors, task groups), value-type modeling, modern Swift Testing (`@Test`, `#expect`), and explicit API design.
 
+### 2.4 Code Smell Prevention Guidelines
+- **Zero Force Unwraps (`!`) & Force Casts (`as!`, `try!`)**:
+  Prohibit force unwrapping optionals (`val!`), force try (`try!`), or force cast (`as!`). Always use `guard let`, `if let`, optional chaining (`?.`), or nil-coalescing (`??`).
+- **No Monolithic Methods (Long Method Smell)**:
+  Methods must remain focused and cohesive (typically under 50~80 lines). Avoid sprawling procedural routines.
+- **Open/Closed Principle & Design Patterns**:
+  When dispatching or branching logic grows with new commands, tools, or providers, do not pile on `if / else if` statements. Refactor into appropriate design patterns (e.g. **Command Pattern**, **Chain of Responsibility**, or **Strategy Pattern**).
+- **Zero Code Duplication (DRY)**:
+  Unified logic (e.g. command dispatching, formatting, sanitization) must be shared across interactive REPL, non-interactive pipe modes, and CLI commands. Never copy-paste execution branches.
+- **Value Types & Immutability First**:
+  Default to immutable `struct` and `enum` with `let`. Avoid reference types (`class`) unless explicit object identity, shared mutable state, or deinit lifecycle is required.
+
 ---
 
 ## 3. Security Red Lines
@@ -83,74 +95,20 @@ Granting unrestricted local machine permissions to autonomous agents is a critic
 ```
 Sources/
 ├── PerchCLI/                 # CLI Executable Target (binary: perch)
-│   ├── UI/                   # Terminal styling and TUI components
-│   │   ├── CommandMenu.swift             # Slash-command & @file autocomplete menu
-│   │   ├── MarkdownRenderer.swift        # Terminal Markdown & ANSI formatter
-│   │   ├── PerchTheme.swift              # Prompt, header, diff & status bar rendering
-│   │   ├── PersistentHistoryManager.swift # SQLite-backed command history (~/.perch/history.sqlite3)
-│   │   ├── SessionInputHistory.swift     # In-memory session input history navigator
-│   │   ├── SettingsMenuFormatter.swift   # /settings menu formatting & input handling
-│   │   ├── SettingsScreenController.swift # Interactive TUI settings screen controller
-│   │   ├── TerminalSpinner.swift         # Non-blocking terminal spinner
-│   │   ├── TerminalStyle.swift           # ANSI styles, display width & raw key reader
-│   │   └── TextInputState.swift          # Multi-line text buffer & cursor state
-│   ├── InteractiveCommand.swift          # Interactive REPL loop & event rendering
-│   ├── InteractiveSession.swift          # REPL session state, @file & image attachments
-│   ├── PerchCommand.swift                # CLI Entrypoint & single-run subcommand
-│   └── SlashCommandDispatcher.swift      # REPL /slash & !/!! command dispatcher & /help
+│   ├── UI/                   # Terminal styling, ANSI formatting, and interactive TUI screens
+│   └── *.swift               # CLI entrypoint, REPL session state, and slash command dispatcher
 └── PerchCore/                # Core domain logic and tool library
-    ├── Core/
-    │   ├── AgentTool.swift       # Tool protocol and interface
-    │   ├── LocalizedString.swift # Bundle localization helper (.strings)
-    │   ├── SoundPlayer.swift     #Cross-platform completion/attention sound player
-    │   ├── ToolContext.swift     # Execution context (workspace URL, resolver, sandbox, skills)
-    │   ├── ToolRegistry.swift    # Tool registry and dispatcher
-    │   └── ToolResult.swift      # Execution result encapsulation
-    ├── Model/
-    │   ├── AgentSettings.swift          # User preferences & harness settings (settings.json)
-    │   ├── AnthropicClient.swift        # Anthropic Messages API client
-    │   ├── Attachment.swift             # File & image attachment model
-    │   ├── ChatMessage.swift            # Conversation message structure
-    │   ├── DroppedMediaDetector.swift   # Terminal drag-and-drop image path detector
-    │   ├── FriendlyErrorFormatter.swift # Human-friendly API/network error formatter
-    │   ├── GeminiClient.swift           # Google Gemini generateContent API client
-    │   ├── LLMClient.swift              # LLM Client protocol & shared HTTP/prompt helpers
-    │   ├── MockLocalModel.swift         # Local testing mock model
-    │   ├── ModelCapabilities.swift      # Model capability flags (e.g. vision support)
-    │   ├── ModelRegistry.swift          # Model configuration loader (models.json) & factory
-    │   ├── ModelResponse.swift          # Model response type (.message / .toolCalls)
-    │   ├── OpenAIClient.swift           # OpenAI Chat Completions API client
-    │   ├── TokenUsage.swift             # Prompt/completion/cached token accounting
-    │   └── ToolCall.swift               # Tool call model
-    ├── Agent/
-    │   └── AgentLoop.swift       # Agent loop, read-only /ask enforcement & tool runner
-    ├── MCP/
-    │   ├── MCPClient.swift         # JSON-RPC 2.0 MCP client, MCPToolProxy & MCPManager
-    │   ├── MCPConfig.swift         # .mcp.json loader & SHA-256 MCPTrustStore
-    │   └── MCPStdioTransport.swift # Subprocess stdio transport with env sanitization
-    ├── Skills/
-    │   ├── AgentsContextLoader.swift # Workspace & global AGENTS.md context loader
-    │   ├── Skill.swift               # Skill model & YAML frontmatter parser
-    │   └── SkillRegistry.swift       # Lazy-loading skill index scanner & cache
-    ├── Tracing/
-    │   ├── DebugLogger.swift       # Human-readable timeline debug logger (.perch/tracing/*.log)
-    │   ├── TraceLogger.swift       # Structured JSONL trace logger (.perch/tracing/*.jsonl)
-    │   └── TraceViewRenderer.swift # Self-contained interactive HTML trace viewer generator
-    ├── Safety/
-    │   ├── FuzzyPathMatcher.swift               # Workspace file scanner & Levenshtein fuzzy matcher
-    │   ├── LinuxBubblewrapSandboxProvider.swift # Linux Bubblewrap (bwrap)
-    │   ├── MacOSSeatbeltSandboxProvider.swift   # macOS Seatbelt (sandbox-exec)
-    │   ├── PassthroughSandboxProvider.swift     # Fallback sandbox
-    │   ├── SafePathResolver.swift               # Canonical path resolver & symlink validator
-    │   ├── SandboxProvider.swift                # Cross-platform sandbox protocol & factory
-    │   ├── SandboxedCommand.swift               # Sandboxed command model
-    │   └── SecurityError.swift                  # Security violation error definitions
-    ├── Tools/
-    │   ├── ReadTool.swift        # Read file (or skill://<name>) with secret redaction
-    │   ├── WriteTool.swift       # Atomic write file
-    │   ├── EditTool.swift        # Exact string search and replace
-    │   └── BashTool.swift        # Run sandboxed shell command
-    └── Resources/                # Localized .lproj/Localizable.strings resources
+    ├── Core/                 # AgentTool protocol, ToolRegistry, ToolContext, SoundPlayer
+    ├── Model/                # LLM clients (OpenAI, Anthropic, Gemini, Mock), settings, attachments
+    ├── Agent/                # AgentLoop (turn execution, timeout retry, read-only enforcement)
+    ├── MCP/                  # JSON-RPC 2.0 MCP client, stdio transport, trust store
+    ├── Skills/               # Skill index scanner, YAML parser, AGENTS.md context loader
+    ├── Session/              # SQLite-backed conversation session database & persistence
+    ├── Todo/                 # SQLite-backed task planning & clarification todo database
+    ├── Tracing/              # Structured JSONL trace logger, debug logger, HTML trace viewer
+    ├── Safety/               # OS sandbox providers (Seatbelt, Bubblewrap), SafePathResolver
+    ├── Tools/                # Core tool implementations (ReadTool, WriteTool, EditTool, BashTool)
+    └── Resources/            # Localized .lproj/Localizable.strings resources
 ```
 
 ### Core Tool Interface
@@ -182,6 +140,9 @@ Development strictly follows **Test-Driven Development (TDD)** and modern Swift 
 ### 5.3 Essential Commands
 
 ```bash
+# Install locked skills for this repository (first-time clone)
+npx skills experimental_install
+
 # Resolve dependencies
 swift package resolve
 

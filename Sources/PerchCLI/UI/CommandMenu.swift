@@ -216,14 +216,12 @@ public struct CommandMenuState: Sendable, Equatable {
 
     // 檢查 @ 觸發點：游標前的最後一個 @，且 @ 前面必須是空白或行首
     if let atIndex = textBeforeCursor.lastIndex(of: "@") {
-      let charBeforeAt: Character?
-      if atIndex == textBeforeCursor.startIndex {
-        charBeforeAt = nil
-      } else {
-        charBeforeAt = textBeforeCursor[textBeforeCursor.index(before: atIndex)]
-      }
+      let charBeforeAt: Character? =
+        atIndex == textBeforeCursor.startIndex
+        ? nil
+        : textBeforeCursor[textBeforeCursor.index(before: atIndex)]
 
-      if charBeforeAt == nil || charBeforeAt!.isWhitespace {
+      if charBeforeAt?.isWhitespace ?? true {
         let afterAtIndex = textBeforeCursor.index(after: atIndex)
         let tokenAfterAt = textBeforeCursor[afterAtIndex...]
 

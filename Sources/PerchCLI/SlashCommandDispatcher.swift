@@ -13,31 +13,43 @@ enum SlashCommandResult: Equatable, Sendable {
   case executePrompt(prompt: String, displayPrompt: String, isReadOnly: Bool = false)
 }
 
-/// 負責在互動式 REPL 與非 TTY 管線模式中解析並執行 `/slash` 與 `!` / `!!` 指令。
-enum SlashCommandDispatcher {
-  private static let todoDateFormatter: DateFormatter = {
-    let df = DateFormatter()
-    df.dateFormat = "yyyy-MM-dd HH:mm"
-    return df
-  }()
+/// 封裝斜線指令派發所需的執行環境與外部狀態上下文。
+struct SlashCommandContext {
+  let session: InteractiveSession
+  let runner: AgentRunner
+  let workspaceURL: URL
+  let skillRegistry: SkillRegistry
+  let agentsContext: String?
+  let basePrompts: [String]
+  let mcpManager: MCPManager
+  var mcpResolution: MCPConfigurationResolution
+  var mcpStatuses: [MCPServerStatus]
+}
 
-  static func dispatch(
-    _ submitted: String,
-    session: InteractiveSession,
-    runner: AgentRunner,
-    workspaceURL: URL,
-    skillRegistry: SkillRegistry,
-    agentsContext: String?,
-    basePrompts: [String],
-    mcpManager: MCPManager,
-    mcpResolution: inout MCPConfigurationResolution,
-    mcpStatuses: inout [MCPServerStatus]
-  ) async -> SlashCommandResult {
-    // MARK: - ! 與 !! Bash 快捷指令
-    // ! 會將執行結果放入 context 帶到下一輪對話
-    // !! 則是單純執行指令，不帶入對話
-    if submitted.hasPrefix("!!") {
-      let command = String(submitted.dropFirst(2)).trimmingCharacters(in: .whitespacesAndNewlines)
+/// 斜線指令處理器協定 (Command Pattern / Chain of Responsibility)。
+/// 每個具體的指令類別實作比對（`canHandle`）與執行（`handle`）邏輯，消除 dispatch 方法中的龐大條件分支。
+protocol SlashCommandHandler: Sendable {
+  /// 判斷此處理器是否支援處理該輸入
+  func canHandle(_ input: String) -> Bool
+
+  /// 執行指令邏輯並回傳派發結果
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult
+}
+
+// MARK: - 具體指令處理器實作 (Concrete Command Handlers)
+
+/// `!` 與 `!!` Shell 指令快捷處理器
+struct BangCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    input.hasPrefix("!")
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+    let runner = context.runner
+
+    if input.hasPrefix("!!") {
+      let command = String(input.dropFirst(2)).trimmingCharacters(in: .whitespacesAndNewlines)
       guard !command.isEmpty else {
         session.printAbovePrompt("  ⚠ 請在 !! 後輸入要執行的 shell 指令".yellow)
         return .handled
@@ -67,364 +79,330 @@ enum SlashCommandDispatcher {
       return .handled
     }
 
-    if submitted.hasPrefix("!") {
-      let command = String(submitted.dropFirst(1)).trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !command.isEmpty else {
-        session.printAbovePrompt("  ⚠ 請在 ! 後輸入要執行的 shell 指令".yellow)
-        return .handled
-      }
-      session.printAbovePrompt("  [! 執行指令並帶入對話：\(command)]".dim)
-      do {
-        let result = try await runner.registry.execute(
-          toolName: "bash",
-          arguments: ["command": command],
-          context: session.context
-        )
-        if result.success {
-          session.printAbovePrompt("  ✔ 結束代碼 0".green)
-          if !result.output.isEmpty {
-            let truncatedOutput = TextTruncator.truncateForDisplay(result.output, maxLines: 10)
-            session.printAbovePrompt(truncatedOutput)
-          }
-          session.addPendingBashOutput(
-            command: command,
-            output: result.output,
-            exitCode: 0
-          )
-        } else {
-          let truncatedError = TextTruncator.truncateForDisplay(result.output, maxLines: 10)
-          session.printAbovePrompt("  ⚠ 執行失敗：\(truncatedError)".red)
-          session.addPendingBashOutput(
-            command: command,
-            output: result.output,
-            exitCode: 1
-          )
+    // 單個 !
+    let command = String(input.dropFirst(1)).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !command.isEmpty else {
+      session.printAbovePrompt("  ⚠ 請在 ! 後輸入要執行的 shell 指令".yellow)
+      return .handled
+    }
+    session.printAbovePrompt("  [! 執行指令並帶入對話：\(command)]".dim)
+    do {
+      let result = try await runner.registry.execute(
+        toolName: "bash",
+        arguments: ["command": command],
+        context: session.context
+      )
+      if result.success {
+        session.printAbovePrompt("  ✔ 結束代碼 0".green)
+        if !result.output.isEmpty {
+          let truncatedOutput = TextTruncator.truncateForDisplay(result.output, maxLines: 10)
+          session.printAbovePrompt(truncatedOutput)
         }
-      } catch {
-        let truncatedError = TextTruncator.truncateForDisplay(
-          error.localizedDescription, maxLines: 10)
-        session.printAbovePrompt("  ⚠ 執行錯誤：\(truncatedError)".red)
         session.addPendingBashOutput(
           command: command,
-          output: error.localizedDescription,
+          output: result.output,
+          exitCode: 0
+        )
+      } else {
+        let truncatedError = TextTruncator.truncateForDisplay(result.output, maxLines: 10)
+        session.printAbovePrompt("  ⚠ 執行失敗：\(truncatedError)".red)
+        session.addPendingBashOutput(
+          command: command,
+          output: result.output,
           exitCode: 1
         )
       }
-      return .handled
-    }
-
-    if submitted == "exit" || submitted == "quit" || submitted == "/exit" || submitted == "/quit" {
-      session.clearPrompt()
-      return .exit
-    }
-
-    if submitted == "/detach" {
-      if !session.attachedAttachments.isEmpty || !session.attachedFiles.isEmpty {
-        session.clearAttachedFiles()
-        session.printAbovePrompt("  [已清除所有附加檔案與媒體]".dim)
-        session.renderPrompt()
-      } else {
-        session.printAbovePrompt("  目前無任何附加檔案。".dim)
-      }
-      return .handled
-    }
-
-    if submitted == "/clear" || submitted == "clear" {
-      print("\u{001B}[2J\u{001B}[H", terminator: "")
-      // 重設渲染狀態，避免清除畫面後 renderPrompt 根據舊的 previousHeight 錯誤移動游標
-      session.promptState = PromptRenderState()
-      InteractiveSession.printWelcomeBanner(
-        workspacePath: session.context.workspaceURL.path,
-        sandboxName: session.context.sandboxProvider.name,
-        agentsContext: agentsContext,
-        skillCount: skillRegistry.skillIndices.count,
-        mcpStatuses: mcpStatuses,
-        untrustedWorkspaceCount: mcpResolution.untrustedWorkspaceConfigs.count,
-        language: session.settings.language,
-        padForInteractive: session.isInteractive,
-        promptState: &session.promptState
+    } catch {
+      let truncatedError = TextTruncator.truncateForDisplay(
+        error.localizedDescription, maxLines: 10)
+      session.printAbovePrompt("  ⚠ 執行錯誤：\(truncatedError)".red)
+      session.addPendingBashOutput(
+        command: command,
+        output: error.localizedDescription,
+        exitCode: 1
       )
+    }
+    return .handled
+  }
+}
+
+/// `exit` / `quit` / `/exit` / `/quit` 結束 REPL 處理器
+struct ExitCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    input == "exit" || input == "quit" || input == "/exit" || input == "/quit"
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    context.session.clearPrompt()
+    return .exit
+  }
+}
+
+/// `/detach` 清除附加檔案與媒體處理器
+struct DetachCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    input == "/detach"
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+    if !session.attachedAttachments.isEmpty || !session.attachedFiles.isEmpty {
+      session.clearAttachedFiles()
+      session.printAbovePrompt("  [已清除所有附加檔案與媒體]".dim)
       session.renderPrompt()
+    } else {
+      session.printAbovePrompt("  目前無任何附加檔案。".dim)
+    }
+    return .handled
+  }
+}
+
+/// `/clear` / `clear` 清除終端機畫面處理器
+struct ClearCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    input == "/clear" || input == "clear"
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+    print("\u{001B}[2J\u{001B}[H", terminator: "")
+    // 重設渲染狀態，避免清除畫面後 renderPrompt 根據舊的 previousHeight 錯誤移動游標
+    session.promptState = PromptRenderState()
+    InteractiveSession.printWelcomeBanner(
+      workspacePath: session.context.workspaceURL.path,
+      sandboxName: session.context.sandboxProvider.name,
+      agentsContext: context.agentsContext,
+      skillCount: context.skillRegistry.skillIndices.count,
+      mcpStatuses: context.mcpStatuses,
+      untrustedWorkspaceCount: context.mcpResolution.untrustedWorkspaceConfigs.count,
+      language: session.settings.language,
+      padForInteractive: session.isInteractive,
+      promptState: &session.promptState
+    )
+    session.renderPrompt()
+    return .handled
+  }
+}
+
+/// `/new` 開啟全新對話處理器
+struct NewSessionCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    input == "/new"
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+    print("\u{001B}[2J\u{001B}[H", terminator: "")
+    // 重設渲染狀態，避免清除畫面後 renderPrompt 根據舊的 previousHeight 錯誤移動游標
+    session.promptState = PromptRenderState()
+    await context.runner.loop.resetConversation()
+    session.resetSessionState()
+    InteractiveSession.printWelcomeBanner(
+      workspacePath: session.context.workspaceURL.path,
+      sandboxName: session.context.sandboxProvider.name,
+      agentsContext: context.agentsContext,
+      skillCount: context.skillRegistry.skillIndices.count,
+      mcpStatuses: context.mcpStatuses,
+      untrustedWorkspaceCount: context.mcpResolution.untrustedWorkspaceConfigs.count,
+      language: session.settings.language,
+      padForInteractive: session.isInteractive,
+      promptState: &session.promptState
+    )
+    session.renderPrompt()
+    session.printAbovePrompt("  [✔ 已開啟全新對話，對話歷史已重置]".green)
+    return .handled
+  }
+}
+
+/// `/resume` 歷史對話載入與重放處理器
+struct ResumeCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    input == "/resume" || input == "/resume " || input.hasPrefix("/resume ")
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+    let arg = input.dropFirst(7).trimmingCharacters(in: .whitespacesAndNewlines)
+    if arg.isEmpty {
+      session.openSessionSelectScreen()
       return .handled
     }
 
-    if submitted == "/new" {
-      print("\u{001B}[2J\u{001B}[H", terminator: "")
-      // 重設渲染狀態，避免清除畫面後 renderPrompt 根據舊的 previousHeight 錯誤移動游標
-      session.promptState = PromptRenderState()
-      await runner.loop.resetConversation()
-      session.resetSessionState()
-      InteractiveSession.printWelcomeBanner(
-        workspacePath: session.context.workspaceURL.path,
-        sandboxName: session.context.sandboxProvider.name,
-        agentsContext: agentsContext,
-        skillCount: skillRegistry.skillIndices.count,
-        mcpStatuses: mcpStatuses,
-        untrustedWorkspaceCount: mcpResolution.untrustedWorkspaceConfigs.count,
-        language: session.settings.language,
-        padForInteractive: session.isInteractive,
-        promptState: &session.promptState
-      )
-      session.renderPrompt()
-      session.printAbovePrompt("  [✔ 已開啟全新對話，對話歷史已重置]".green)
-      return .handled
-    }
-
-    if submitted == "/resume" || submitted == "/resume " || submitted.hasPrefix("/resume ") {
-      let arg = submitted.dropFirst(7).trimmingCharacters(in: .whitespacesAndNewlines)
-      if arg.isEmpty {
-        session.openSessionSelectScreen()
-        return .handled
-      }
-
-      let targetId: String?
-      if arg == "latest" {
-        targetId =
-          session.sessionDatabase.latestSession(
-            workspacePath: session.context.workspaceURL.path
-          )?.id
-        if targetId == nil {
-          let msg = LocalizedString.localized("resume.noSessions", language: session.language)
-          session.printAbovePrompt(msg.yellow)
-          session.renderPrompt()
-          return .handled
-        }
-      } else {
-        targetId = arg
-      }
-
-      guard let sId = targetId,
-        let (record, loadedMessages) = session.sessionDatabase.loadSession(id: sId)
-      else {
-        let msg = LocalizedString.format(
-          "resume.sessionNotFound", language: session.language, arg)
+    let targetId: String?
+    if arg == "latest" {
+      targetId =
+        session.sessionDatabase.latestSession(
+          workspacePath: session.context.workspaceURL.path
+        )?.id
+      if targetId == nil {
+        let msg = LocalizedString.localized("resume.noSessions", language: session.language)
         session.printAbovePrompt(msg.yellow)
         session.renderPrompt()
         return .handled
       }
-
-      await restoreSession(
-        record: record,
-        loadedMessages: loadedMessages,
-        session: session,
-        runner: runner,
-        basePrompts: basePrompts
-      )
-      return .handled
+    } else {
+      targetId = arg
     }
 
-    if submitted == "/settings" {
-      session.openSettingsScreen()
-      return .handled
-    }
-
-    if submitted.hasPrefix("/settings ") {
-      let arg = String(submitted.dropFirst(10)).trimmingCharacters(in: .whitespacesAndNewlines)
-      let result = SettingsMenuFormatter.handleInput(arg, settings: &session.settings)
-      switch result {
-      case .updated(let key, let displayValue):
-        do {
-          let savedURL = try session.settings.save(workspaceURL: session.context.workspaceURL)
-          if let displayValue {
-            session.printAbovePrompt(
-              "  ✔ 已更新 \(key) = \(displayValue) (已存入 \(savedURL.lastPathComponent))".green)
-          } else {
-            session.printAbovePrompt(
-              "  ✔ 已清除 \(key) 設定 (已存入 \(savedURL.lastPathComponent))".green)
-          }
-        } catch {
-          session.printAbovePrompt("  ✖ 儲存設定失敗：\(error.localizedDescription)".red)
-        }
-        if let tracing = session.settings.enableTracing {
-          session.isTracingEnabled = tracing
-          session.isDebugLogEnabled = tracing
-        }
-        if let tokens = session.settings.showTokenUsage { session.isTokensEnabled = tokens }
-        await session.updateLanguage(
-          session.settings.language, runner: runner, basePrompts: basePrompts)
-
-      case .promptValue:
-        session.openSettingsScreen()
-
-      case .exit:
-        session.printAbovePrompt("  [目前不在設定選單中]".dim)
-
-      case .invalid(let message):
-        session.printAbovePrompt("  ⚠ \(message)".yellow)
-      }
+    guard let sId = targetId,
+      let (record, loadedMessages) = session.sessionDatabase.loadSession(id: sId)
+    else {
+      let msg = LocalizedString.format(
+        "resume.sessionNotFound", language: session.language, arg)
+      session.printAbovePrompt(msg.yellow)
       session.renderPrompt()
       return .handled
     }
 
-    if submitted.hasPrefix("/model ") {
-      let newModel = String(submitted.dropFirst(7)).trimmingCharacters(in: .whitespaces)
+    await SlashCommandDispatcher.restoreSession(
+      record: record,
+      loadedMessages: loadedMessages,
+      session: session,
+      runner: context.runner,
+      basePrompts: context.basePrompts
+    )
+    return .handled
+  }
+}
+
+/// `/settings` 設定選單與直接變更設定處理器
+struct SettingsCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    input == "/settings" || input.hasPrefix("/settings ")
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+    if input == "/settings" {
+      session.openSettingsScreen()
+      return .handled
+    }
+
+    let arg = String(input.dropFirst(10)).trimmingCharacters(in: .whitespacesAndNewlines)
+    let result = SettingsMenuFormatter.handleInput(arg, settings: &session.settings)
+    switch result {
+    case .updated(let key, let displayValue):
+      do {
+        let savedURL = try session.settings.save(workspaceURL: session.context.workspaceURL)
+        if let displayValue {
+          session.printAbovePrompt(
+            "  ✔ 已更新 \(key) = \(displayValue) (已存入 \(savedURL.lastPathComponent))".green)
+        } else {
+          session.printAbovePrompt(
+            "  ✔ 已清除 \(key) 設定 (已存入 \(savedURL.lastPathComponent))".green)
+        }
+      } catch {
+        session.printAbovePrompt("  ✖ 儲存設定失敗：\(error.localizedDescription)".red)
+      }
+      if let tracing = session.settings.enableTracing {
+        session.isTracingEnabled = tracing
+        session.isDebugLogEnabled = tracing
+      }
+      if let tokens = session.settings.showTokenUsage { session.isTokensEnabled = tokens }
+      await session.updateLanguage(
+        session.settings.language, runner: context.runner, basePrompts: context.basePrompts)
+
+    case .promptValue:
+      session.openSettingsScreen()
+
+    case .exit:
+      session.printAbovePrompt("  [目前不在設定選單中]".dim)
+
+    case .invalid(let message):
+      session.printAbovePrompt("  ⚠ \(message)".yellow)
+    }
+    session.renderPrompt()
+    return .handled
+  }
+}
+
+/// `/model` 模型查詢與切換處理器
+struct ModelCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    input == "/model" || input.hasPrefix("/model ")
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+
+    if input.hasPrefix("/model ") {
+      let newModel = String(input.dropFirst(7)).trimmingCharacters(in: .whitespaces)
       if !newModel.isEmpty {
         session.currentModelName = newModel
         let newClient = ModelRegistry.shared.createClient(
           named: newModel,
           traceHandler: session.traceLogger.makeTraceHandler()
         )
-        runner.client = newClient
+        context.runner.client = newClient
         session.currentContextWindow = newClient.contextWindow
-        await runner.loop.updateClient(newClient)
+        await context.runner.loop.updateClient(newClient)
         session.renderPrompt()
         return .handled
       }
     }
 
-    if submitted.hasPrefix("/reasoning ") || submitted.hasPrefix("/tier ") {
-      let prefixLen = submitted.hasPrefix("/reasoning ") ? 11 : 6
-      let newTier = String(submitted.dropFirst(prefixLen)).trimmingCharacters(in: .whitespaces)
-      if !newTier.isEmpty {
-        session.reasoningTier = newTier
-        session.renderPrompt()
-        return .handled
-      }
+    // 列出目前模型與可用模型
+    var modelText =
+      "  Current Model: \(session.currentModelName) (\(session.currentContextWindow.formatTokenCount) ctx)\n  Available Models:\n"
+    for m in ModelRegistry.shared.availableModelSummaries {
+      let marker = (m.id == session.currentModelName) ? "● " : "  "
+      modelText += "    \(marker)\(m.id) (\(m.name), \(m.contextWindow.formatTokenCount) ctx)\n"
     }
+    session.printAbovePrompt(modelText.trimmingCharacters(in: .whitespacesAndNewlines))
+    return .handled
+  }
+}
 
-    if submitted == "/tracing on" || submitted == "/trace on" {
+/// `/reasoning` 與 `/tier` 思考層級設定處理器
+struct ReasoningCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    input.hasPrefix("/reasoning ") || input.hasPrefix("/tier ")
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let prefixLen = input.hasPrefix("/reasoning ") ? 11 : 6
+    let newTier = String(input.dropFirst(prefixLen)).trimmingCharacters(in: .whitespaces)
+    if !newTier.isEmpty {
+      context.session.reasoningTier = newTier
+      context.session.renderPrompt()
+      return .handled
+    }
+    return .notCommand
+  }
+}
+
+/// `/tracing` 與 `/trace` 追蹤與日誌管理處理器
+struct TracingCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    switch input {
+    case "/tracing", "/trace",
+      "/tracing on", "/trace on",
+      "/tracing off", "/trace off",
+      "/tracing clear", "/trace clear",
+      "/tracing view", "/trace view":
+      return true
+    default:
+      return false
+    }
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+
+    switch input {
+    case "/tracing on", "/trace on":
       session.isTracingEnabled = true
       session.isDebugLogEnabled = true
       session.renderPrompt()
       return .handled
-    }
 
-    if submitted == "/tracing off" || submitted == "/trace off" {
+    case "/tracing off", "/trace off":
       session.isTracingEnabled = false
       session.isDebugLogEnabled = false
       session.renderPrompt()
       return .handled
-    }
 
-    if submitted == "/tokens on" || submitted == "/usage on" {
-      session.isTokensEnabled = true
-      session.renderPrompt()
-      return .handled
-    }
-
-    if submitted == "/tokens off" || submitted == "/usage off" {
-      session.isTokensEnabled = false
-      session.renderPrompt()
-      return .handled
-    }
-
-    if submitted == "/skills" || submitted == "/skills list" {
-      session.printAbovePrompt(SkillRegistry.formatSkillsList(skillRegistry.skillIndices))
-      return .handled
-    }
-
-    if submitted.hasPrefix("/skill ") {
-      let skillName = String(submitted.dropFirst(7)).trimmingCharacters(in: .whitespaces)
-      if let match = skillRegistry.loadSkill(named: skillName) {
-        let scope = match.isProjectScope ? "project" : "global"
-        let skillText =
-          "── Skill: \(match.name) [\(scope)] ──\n"
-          + MarkdownRenderer.render(match.content)
-        session.printAbovePrompt(skillText)
-      } else {
-        session.printAbovePrompt(
-          "  Skill '\(skillName)' not found. Use /skills to view loaded skills.".red)
-      }
-      return .handled
-    }
-
-    if submitted == "/mcp" || submitted == "/mcp list" || submitted == "/mcps" {
-      let mcpList = MCPManager.formatMCPStatusList(
-        statuses: mcpStatuses,
-        untrustedWorkspaceConfigs: mcpResolution.untrustedWorkspaceConfigs
-      )
-      session.printAbovePrompt(mcpList)
-      return .handled
-    }
-
-    if submitted == "/mcp reload" {
-      mcpResolution = MCPConfigurationLoader.load(workspaceURL: workspaceURL)
-      let reloadedTools = await mcpManager.startServers(
-        servers: mcpResolution.trustedServers,
-        debugLogger: session.debugLogger
-      )
-      mcpStatuses = await mcpManager.serverStatuses
-      let newRegistry = ToolRegistry.createDefault(
-        additionalTools: ToolRegistry.defaultInteractiveTools + reloadedTools)
-      runner.registry = newRegistry
-      await runner.loop.updateRegistry(newRegistry)
-
-      var dynamicMCPItems: [PerchCommandItem] = []
-      for st in mcpStatuses {
-        let cmdSummary = ([st.config.command] + st.config.args).joined(separator: " ")
-        dynamicMCPItems.append(
-          PerchCommandItem(
-            name: "/mcp \(st.serverName)",
-            description: "Inspect MCP server '\(st.serverName)' (\(cmdSummary))",
-            insertText: "/mcp \(st.serverName)"
-          ))
-      }
-      session.commandMenu.addCommands(dynamicMCPItems)
-
-      let connectedCount = mcpStatuses.filter(\.isConnected).count
-      session.printAbovePrompt(
-        "  ✔ Reloaded MCP configuration (\(connectedCount)/\(mcpStatuses.count) server(s) connected, \(reloadedTools.count) tool(s))."
-          .green)
-      return .handled
-    }
-
-    if submitted == "/mcp trust" {
-      mcpResolution = MCPConfigurationLoader.load(workspaceURL: workspaceURL)
-      if mcpResolution.untrustedWorkspaceConfigs.isEmpty {
-        session.printAbovePrompt("  No pending untrusted workspace MCP configurations found.".dim)
-        return .handled
-      }
-      for pending in mcpResolution.untrustedWorkspaceConfigs {
-        try? MCPTrustStore.trust(config: pending, workspaceURL: workspaceURL)
-      }
-      mcpResolution = MCPConfigurationLoader.load(workspaceURL: workspaceURL)
-      let reloadedTools = await mcpManager.startServers(
-        servers: mcpResolution.trustedServers,
-        debugLogger: session.debugLogger
-      )
-      mcpStatuses = await mcpManager.serverStatuses
-      let newRegistry = ToolRegistry.createDefault(
-        additionalTools: ToolRegistry.defaultInteractiveTools + reloadedTools)
-      runner.registry = newRegistry
-      await runner.loop.updateRegistry(newRegistry)
-
-      let connectedCount = mcpStatuses.filter(\.isConnected).count
-      session.printAbovePrompt(
-        "  ✔ Trusted workspace MCP configuration and loaded \(connectedCount) server(s) (\(reloadedTools.count) tool(s))."
-          .green)
-      return .handled
-    }
-
-    if submitted.hasPrefix("/mcp ") {
-      var targetServer = String(submitted.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-      if targetServer.lowercased().hasPrefix("info ") {
-        targetServer = String(targetServer.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-      }
-      if let detail = MCPManager.formatServerDetail(named: targetServer, statuses: mcpStatuses) {
-        let truncatedDetail = TextTruncator.truncateForDisplay(detail, maxLines: 10)
-        session.printAbovePrompt(truncatedDetail)
-      } else {
-        session.printAbovePrompt(
-          "  MCP server '\(targetServer)' not found. Use /mcp to view loaded servers.".red)
-      }
-      return .handled
-    }
-
-    if submitted == "/tokens" || submitted == "/usage" {
-      let usageText = """
-          Token Tracking: \(session.isTokensEnabled ? "ON".bold.green : "OFF".bold.red)
-          Cumulative Session Usage:
-            Input Tokens:      \(session.cumulativeTokens.promptTokens)
-            Cached Tokens:     \(session.cumulativeTokens.cachedTokens) (\(String(format: "%.1f", session.cumulativeTokens.cacheHitRate))% hit rate)
-            Output Tokens:     \(session.cumulativeTokens.completionTokens)
-            Total Tokens:      \(session.cumulativeTokens.totalTokens)
-          Use '/tokens on' or '/tokens off' to toggle turn summaries.
-        """
-      session.printAbovePrompt(usageText)
-      return .handled
-    }
-
-    if submitted == "/tracing clear" || submitted == "/trace clear" {
+    case "/tracing clear", "/trace clear":
       do {
         try session.traceLogger.clearAllLogs()
         try session.debugLogger.clearAllLogs()
@@ -435,27 +413,8 @@ enum SlashCommandDispatcher {
         session.printAbovePrompt("✖ 清除日誌失敗：\(error.localizedDescription)".red)
       }
       return .handled
-    }
 
-    if submitted == "/tracing" || submitted == "/trace" {
-      let tracingStatus = session.isTracingEnabled ? "ON".bold.green : "OFF".bold.red
-      let debugStatus = session.isDebugLogEnabled ? "ON".bold.green : "OFF".bold.red
-      let traceText = """
-          Tracing:        \(tracingStatus)
-          Debug Log:      \(debugStatus)
-          Trace Log:      \(session.traceLogger.relativeLatestLogPath.bold.cyan)
-          Debug Log File: \(session.debugLogger.relativeLatestLogPath.bold.cyan)
-          Session Log:    \(session.traceLogger.sessionLogURL.lastPathComponent.dim)
-          Logged Events:  \(session.traceLogger.entryCount)
-          Use '/tracing on' or '/tracing off' to toggle tracing and debug log.
-          Use '/tracing clear' to remove all tracing and debug logs.
-          Use '/tracing view' to generate and open a human-readable HTML tracing view.
-        """
-      session.printAbovePrompt(traceText)
-      return .handled
-    }
-
-    if submitted == "/tracing view" || submitted == "/trace view" {
+    case "/tracing view", "/trace view":
       do {
         let renderer = TraceViewRenderer(workspaceURL: session.context.workspaceURL)
         let htmlURL = try renderer.renderHTML()
@@ -472,29 +431,242 @@ enum SlashCommandDispatcher {
         session.printAbovePrompt("✖ 產生追蹤 HTML 檢視失敗：\(error.localizedDescription)".red)
       }
       return .handled
-    }
 
-    if submitted == "/model" {
-      var modelText =
-        "  Current Model: \(session.currentModelName) (\(session.currentContextWindow.formatTokenCount) ctx)\n  Available Models:\n"
-      for m in ModelRegistry.shared.availableModelSummaries {
-        let marker = (m.id == session.currentModelName) ? "● " : "  "
-        modelText += "    \(marker)\(m.id) (\(m.name), \(m.contextWindow.formatTokenCount) ctx)\n"
-      }
-      session.printAbovePrompt(modelText.trimmingCharacters(in: .whitespacesAndNewlines))
+    case "/tracing", "/trace":
+      let tracingStatus = session.isTracingEnabled ? "ON".bold.green : "OFF".bold.red
+      let debugStatus = session.isDebugLogEnabled ? "ON".bold.green : "OFF".bold.red
+      let traceText = """
+          Tracing:        \(tracingStatus)
+          Debug Log:      \(debugStatus)
+          Trace Log:      \(session.traceLogger.relativeLatestLogPath.bold.cyan)
+          Debug Log File: \(session.debugLogger.relativeLatestLogPath.bold.cyan)
+          Session Log:    \(session.traceLogger.sessionLogURL.lastPathComponent.dim)
+          Logged Events:  \(session.traceLogger.entryCount)
+          Use '/tracing on' or '/tracing off' to toggle tracing and debug log.
+          Use '/tracing clear' to remove all tracing and debug logs.
+          Use '/tracing view' to generate and open a human-readable HTML tracing view.
+        """
+      session.printAbovePrompt(traceText)
+      return .handled
+
+    default:
+      return .notCommand
+    }
+  }
+}
+
+/// `/tokens` 與 `/usage` Token 計量檢視與切換處理器
+struct TokensCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    switch input {
+    case "/tokens", "/usage",
+      "/tokens on", "/usage on",
+      "/tokens off", "/usage off":
+      return true
+    default:
+      return false
+    }
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+
+    switch input {
+    case "/tokens on", "/usage on":
+      session.isTokensEnabled = true
+      session.renderPrompt()
+      return .handled
+
+    case "/tokens off", "/usage off":
+      session.isTokensEnabled = false
+      session.renderPrompt()
+      return .handled
+
+    case "/tokens", "/usage":
+      let usageText = """
+          Token Tracking: \(session.isTokensEnabled ? "ON".bold.green : "OFF".bold.red)
+          Cumulative Session Usage:
+            Input Tokens:      \(session.cumulativeTokens.promptTokens)
+            Cached Tokens:     \(session.cumulativeTokens.cachedTokens) (\(String(format: "%.1f", session.cumulativeTokens.cacheHitRate))% hit rate)
+            Output Tokens:     \(session.cumulativeTokens.completionTokens)
+            Total Tokens:      \(session.cumulativeTokens.totalTokens)
+          Use '/tokens on' or '/tokens off' to toggle turn summaries.
+        """
+      session.printAbovePrompt(usageText)
+      return .handled
+
+    default:
+      return .notCommand
+    }
+  }
+}
+
+/// `/skills` 與 `/skill` 技能清單與檢視處理器
+struct SkillsCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    input == "/skills" || input == "/skills list" || input.hasPrefix("/skill ")
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+
+    if input == "/skills" || input == "/skills list" {
+      session.printAbovePrompt(SkillRegistry.formatSkillsList(context.skillRegistry.skillIndices))
       return .handled
     }
 
-    // MARK: - /todo 待辦事項管理與 grill-me 拷問規劃
-    if submitted == "/tode" || submitted.hasPrefix("/tode ") || submitted == "/tod"
-      || submitted.hasPrefix("/tod ") || submitted == "/todos" || submitted.hasPrefix("/todos ")
+    if input.hasPrefix("/skill ") {
+      let skillName = String(input.dropFirst(7)).trimmingCharacters(in: .whitespaces)
+      if let match = context.skillRegistry.loadSkill(named: skillName) {
+        let scope = match.isProjectScope ? "project" : "global"
+        let skillText =
+          "── Skill: \(match.name) [\(scope)] ──\n"
+          + MarkdownRenderer.render(match.content)
+        session.printAbovePrompt(skillText)
+      } else {
+        session.printAbovePrompt(
+          "  Skill '\(skillName)' not found. Use /skills to view loaded skills.".red)
+      }
+      return .handled
+    }
+
+    return .notCommand
+  }
+}
+
+/// `/mcp` 與 `/mcps` MCP 伺服器狀態、重載與信任處理器
+struct MCPCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    input == "/mcp" || input == "/mcp list" || input == "/mcps"
+      || input == "/mcp reload"
+      || input == "/mcp trust"
+      || input.hasPrefix("/mcp ")
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+    let workspaceURL = context.workspaceURL
+    let runner = context.runner
+    let mcpManager = context.mcpManager
+
+    if input == "/mcp" || input == "/mcp list" || input == "/mcps" {
+      let mcpList = MCPManager.formatMCPStatusList(
+        statuses: context.mcpStatuses,
+        untrustedWorkspaceConfigs: context.mcpResolution.untrustedWorkspaceConfigs
+      )
+      session.printAbovePrompt(mcpList)
+      return .handled
+    }
+
+    if input == "/mcp reload" {
+      context.mcpResolution = MCPConfigurationLoader.load(workspaceURL: workspaceURL)
+      let reloadedTools = await mcpManager.startServers(
+        servers: context.mcpResolution.trustedServers,
+        debugLogger: session.debugLogger
+      )
+      context.mcpStatuses = await mcpManager.serverStatuses
+      let newRegistry = ToolRegistry.createDefault(
+        additionalTools: ToolRegistry.defaultInteractiveTools + reloadedTools)
+      runner.registry = newRegistry
+      await runner.loop.updateRegistry(newRegistry)
+
+      var dynamicMCPItems: [PerchCommandItem] = []
+      for st in context.mcpStatuses {
+        let cmdSummary = ([st.config.command] + st.config.args).joined(separator: " ")
+        dynamicMCPItems.append(
+          PerchCommandItem(
+            name: "/mcp \(st.serverName)",
+            description: "Inspect MCP server '\(st.serverName)' (\(cmdSummary))",
+            insertText: "/mcp \(st.serverName)"
+          ))
+      }
+      session.commandMenu.addCommands(dynamicMCPItems)
+
+      let connectedCount = context.mcpStatuses.filter(\.isConnected).count
+      session.printAbovePrompt(
+        "  ✔ Reloaded MCP configuration (\(connectedCount)/\(context.mcpStatuses.count) server(s) connected, \(reloadedTools.count) tool(s))."
+          .green)
+      return .handled
+    }
+
+    if input == "/mcp trust" {
+      context.mcpResolution = MCPConfigurationLoader.load(workspaceURL: workspaceURL)
+      if context.mcpResolution.untrustedWorkspaceConfigs.isEmpty {
+        session.printAbovePrompt("  No pending untrusted workspace MCP configurations found.".dim)
+        return .handled
+      }
+      for pending in context.mcpResolution.untrustedWorkspaceConfigs {
+        try? MCPTrustStore.trust(config: pending, workspaceURL: workspaceURL)
+      }
+      context.mcpResolution = MCPConfigurationLoader.load(workspaceURL: workspaceURL)
+      let reloadedTools = await mcpManager.startServers(
+        servers: context.mcpResolution.trustedServers,
+        debugLogger: session.debugLogger
+      )
+      context.mcpStatuses = await mcpManager.serverStatuses
+      let newRegistry = ToolRegistry.createDefault(
+        additionalTools: ToolRegistry.defaultInteractiveTools + reloadedTools)
+      runner.registry = newRegistry
+      await runner.loop.updateRegistry(newRegistry)
+
+      let connectedCount = context.mcpStatuses.filter(\.isConnected).count
+      session.printAbovePrompt(
+        "  ✔ Trusted workspace MCP configuration and loaded \(connectedCount) server(s) (\(reloadedTools.count) tool(s))."
+          .green)
+      return .handled
+    }
+
+    if input.hasPrefix("/mcp ") {
+      var targetServer = String(input.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+      if targetServer.lowercased().hasPrefix("info ") {
+        targetServer = String(targetServer.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+      }
+      if let detail = MCPManager.formatServerDetail(
+        named: targetServer, statuses: context.mcpStatuses)
+      {
+        let truncatedDetail = TextTruncator.truncateForDisplay(detail, maxLines: 10)
+        session.printAbovePrompt(truncatedDetail)
+      } else {
+        session.printAbovePrompt(
+          "  MCP server '\(targetServer)' not found. Use /mcp to view loaded servers.".red)
+      }
+      return .handled
+    }
+
+    return .notCommand
+  }
+}
+
+/// `/todo` 待辦事項清單、刪除、執行與拷問模式規劃處理器
+struct TodoCommandHandler: SlashCommandHandler {
+  private static let todoDateFormatter: DateFormatter = {
+    let df = DateFormatter()
+    df.dateFormat = "yyyy-MM-dd HH:mm"
+    return df
+  }()
+
+  func canHandle(_ input: String) -> Bool {
+    input == "/tode" || input.hasPrefix("/tode ")
+      || input == "/tod" || input.hasPrefix("/tod ")
+      || input == "/todos" || input.hasPrefix("/todos ")
+      || input == "/todo" || input.hasPrefix("/todo ")
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+    let runner = context.runner
+
+    // 拼寫錯誤提示
+    if input == "/tode" || input.hasPrefix("/tode ") || input == "/tod"
+      || input.hasPrefix("/tod ") || input == "/todos" || input.hasPrefix("/todos ")
     {
       let hint = LocalizedString.localized("todo.typoHint", language: session.language)
       session.printAbovePrompt(hint.yellow)
       return .handled
     }
 
-    if submitted == "/todo" || submitted == "/todo " || submitted == "/todo list" {
+    // 列出待辦清單
+    if input == "/todo" || input == "/todo " || input == "/todo list" {
       if session.isInteractive {
         session.openTodoListScreen()
         return .handled
@@ -516,7 +688,7 @@ enum SlashCommandDispatcher {
 
         for todo in todos {
           let statusMarker = todo.isCompleted ? doneStr.green : pendingStr.yellow
-          let dateStr = todoDateFormatter.string(
+          let dateStr = Self.todoDateFormatter.string(
             from: Date(timeIntervalSince1970: todo.createdAt))
           text += "  \(statusMarker) \(todo.name.bold) (\(dateStr))\n"
           let promptSnippet =
@@ -531,9 +703,10 @@ enum SlashCommandDispatcher {
       return .handled
     }
 
-    if submitted.hasPrefix("/todo delete ") || submitted.hasPrefix("/todo remove ") {
-      let prefixLen = submitted.hasPrefix("/todo delete ") ? 13 : 13
-      let taskName = String(submitted.dropFirst(prefixLen)).trimmingCharacters(
+    // 刪除待辦事項
+    if input.hasPrefix("/todo delete ") || input.hasPrefix("/todo remove ") {
+      let prefixLen = input.hasPrefix("/todo delete ") ? 13 : 13
+      let taskName = String(input.dropFirst(prefixLen)).trimmingCharacters(
         in: .whitespacesAndNewlines)
       guard !taskName.isEmpty else {
         let msg = LocalizedString.localized("todo.delete.specifyName", language: session.language)
@@ -554,7 +727,8 @@ enum SlashCommandDispatcher {
       return .handled
     }
 
-    if submitted == "/todo run" || submitted == "/todo run " {
+    // 提示輸入執行任務名稱
+    if input == "/todo run" || input == "/todo run " {
       let todos = TodoDatabase.shared.listTodos(workspacePath: session.context.workspaceURL.path)
       var text = LocalizedString.localized("todo.run.specifyName", language: session.language)
       if !todos.isEmpty {
@@ -568,8 +742,9 @@ enum SlashCommandDispatcher {
       return .handled
     }
 
-    if submitted.hasPrefix("/todo run ") {
-      let taskName = String(submitted.dropFirst(10)).trimmingCharacters(
+    // 執行指定任務
+    if input.hasPrefix("/todo run ") {
+      let taskName = String(input.dropFirst(10)).trimmingCharacters(
         in: .whitespacesAndNewlines)
       guard !taskName.isEmpty else {
         let msg = LocalizedString.localized(
@@ -605,8 +780,9 @@ enum SlashCommandDispatcher {
         isReadOnly: false)
     }
 
-    if submitted.hasPrefix("/todo ") {
-      let taskGoal = String(submitted.dropFirst(6)).trimmingCharacters(
+    // 啟動 /todo 拷問規劃模式
+    if input.hasPrefix("/todo ") {
+      let taskGoal = String(input.dropFirst(6)).trimmingCharacters(
         in: .whitespacesAndNewlines)
       guard !taskGoal.isEmpty else {
         let msg = LocalizedString.localized("todo.plan.usage", language: session.language)
@@ -687,10 +863,80 @@ enum SlashCommandDispatcher {
         prompt: grillPrompt, displayPrompt: "/todo \(taskGoal)", isReadOnly: true)
     }
 
-    if submitted == "help" || submitted == "/help" {
-      let helpText = localizedHelpText(language: session.language)
-      session.printAbovePrompt(helpText)
-      return .handled
+    return .notCommand
+  }
+}
+
+/// `/help` 與 `help` 說明文字處理器
+struct HelpCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    input == "help" || input == "/help"
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let helpText = SlashCommandDispatcher.localizedHelpText(language: context.session.language)
+    context.session.printAbovePrompt(helpText)
+    return .handled
+  }
+}
+
+// MARK: - 斜線指令派發器 (SlashCommandDispatcher)
+
+/// 負責在互動式 REPL 與非 TTY 管線模式中解析並執行 `/slash` 與 `!` / `!!` 指令。
+/// 透過 Command Pattern 與 Chain of Responsibility 進行派發，具備高內聚力與開放封閉原則 (OCP)。
+enum SlashCommandDispatcher {
+  /// 預設指令處理器串鏈，按優先級排列。
+  static let defaultHandlers: [any SlashCommandHandler] = [
+    BangCommandHandler(),
+    ExitCommandHandler(),
+    DetachCommandHandler(),
+    ClearCommandHandler(),
+    NewSessionCommandHandler(),
+    ResumeCommandHandler(),
+    SettingsCommandHandler(),
+    ModelCommandHandler(),
+    ReasoningCommandHandler(),
+    TracingCommandHandler(),
+    TokensCommandHandler(),
+    SkillsCommandHandler(),
+    MCPCommandHandler(),
+    TodoCommandHandler(),
+    HelpCommandHandler(),
+  ]
+
+  /// 派發指令並執行對應邏輯。
+  static func dispatch(
+    _ submitted: String,
+    session: InteractiveSession,
+    runner: AgentRunner,
+    workspaceURL: URL,
+    skillRegistry: SkillRegistry,
+    agentsContext: String?,
+    basePrompts: [String],
+    mcpManager: MCPManager,
+    mcpResolution: inout MCPConfigurationResolution,
+    mcpStatuses: inout [MCPServerStatus],
+    handlers: [any SlashCommandHandler] = defaultHandlers
+  ) async -> SlashCommandResult {
+    var context = SlashCommandContext(
+      session: session,
+      runner: runner,
+      workspaceURL: workspaceURL,
+      skillRegistry: skillRegistry,
+      agentsContext: agentsContext,
+      basePrompts: basePrompts,
+      mcpManager: mcpManager,
+      mcpResolution: mcpResolution,
+      mcpStatuses: mcpStatuses
+    )
+
+    for handler in handlers {
+      if handler.canHandle(submitted) {
+        let result = await handler.handle(submitted, context: &context)
+        mcpResolution = context.mcpResolution
+        mcpStatuses = context.mcpStatuses
+        return result
+      }
     }
 
     return .notCommand
