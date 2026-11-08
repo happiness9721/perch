@@ -87,6 +87,10 @@ public struct ReadTool: AgentTool {
           "Skill '\(rawSkillName)' not found. Available skills: \(hint)"
         )
       }
+
+      // 讀取技能成功：在畫面上印出黃色單行 log
+      print("\u{001B}[33m✅ Skill loaded: \(rawSkillName)\u{001B}[0m")
+
       let text = TerminalOutputSanitizer.sanitize(skill.content)
       return sliceLines(text: text, startLine: startLine, endLine: endLine)
     }
