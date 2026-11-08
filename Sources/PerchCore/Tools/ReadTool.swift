@@ -69,15 +69,7 @@ public struct ReadTool: AgentTool {
     }
 
     // 支援 skill://<name> (或 skill://<name>/SKILL.md) 虛擬協定，唯讀載入已註冊技能
-    let trimmedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
-    if trimmedPath.lowercased().hasPrefix("skill://") {
-      var rawSkillName = String(trimmedPath.dropFirst("skill://".count))
-      while rawSkillName.hasSuffix("/") {
-        rawSkillName.removeLast()
-      }
-      if rawSkillName.lowercased().hasSuffix("/skill.md") {
-        rawSkillName = String(rawSkillName.dropLast("/skill.md".count))
-      }
+    if let rawSkillName = SkillRegistry.parseSkillName(from: path) {
       let skillRegistry =
         context.skillRegistry ?? SkillRegistry(workspaceURL: context.workspaceURL)
       guard let skill = skillRegistry.loadSkill(named: rawSkillName) else {
@@ -87,9 +79,6 @@ public struct ReadTool: AgentTool {
           "Skill '\(rawSkillName)' not found. Available skills: \(hint)"
         )
       }
-
-      // 讀取技能成功：在畫面上印出黃色單行 log
-      print("\u{001B}[33m✅ Skill loaded: \(rawSkillName)\u{001B}[0m")
 
       let text = TerminalOutputSanitizer.sanitize(skill.content)
       return sliceLines(text: text, startLine: startLine, endLine: endLine)

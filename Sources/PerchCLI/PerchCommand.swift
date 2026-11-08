@@ -207,8 +207,11 @@ private func handleAgentEvent(
   case .toolCallStarted(let name, let summary):
     PerchTheme.printToolInvocation(name: name, argumentSummary: summary)
 
-  case .toolCallFinished(let name, let success, let output, let durationMs, let isFullRead):
-    if (name == "read" || name == "view_file") && isFullRead && success {
+  case .toolCallFinished(
+    let name, let success, let output, let durationMs, let isFullRead, let skillName):
+    if let skillName, success {
+      print(PerchTheme.skillLoadedString(name: skillName))
+    } else if (name == "read" || name == "view_file") && isFullRead && success {
       let lineCount = output.components(separatedBy: "\n").count
       print("  [Read complete file (\(lineCount) lines)]".dim)
     } else {

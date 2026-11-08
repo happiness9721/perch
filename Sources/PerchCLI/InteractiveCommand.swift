@@ -349,7 +349,7 @@ struct InteractiveCommand: AsyncParsableCommand {
               session.printAbovePrompt(s)
 
             case .toolCallFinished(
-              let name, let success, let output, let durationMs, let isFullRead):
+              let name, let success, let output, let durationMs, let isFullRead, let skillName):
               let statusLine =
                 success
                 ? PerchTheme.successString(elapsedMs: durationMs)
@@ -367,7 +367,11 @@ struct InteractiveCommand: AsyncParsableCommand {
                     pending, completionMs: success ? durationMs : nil, maxCols: cols))
               }
 
-              if (name == "read" || name == "view_file") && isFullRead && success {
+              if let skillName, success {
+                let skillNotice = PerchTheme.skillLoadedString(name: skillName)
+                let toolBlock = skillNotice + "\n" + statusLine
+                session.printAbovePrompt(toolBlock)
+              } else if (name == "read" || name == "view_file") && isFullRead && success {
                 let lineCount = output.components(separatedBy: "\n").count
                 let summaryNotice = "  [Read complete file (\(lineCount) lines)]".dim
                 let toolBlock = summaryNotice + "\n" + statusLine

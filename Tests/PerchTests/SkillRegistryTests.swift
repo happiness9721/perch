@@ -2,6 +2,8 @@ import Foundation
 import PerchCore
 import Testing
 
+@testable import PerchCLI
+
 @Suite("技能系統探索與載入測試 (SkillRegistry)")
 struct SkillRegistryTests {
 
@@ -306,5 +308,30 @@ struct SkillRegistryTests {
     #expect(registry.skillIndices.count == 1)
     #expect(registry.skillIndices[0].name == "custom-linter")
     #expect(registry.skillIndices[0].description == "Custom Linter Workflow")
+  }
+
+  @Test("✅ SkillRegistry.parseSkillName 正確從各種 skill:// URI 解析技能名稱")
+  func testParseSkillNameFromURI() {
+    #expect(SkillRegistry.parseSkillName(from: "skill://write-swift") == "write-swift")
+    #expect(SkillRegistry.parseSkillName(from: "skill://write-swift/") == "write-swift")
+    #expect(SkillRegistry.parseSkillName(from: "skill://write-swift/SKILL.md") == "write-swift")
+    #expect(SkillRegistry.parseSkillName(from: "skill://write-swift/skill.md") == "write-swift")
+    #expect(SkillRegistry.parseSkillName(from: "  SKILL://my-skill  ") == "my-skill")
+    #expect(SkillRegistry.parseSkillName(from: "skill://") == nil)
+    #expect(SkillRegistry.parseSkillName(from: "Sources/main.swift") == nil)
+    #expect(SkillRegistry.parseSkillName(from: "") == nil)
+  }
+
+  @Test("✅ PerchTheme.skillLoadedString 輸出單行、包含 emoji 且套用黃色樣式的成功 log")
+  func testPerchThemeSkillLoadedString() {
+    TerminalColor.forceColor = true
+    defer { TerminalColor.forceColor = nil }
+
+    let output = PerchTheme.skillLoadedString(name: "write-swift")
+    #expect(output.contains("write-swift"))
+    #expect(output.contains("✅"))
+    #expect(!output.contains("\n"))
+    // 驗證包含黃色樣式（ANSI 代碼 33）
+    #expect(output.contains("\u{001B}[33m"))
   }
 }

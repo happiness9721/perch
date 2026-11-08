@@ -193,4 +193,52 @@ struct AgentLoopTests {
     let finishedEntries = entries.filter { $0.contains("Tool call finished: read") }
     #expect(finishedEntries.count == 1)
   }
+
+  @Test("✅ AgentLoop 讀取 skill:// 時於 toolCallFinished 事件中帶有 skillName")
+  func testAgentLoopEmitsSkillNameOnSkillRead() async throws {
+    let (_, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    // 建立 skills 目錄與技能檔案
+    let skillDir = tempURL.appendingPathComponent(".agents/skills/git-commit")
+    try FileManager.default.createDirectory(at: skillDir, withIntermediateDirectories: true)
+    let skillFile = skillDir.appendingPathComponent("SKILL.md")
+    try """
+    ---
+    name: git-commit
+    description: Git commit workflow
+    ---
+    Git workflow details
+    """.write(to: skillFile, atomically: true, encoding: .utf8)
+
+    let skillRegistry = SkillRegistry(workspaceURL: tempURL)
+    let testContext = try ToolContext(
+      workspaceURL: tempURL,
+      sandboxProvider: PassthroughSandboxProvider(),
+      allowUnsandboxedExecution: true,
+      skillRegistry: skillRegistry
+    )
+
+    let registry = ToolRegistry.createDefault()
+    let model = MockLocalModel()
+    let loop = AgentLoop(context: testContext, registry: registry, client: model)
+
+    final class Box: @unchecked Sendable {
+      var skillName: String?
+      var success: Bool?
+    }
+    let box = Box()
+
+    _ = try await loop.runTurn(prompt: "view skill://git-commit") { event in
+      if case .toolCallFinished(let name, let success, _, _, _, let skillName) = event,
+        name == "read"
+      {
+        box.skillName = skillName
+        box.success = success
+      }
+    }
+
+    #expect(box.skillName == "git-commit")
+    #expect(box.success == true)
+  }
 }

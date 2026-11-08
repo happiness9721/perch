@@ -861,6 +861,11 @@ public enum PerchTheme {
     return "✔".green + " " + msg.dim
   }
 
+  /// 讀取技能成功時輸出的黃色單行 log（前面帶有 emoji）
+  public static func skillLoadedString(name: String) -> String {
+    "  ✅ Skill loaded: \(name)".yellow
+  }
+
   public static func errorString(_ message: String) -> String {
     return "✖".red.bold + " " + message.red
   }

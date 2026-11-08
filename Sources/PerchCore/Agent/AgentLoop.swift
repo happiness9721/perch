@@ -7,7 +7,8 @@ public enum AgentEvent: Sendable {
     success: Bool,
     output: String,
     durationMs: Int,
-    isFullRead: Bool = false
+    isFullRead: Bool = false,
+    skillName: String? = nil
   )
   case assistantMessage(String)
   case assistantMessagePendingTokens
@@ -21,7 +22,10 @@ public enum AgentEvent: Sendable {
     switch self {
     case .toolCallStarted(let name, let summary):
       return "ToolStarted(\(name), \(summary))"
-    case .toolCallFinished(let name, let success, _, let ms, _):
+    case .toolCallFinished(let name, let success, _, let ms, _, let skillName):
+      if let skillName {
+        return "ToolFinished(\(name), skill: \(skillName), success: \(success), \(ms)ms)"
+      }
       return "ToolFinished(\(name), success: \(success), \(ms)ms)"
     case .assistantMessage(let msg):
       return "AssistantMessage(\(msg))"
@@ -338,6 +342,13 @@ public actor AgentLoop {
               && (call.arguments["start_line"] == nil && call.arguments["end_line"] == nil
                 && call.arguments["startLine"] == nil && call.arguments["endLine"] == nil)
 
+            let isSkillRead: String? = {
+              guard call.name == "read" || call.name == "view_file",
+                let rawPath = call.arguments["path"] as? String
+              else { return nil }
+              return SkillRegistry.parseSkillName(from: rawPath)
+            }()
+
             // 若這是該 step 的最後一個 tool call，先發送 token 使用量，
             // 讓 CLI 端可將 token 與這個 tool call 的 ✔ completed 合併成單一行輸出
             let isLastCall = callIndex == calls.indices.last
@@ -353,7 +364,8 @@ public actor AgentLoop {
                 success: result.success,
                 output: result.output,
                 durationMs: ms,
-                isFullRead: isFullRead
+                isFullRead: isFullRead,
+                skillName: isSkillRead
               ))
 
             messages.append(

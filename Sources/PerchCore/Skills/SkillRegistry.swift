@@ -114,6 +114,25 @@ public final class SkillRegistry: @unchecked Sendable {
     }
   }
 
+  /// 從路徑或 `skill://` 虛擬協定中解析技能名稱，若非 `skill://` 則回傳 `nil`。
+  ///
+  /// 支援下列格式：
+  /// - `skill://<name>`
+  /// - `skill://<name>/`
+  /// - `skill://<name>/SKILL.md` (或 `/skill.md`)
+  public static func parseSkillName(from path: String) -> String? {
+    let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard trimmed.lowercased().hasPrefix("skill://") else { return nil }
+    var name = String(trimmed.dropFirst("skill://".count))
+    while name.hasSuffix("/") {
+      name.removeLast()
+    }
+    if name.lowercased().hasSuffix("/skill.md") {
+      name = String(name.dropLast("/skill.md".count))
+    }
+    return name.isEmpty ? nil : name
+  }
+
   private static func scanDirectoryIndices(
     _ directoryURL: URL,
     isProjectScope: Bool,
