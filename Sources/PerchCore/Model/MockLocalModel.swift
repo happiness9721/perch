@@ -85,6 +85,10 @@ public struct MockLocalModel: LLMClient {
       ])
     }
 
+    if prompt.contains("總結") || prompt.contains("summarize") {
+      return .message("前次對話摘要：使用者與助理深入討論了系統架構與關鍵模組實作細節。")
+    }
+
     return .message("收到指令：「\(prompt)」，我是本地測試模型，已確認指令接收完畢。")
   }
 }

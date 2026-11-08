@@ -2,6 +2,8 @@
 "perch.intro" = "Type tasks in natural language. The agent will call sandboxed tools.";
 "perch.commands.header" = "Commands";
 "perch.command.ask" = "Ask about codebase in read-only mode (no file edits)";
+"perch.command.todo" = "Plan a task via grill-me interview (saves to todos db)";
+"perch.command.todoRun" = "Execute a planned todo task by name";
 "perch.command.model" = "View or switch active model (or press Ctrl+P)";
 "perch.command.reasoning" = "Switch reasoning tier (e.g. low, standard, high)";
 "perch.command.skills" = "List all loaded project and global skills";

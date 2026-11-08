@@ -95,6 +95,32 @@ struct AgentLoopTests {
     #expect(await loop.messages.isEmpty)
   }
 
+  @Test("✅ summarizeConversation：有對話時回傳摘要，無非系統訊息時回傳 nil")
+  func testSummarizeConversation() async throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    let loop = AgentLoop(
+      context: context,
+      registry: ToolRegistry.createDefault(),
+      client: MockLocalModel(),
+      systemPrompt: "System instruction"
+    )
+
+    // 空對話（僅有 system prompt）：回傳 nil
+    let emptySummary = try await loop.summarizeConversation()
+    #expect(emptySummary == nil)
+
+    // 進行一輪對話產生 user / assistant 訊息
+    _ = try await loop.runTurn(prompt: "討論 SafePathResolver 重構方針") { _ in }
+    #expect(await loop.messages.count > 1)
+
+    // 進行總結
+    let summary = try await loop.summarizeConversation()
+    #expect(summary != nil)
+    #expect(summary?.contains("前次對話摘要") == true)
+  }
+
   @Test("✅ 參照 Pi 設定預設 maxSteps 為 100 確保長時間自主執行不被中斷")
   func testDefaultMaxStepsIs100() throws {
     let (context, tempURL) = try createTestContext()

@@ -47,6 +47,21 @@ public struct CommandMenuState: Sendable, Equatable {
           insertText: "/ask "
         ),
         PerchCommandItem(
+          name: "/todo",
+          description: "Plan a task via grill-me interview (saves to todos db)",
+          insertText: "/todo "
+        ),
+        PerchCommandItem(
+          name: "/todo run",
+          description: "Execute a planned todo task by name",
+          insertText: "/todo run "
+        ),
+        PerchCommandItem(
+          name: "/todo list",
+          description: "List all planned todo tasks in this workspace",
+          insertText: "/todo list"
+        ),
+        PerchCommandItem(
           name: "/tokens",
           description: "Toggle turn token consumption metrics",
           insertText: "/tokens "
@@ -158,6 +173,21 @@ public struct CommandMenuState: Sendable, Equatable {
           name: "/ask",
           description: "以唯讀模式詢問程式碼庫（不會修改檔案）",
           insertText: "/ask "
+        ),
+        PerchCommandItem(
+          name: "/todo",
+          description: "透過 grill-me 拷問釐清需求並規劃待辦任務（存入 todos db）",
+          insertText: "/todo "
+        ),
+        PerchCommandItem(
+          name: "/todo run",
+          description: "依任務名稱開始執行規劃好的待辦任務",
+          insertText: "/todo run "
+        ),
+        PerchCommandItem(
+          name: "/todo list",
+          description: "列出當前工作區所有規劃完成的待辦任務",
+          insertText: "/todo list"
         ),
         PerchCommandItem(
           name: "/tokens",

@@ -64,6 +64,12 @@ final class InteractiveSession: @unchecked Sendable {
   var sessionDatabase: SessionDatabase = .shared
   var sessionSelectScreen: SessionSelectScreenController? = nil
   var sessionSelectScreenRenderHeight: Int = 0
+  var todoListScreen: TodoListScreenController? = nil
+  var todoListScreenRenderHeight: Int = 0
+  var questionScreen: QuestionScreenController? = nil
+  var questionScreenRenderHeight: Int = 0
+  var questionScreenCursorRowFromTop: Int = 0
+  var activeQuestionContinuation: CheckedContinuation<String, any Error>? = nil
   private let lock = NSLock()
 
   init(
@@ -209,6 +215,9 @@ final class InteractiveSession: @unchecked Sendable {
   func updateExecutionStatus(_ status: String) {
     lock.withLock {
       guard isExecuting else { return }
+      guard questionScreen == nil, settingsScreen == nil, sessionSelectScreen == nil,
+        todoListScreen == nil
+      else { return }
       executionStatus = status
       let curLine = textInput.cursorLine
       let curCol = textInput.cursorCol
@@ -330,6 +339,167 @@ final class InteractiveSession: @unchecked Sendable {
         )
         promptState.isCursorAboveBottomPadding = promptState.remainingBottomPadding > 0
         sessionSelectScreenRenderHeight = 0
+      }
+      print("\u{001B}[?25h", terminator: "")
+      fflush(stdout)
+    }
+  }
+
+  // MARK: - Todo List Screen Management
+
+  func openTodoListScreen() {
+    clearPrompt()
+    print("\u{001B}[?25l", terminator: "")
+    fflush(stdout)
+    todoListScreen = TodoListScreenController(
+      workspacePath: context.workspaceURL.path,
+      database: .shared,
+      language: language
+    )
+    renderTodoListScreen()
+  }
+
+  func closeTodoListScreen() {
+    clearTodoListScreen()
+    todoListScreen = nil
+    renderPrompt()
+  }
+
+  func renderTodoListScreen() {
+    guard let screen = todoListScreen else { return }
+    lock.withLock {
+      let (_, cols) = TerminalWindow.size()
+      let rendered = screen.render(cols: cols)
+      let lines = rendered.components(separatedBy: "\n")
+
+      if todoListScreenRenderHeight > 0 {
+        TerminalWindow.moveCursorUp(todoListScreenRenderHeight)
+        TerminalWindow.moveCursorToColumn(1)
+        TerminalWindow.clearFromCursorToEnd()
+      }
+
+      print(rendered)
+      fflush(stdout)
+      todoListScreenRenderHeight = lines.count
+    }
+  }
+
+  func clearTodoListScreen() {
+    lock.withLock {
+      if todoListScreenRenderHeight > 0 {
+        TerminalWindow.moveCursorUp(todoListScreenRenderHeight)
+        TerminalWindow.moveCursorToColumn(1)
+        TerminalWindow.clearFromCursorToEnd()
+        promptState.remainingBottomPadding = max(
+          promptState.remainingBottomPadding,
+          max(0, todoListScreenRenderHeight - 3)
+        )
+        promptState.isCursorAboveBottomPadding = promptState.remainingBottomPadding > 0
+        todoListScreenRenderHeight = 0
+      }
+      print("\u{001B}[?25h", terminator: "")
+      fflush(stdout)
+    }
+  }
+
+  // MARK: - Question Screen Management
+
+  func openQuestionScreen(
+    question: String,
+    options: [String],
+    isMultiSelect: Bool = false
+  ) async throws -> String {
+    try await withCheckedThrowingContinuation { continuation in
+      clearPrompt()
+      print("\u{001B}[?25l", terminator: "")
+      fflush(stdout)
+      lock.withLock {
+        self.activeQuestionContinuation = continuation
+        self.questionScreen = QuestionScreenController(
+          question: question,
+          options: options,
+          isMultiSelect: isMultiSelect,
+          language: language
+        )
+        self.questionScreenRenderHeight = 0
+        self.questionScreenCursorRowFromTop = 0
+      }
+      renderQuestionScreen()
+    }
+  }
+
+  func closeQuestionScreen(answer: String? = nil, error: (any Error)? = nil) {
+    clearQuestionScreen()
+    let cont = lock.withLock { () -> CheckedContinuation<String, any Error>? in
+      self.questionScreen = nil
+      let c = self.activeQuestionContinuation
+      self.activeQuestionContinuation = nil
+      return c
+    }
+    renderPrompt()
+    if let error {
+      cont?.resume(throwing: error)
+    } else if let answer {
+      cont?.resume(returning: answer)
+    } else {
+      cont?.resume(returning: "Cancelled by user")
+    }
+  }
+
+  func renderQuestionScreen() {
+    guard let screen = questionScreen else { return }
+    lock.withLock {
+      let (_, cols) = TerminalWindow.size()
+      let (rendered, cursorPosition) = screen.renderWithCursor(cols: cols)
+      let lines = rendered.components(separatedBy: "\n")
+      let totalLines = lines.count
+
+      if questionScreenRenderHeight > 0 {
+        if questionScreenCursorRowFromTop > 0 {
+          TerminalWindow.moveCursorUp(questionScreenCursorRowFromTop)
+        }
+        TerminalWindow.moveCursorToColumn(1)
+        TerminalWindow.clearFromCursorToEnd()
+      }
+
+      print(rendered)
+      fflush(stdout)
+      questionScreenRenderHeight = totalLines
+
+      if let cursor = cursorPosition {
+        // 自訂輸入模式：將終端機游標精準移至輸入文字處，並開啟硬體游標，使注音/拼音等輸入法 (IME) 能精確錨定候選字浮動視窗
+        let linesUp = totalLines - cursor.row
+        if linesUp > 0 {
+          TerminalWindow.moveCursorUp(linesUp)
+        }
+        TerminalWindow.moveCursorToColumn(cursor.col)
+        print("\u{001B}[?25h", terminator: "")
+        fflush(stdout)
+        questionScreenCursorRowFromTop = cursor.row
+      } else {
+        // 選單瀏覽模式：隱藏游標，游標停留在最末列以防閃爍
+        print("\u{001B}[?25l", terminator: "")
+        fflush(stdout)
+        questionScreenCursorRowFromTop = totalLines
+      }
+    }
+  }
+
+  func clearQuestionScreen() {
+    lock.withLock {
+      if questionScreenRenderHeight > 0 {
+        if questionScreenCursorRowFromTop > 0 {
+          TerminalWindow.moveCursorUp(questionScreenCursorRowFromTop)
+        }
+        TerminalWindow.moveCursorToColumn(1)
+        TerminalWindow.clearFromCursorToEnd()
+        promptState.remainingBottomPadding = max(
+          promptState.remainingBottomPadding,
+          max(0, questionScreenRenderHeight - 3)
+        )
+        promptState.isCursorAboveBottomPadding = promptState.remainingBottomPadding > 0
+        questionScreenRenderHeight = 0
+        questionScreenCursorRowFromTop = 0
       }
       print("\u{001B}[?25h", terminator: "")
       fflush(stdout)
@@ -602,6 +772,21 @@ final class InteractiveSession: @unchecked Sendable {
     attachedFileContents.removeAll()
     attachedAttachments.removeAll()
     isMediaExpanded = false
+  }
+
+  /// 重置 Session 狀態以開啟全新對話輪次（清除附件、Token 用量計數與 Session 識別碼）
+  func resetSessionState() {
+    clearAttachedFiles()
+    clearPendingBashOutputs()
+    lastToolFullOutput = nil
+    lastToolName = nil
+    lastToolDurationMs = nil
+    isLastOutputExpanded = false
+    cumulativeTokens = TokenUsage()
+    currentContextTokens = 0
+    sessionId = UUID().uuidString
+    sessionTitle = nil
+    isSessionPersisted = false
   }
 
   func addPendingBashOutput(command: String, output: String, exitCode: Int) {

@@ -2,6 +2,8 @@
 "perch.intro" = "以自然語言輸入任務，代理人將呼叫受限沙盒工具執行。";
 "perch.commands.header" = "指令";
 "perch.command.ask" = "以唯讀模式詢問程式碼庫（不會修改檔案）";
+"perch.command.todo" = "透過 grill-me 拷問釐清需求並規劃待辦任務（存入 todos db）";
+"perch.command.todoRun" = "開始執行規劃好的待辦任務";
 "perch.command.model" = "檢視或切換使用中的模型（或按 Ctrl+P）";
 "perch.command.reasoning" = "切換推理層級（例如 low、standard、high）";
 "perch.command.skills" = "列出所有已載入的專案與全域技能";

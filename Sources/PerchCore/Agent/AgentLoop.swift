@@ -74,7 +74,8 @@ public actor AgentLoop {
         allowUnsandboxedExecution: context.allowUnsandboxedExecution,
         useSandboxedBash: context.useSandboxedBash,
         debugLogger: effectiveLogger,
-        skillRegistry: context.skillRegistry
+        skillRegistry: context.skillRegistry,
+        questionHandler: context.questionHandler
       )
     } else {
       self.context = context
@@ -170,11 +171,14 @@ public actor AgentLoop {
         // 構建僅於當前輪次發送給模型的訊息陣列（動態注入模式指引，不污染永久歷程）
         var messagesToSend = messages
         if isReadOnly {
+          let isTodoPlanning = prompt.contains("【TODO PLANNING")
+          let banner =
+            isTodoPlanning
+            ? "【TODO PLANNING MODE: This turn is strictly for requirements gathering and architecture design. Tools are restricted to read, ask_question, and save_todo. DO NOT attempt to write or edit files. You MUST call save_todo once planning is complete.】\n"
+            : "【READ-ONLY ASK MODE: You cannot modify or create files in this turn. Use only read to answer.】\n"
           messagesToSend[userMsgIndex] = ChatMessage(
             role: .user,
-            content:
-              "【READ-ONLY ASK MODE: You cannot modify or create files in this turn. Use only read to answer.】\n"
-              + prompt,
+            content: banner + prompt,
             attachments: messages[userMsgIndex].attachments
           )
         } else if previousTurnWasReadOnly {
@@ -408,6 +412,87 @@ public actor AgentLoop {
     debugLogger?.log(
       "Conversation restored (messages count: \(self.messages.count), tokens: \(cumulativeUsage.totalTokens))"
     )
+  }
+
+  /// 總結目前對話歷史中的關鍵資訊與背景脈絡。
+  /// 若對話中沒有任何非系統訊息（例如全新對話），回傳 nil。
+  /// - Parameter isEnglish: 是否以英文生成總結提示詞。
+  /// - Returns: 模型生成的對話總結文字，或在無非系統對話時為 nil。
+  public func summarizeConversation(isEnglish: Bool = false) async throws -> String? {
+    let nonSystem = messages.filter { $0.role != .system }
+    guard !nonSystem.isEmpty else { return nil }
+
+    debugLogger?.log(
+      "summarizeConversation started, non-system messages count: \(nonSystem.count)")
+
+    var transcript = ""
+    for msg in nonSystem {
+      switch msg.role {
+      case .user:
+        transcript += "User: \(msg.content)\n\n"
+      case .assistant:
+        if !msg.content.isEmpty {
+          transcript += "Assistant: \(msg.content)\n\n"
+        } else if let calls = msg.toolCalls, !calls.isEmpty {
+          let callDesc = calls.map { call in
+            let keys = call.arguments.keys.sorted().joined(separator: ", ")
+            return "\(call.name)(\(keys))"
+          }.joined(separator: "; ")
+          transcript += "Assistant: [Called tools: \(callDesc)]\n\n"
+        }
+      case .tool:
+        let snippet: String
+        if msg.content.count > 300 {
+          snippet = String(msg.content.prefix(300)) + "..."
+        } else {
+          snippet = msg.content
+        }
+        transcript += "Tool: \(snippet)\n\n"
+      case .system:
+        break
+      }
+    }
+
+    let summaryPrompt =
+      isEnglish
+      ? """
+      Please concisely summarize the key context, requirements, architectural decisions, and technical details from the following conversation history. Preserve critical information relevant for subsequent task planning.
+
+      [Conversation History]:
+      \(transcript)
+      """
+      : """
+      請將以下對話歷史精簡總結為結構化的背景脈絡重點。
+      重點應涵蓋：
+      1. 使用者已提出之核心需求與目標
+      2. 已確認的架構設計、技術決策或程式碼改動
+      3. 涉及之主要檔案、模組或介面
+      4. 任何尚未解決的限制條件或邊界細節
+      請保持精準客觀，僅保留對後續任務規劃至關重要的資訊。
+
+      【對話歷史】：
+      \(transcript)
+      """
+
+    do {
+      let response = try await client.generateResponse(
+        messages: [ChatMessage(role: .user, content: summaryPrompt)],
+        tools: []
+      )
+      switch response {
+      case .message(let text):
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        debugLogger?.log("summarizeConversation completed, length: \(trimmed.count)")
+        return trimmed.isEmpty ? nil : trimmed
+      case .toolCalls:
+        return nil
+      }
+    } catch {
+      debugLogger?.log(
+        "summarizeConversation failed with error: \(error.localizedDescription)",
+        category: "error")
+      throw error
+    }
   }
 
   /// 重置對話歷史，僅保留系統提示詞（system prompt）。

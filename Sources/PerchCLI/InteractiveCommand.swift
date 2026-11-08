@@ -10,6 +10,24 @@ import PerchCore
 
 // MARK: - Interactive Mode (REPL)
 
+private final class QuestionCoordinator: @unchecked Sendable {
+  weak var session: InteractiveSession?
+
+  func ask(question: String, options: [String], isMultiSelect: Bool) async throws -> String {
+    guard let session, session.isInteractive else {
+      let chosen =
+        options.first(where: { $0.lowercased().contains("(recommended)") })
+        ?? (options.first ?? "")
+      return chosen
+    }
+    return try await session.openQuestionScreen(
+      question: question,
+      options: options,
+      isMultiSelect: isMultiSelect
+    )
+  }
+}
+
 struct InteractiveCommand: AsyncParsableCommand {
   static let configuration = CommandConfiguration(
     commandName: "interactive",
@@ -35,13 +53,21 @@ struct InteractiveCommand: AsyncParsableCommand {
 
     let debugLogger = DebugLogger(workspaceURL: workspaceURL, isEnabled: isDebugLog)
     let skillRegistry = SkillRegistry(workspaceURL: workspaceURL)
+    let questionCoordinator = QuestionCoordinator()
     let context: ToolContext
     do {
       context = try ToolContext(
         workspaceURL: workspaceURL,
         useSandboxedBash: useSandboxedBash,
         debugLogger: debugLogger,
-        skillRegistry: skillRegistry
+        skillRegistry: skillRegistry,
+        questionHandler: { question, options, isMulti in
+          try await questionCoordinator.ask(
+            question: question,
+            options: options,
+            isMultiSelect: isMulti
+          )
+        }
       )
     } catch {
       PerchTheme.printError("Failed to initialize workspace: \(error)")
@@ -60,6 +86,7 @@ struct InteractiveCommand: AsyncParsableCommand {
       settings: settings,
       language: settings.language
     )
+    questionCoordinator.session = session
 
     let client = ModelRegistry.shared.createClient(
       named: activeModel,
@@ -149,7 +176,8 @@ struct InteractiveCommand: AsyncParsableCommand {
     // 初始化 @ 檔案附加自動補完清單
     session.refreshFileAttachments()
 
-    let registry = ToolRegistry.createDefault(additionalTools: mcpTools)
+    let registry = ToolRegistry.createDefault(
+      additionalTools: ToolRegistry.defaultInteractiveTools + mcpTools)
     let initialLoop = AgentLoop(
       context: context,
       registry: registry,
@@ -231,15 +259,16 @@ struct InteractiveCommand: AsyncParsableCommand {
     @Sendable func executeTurn(
       prompt: String,
       displayPrompt: String? = nil,
-      attachments: [Attachment] = []
+      attachments: [Attachment] = [],
+      isReadOnly: Bool = false
     ) {
-      var isReadOnly = false
+      var readOnlyMode = isReadOnly
       var turnPrompt = prompt
       if turnPrompt.hasPrefix("/ask ") {
-        isReadOnly = true
+        readOnlyMode = true
         turnPrompt = String(turnPrompt.dropFirst(5)).trimmingCharacters(in: .whitespaces)
       } else if turnPrompt.contains("\n使用者提示：\n/ask ") {
-        isReadOnly = true
+        readOnlyMode = true
         turnPrompt = turnPrompt.replacingOccurrences(
           of: "\n使用者提示：\n/ask ", with: "\n使用者提示：\n")
       } else if turnPrompt == "/ask" {
@@ -253,21 +282,30 @@ struct InteractiveCommand: AsyncParsableCommand {
       session.printSubmittedPrompt(displayPrompt ?? prompt, attachments: attachments)
 
       session.isExecuting = true
-      let readOnlyMode = isReadOnly
-      let initialStatus = readOnlyMode ? "Reading workspace (/ask)..." : "Thinking..."
+      let isTodoPlanning = prompt.contains("【TODO PLANNING")
+      let initialStatus: String
+      if isTodoPlanning {
+        initialStatus = "Planning task..."
+      } else if readOnlyMode {
+        initialStatus = "Reading workspace (/ask)..."
+      } else {
+        initialStatus = "Thinking..."
+      }
       session.executionStatus = initialStatus
       session.renderPrompt()
       spinner.start(message: initialStatus)
 
+      let activeReadOnlyMode = readOnlyMode
+      let activePrompt = turnPrompt
       runner.currentTurnTask = Task {
         do {
           _ = try await runner.loop.runTurn(
-            prompt: turnPrompt, isReadOnly: readOnlyMode,
+            prompt: activePrompt, isReadOnly: activeReadOnlyMode,
             attachments: attachments
           ) { event in
             switch event {
             case .modelThinkingStarted:
-              let msg = readOnlyMode ? "Reading workspace (/ask)..." : "Thinking..."
+              let msg = activeReadOnlyMode ? "Reading workspace (/ask)..." : "Thinking..."
               spinner.updateMessage(msg)
 
             case .modelThinkingFinished:
@@ -502,6 +540,53 @@ struct InteractiveCommand: AsyncParsableCommand {
             }
           case .dismiss:
             session.closeSessionSelectScreen()
+          }
+          continue
+        }
+
+        // MARK: - Todo List TUI 互動操作處理
+        if let screen = session.todoListScreen {
+          let action = screen.handleKey(key)
+          switch action {
+          case .continueRunning:
+            session.renderTodoListScreen()
+          case .printPrompt(let name, let prompt):
+            session.clearTodoListScreen()
+            let isEn = (session.language?.lowercased().hasPrefix("en") == true)
+            let header =
+              isEn
+              ? "── Prompt for [\(name)] ──"
+              : "── 待辦任務 [\(name)] 完整提示詞 ──"
+            session.printAbovePrompt("\(header)\n\(prompt)".cyan)
+            session.renderTodoListScreen()
+          case .runTask(let name, let prompt):
+            session.closeTodoListScreen()
+            // 開啟全新 Session 執行任務（同 /new 般清空舊歷程並重設 Session）
+            await runner.loop.resetConversation()
+            session.resetSessionState()
+            let isEn = (session.language?.lowercased().hasPrefix("en") == true)
+            session.printAbovePrompt(
+              isEn
+                ? "  [✔ Started fresh session for Todo task: \(name)]".green
+                : "  [✔ 已開啟全新 Session 執行 Todo 任務：\(name)]".green
+            )
+            executeTurn(prompt: prompt, displayPrompt: "/todo run \(name)", isReadOnly: false)
+          case .dismiss:
+            session.closeTodoListScreen()
+          }
+          continue
+        }
+
+        // MARK: - Question TUI 互動操作處理
+        if let screen = session.questionScreen {
+          let action = screen.handleKey(key)
+          switch action {
+          case .continueRunning:
+            session.renderQuestionScreen()
+          case .answered(let answer):
+            session.closeQuestionScreen(answer: answer)
+          case .dismiss:
+            session.closeQuestionScreen()
           }
           continue
         }
@@ -780,6 +865,12 @@ struct InteractiveCommand: AsyncParsableCommand {
             break replLoop
           case .notCommand:
             break
+          case .executePrompt(let prompt, let displayPrompt, let isReadOnly):
+            session.clearAttachedFiles()
+            session.clearPendingBashOutputs()
+            executeTurn(
+              prompt: prompt, displayPrompt: displayPrompt, attachments: [], isReadOnly: isReadOnly)
+            continue
           }
 
           // 檢查模型視覺能力：若有圖片附件但模型不支援視覺，提示圖片被略過
@@ -873,6 +964,34 @@ struct InteractiveCommand: AsyncParsableCommand {
             }
           }
           continue
+        }
+        if line.hasPrefix("/todo") {
+          let dispatchResult = await SlashCommandDispatcher.dispatch(
+            line,
+            session: session,
+            runner: runner,
+            workspaceURL: workspaceURL,
+            skillRegistry: skillRegistry,
+            agentsContext: agentsContext,
+            basePrompts: basePrompts,
+            mcpManager: mcpManager,
+            mcpResolution: &mcpResolution,
+            mcpStatuses: &mcpStatuses
+          )
+          switch dispatchResult {
+          case .handled:
+            continue
+          case .exit:
+            break
+          case .notCommand:
+            break
+          case .executePrompt(let prompt, let displayPrompt, let isReadOnly):
+            session.clearPendingBashOutputs()
+            executeTurn(
+              prompt: prompt, displayPrompt: displayPrompt, attachments: [], isReadOnly: isReadOnly)
+            await runner.currentTurnTask?.value
+            continue
+          }
         }
         let finalPrompt = session.buildPromptWithAttachments(line)
         let displayPrompt = session.buildPromptWithAttachments(line, forDisplay: true)

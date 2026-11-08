@@ -133,7 +133,8 @@ struct RunCommand: AsyncParsableCommand {
       servers: mcpResolution.trustedServers,
       debugLogger: debugLogger
     )
-    let registry = ToolRegistry.createDefault(additionalTools: mcpTools)
+    let registry = ToolRegistry.createDefault(
+      additionalTools: ToolRegistry.defaultInteractiveTools + mcpTools)
 
     let agentsLoader = AgentsContextLoader(workspaceURL: workspaceURL)
     let agentsContext = agentsLoader.loadContext()

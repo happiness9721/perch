@@ -1,6 +1,8 @@
 import Foundation
 
 public struct ToolContext: Sendable {
+  public typealias QuestionHandler = @Sendable (String, [String], Bool) async throws -> String
+
   public let workspaceURL: URL
   public let pathResolver: SafePathResolver
   public let sandboxProvider: any SandboxProvider
@@ -8,6 +10,7 @@ public struct ToolContext: Sendable {
   public let useSandboxedBash: Bool
   public let debugLogger: DebugLogger?
   public let skillRegistry: SkillRegistry?
+  public let questionHandler: QuestionHandler?
 
   public init(
     workspaceURL: URL,
@@ -15,7 +18,8 @@ public struct ToolContext: Sendable {
     allowUnsandboxedExecution: Bool = false,
     useSandboxedBash: Bool = true,
     debugLogger: DebugLogger? = nil,
-    skillRegistry: SkillRegistry? = nil
+    skillRegistry: SkillRegistry? = nil,
+    questionHandler: QuestionHandler? = nil
   ) throws {
     let standardized = workspaceURL.standardizedFileURL.resolvingSymlinksInPath()
     let path = standardized.path
@@ -116,6 +120,7 @@ public struct ToolContext: Sendable {
     self.useSandboxedBash = useSandboxedBash
     self.debugLogger = debugLogger
     self.skillRegistry = skillRegistry
+    self.questionHandler = questionHandler
   }
 
   public init(
@@ -125,7 +130,8 @@ public struct ToolContext: Sendable {
     allowUnsandboxedExecution: Bool,
     useSandboxedBash: Bool = true,
     debugLogger: DebugLogger? = nil,
-    skillRegistry: SkillRegistry? = nil
+    skillRegistry: SkillRegistry? = nil,
+    questionHandler: QuestionHandler? = nil
   ) {
     self.workspaceURL = workspaceURL
     self.pathResolver = pathResolver
@@ -134,5 +140,6 @@ public struct ToolContext: Sendable {
     self.useSandboxedBash = useSandboxedBash
     self.debugLogger = debugLogger
     self.skillRegistry = skillRegistry
+    self.questionHandler = questionHandler
   }
 }
