@@ -1218,4 +1218,140 @@ struct PerchThemeBottomAnchorTests {
     #expect(term.line(atRow: 7).hasPrefix("────"))
     #expect(term.line(atRow: 8) == "> ")
   }
+
+  // MARK: - 任務執行中 (executionStatus != nil) 子選單功能測試
+
+  @Test("✅ 任務執行中 (executionStatus != nil) 輸入 '/' 仍可正常顯示並導覽指令子選單")
+  func testSubmenuVisibleAndNavigableDuringExecution() {
+    let rows = 24
+    let cols = 80
+    var state = PromptRenderState()
+    var term = VirtualTerminal(rows: rows, cols: cols)
+
+    var menu = CommandMenuState()
+
+    // 1. 任務執行中，尚未輸入指令，僅顯示 Thinking... 與輸入框
+    term.write(
+      PerchTheme.buildPromptRenderSequence(
+        rows: rows,
+        cols: cols,
+        inputLines: [""],
+        cursorLine: 0,
+        cursorCol: 0,
+        modelName: "gpt-4o",
+        reasoningTier: "medium",
+        commandMenu: menu,
+        executionStatus: "Thinking...",
+        state: &state
+      ))
+
+    let initialScreen = (1...rows).map { term.line(atRow: $0) }.joined(separator: "\n")
+    #expect(initialScreen.contains("Thinking..."))
+    #expect(initialScreen.contains("> "))
+    #expect(initialScreen.contains("[Running] Pre-type your next prompt"))
+
+    // 2. 任務執行中，使用者輸入 "/" 觸發指令選單
+    menu.update(query: "/", cursorCol: 1)
+    #expect(menu.isVisible)
+
+    term.write(
+      PerchTheme.buildPromptRenderSequence(
+        rows: rows,
+        cols: cols,
+        inputLines: ["/"],
+        cursorLine: 0,
+        cursorCol: 1,
+        modelName: "gpt-4o",
+        reasoningTier: "medium",
+        commandMenu: menu,
+        executionStatus: "Thinking...",
+        state: &state
+      ))
+
+    // 驗證上方仍有 Thinking... 狀態行
+    let allScreen = (1...rows).map { term.line(atRow: $0) }.joined(separator: "\n")
+    #expect(allScreen.contains("Thinking..."))
+    #expect(allScreen.contains("Commands (Tab to complete, ↑↓ to navigate)"))
+    #expect(allScreen.contains("/model"))
+    #expect(allScreen.contains("[Running] Pre-type your next prompt"))
+
+    // 3. 任務執行中，使用者按方向鍵向下選取第二個項目 (/reasoning)
+    menu.selectNext()
+    #expect(menu.selectedIndex == 1)
+    #expect(menu.selectedCommand?.name == "/reasoning")
+
+    term.write(
+      PerchTheme.buildPromptRenderSequence(
+        rows: rows,
+        cols: cols,
+        inputLines: ["/"],
+        cursorLine: 0,
+        cursorCol: 1,
+        modelName: "gpt-4o",
+        reasoningTier: "medium",
+        commandMenu: menu,
+        executionStatus: "Thinking...",
+        state: &state
+      ))
+
+    let updatedScreen = (1...rows).map { term.line(atRow: $0) }.joined(separator: "\n")
+    #expect(updatedScreen.contains("/reasoning"))
+
+    // 4. 使用者按 Escape 隱藏子選單，輸入框恢復無選單高度，但仍保持執行狀態
+    menu.hide()
+    #expect(!menu.isVisible)
+
+    term.write(
+      PerchTheme.buildPromptRenderSequence(
+        rows: rows,
+        cols: cols,
+        inputLines: ["/"],
+        cursorLine: 0,
+        cursorCol: 1,
+        modelName: "gpt-4o",
+        reasoningTier: "medium",
+        commandMenu: menu,
+        executionStatus: "Thinking...",
+        state: &state
+      ))
+
+    let closedScreen = (1...rows).map { term.line(atRow: $0) }.joined(separator: "\n")
+    #expect(closedScreen.contains("Thinking..."))
+    #expect(!closedScreen.contains("Commands (Tab to complete"))
+    #expect(closedScreen.contains("[Running] Pre-type your next prompt"))
+  }
+
+  @Test("✅ 任務執行中 (executionStatus != nil) 輸入 '@' 仍可正常顯示檔案自動補完選單")
+  func testFileSubmenuVisibleDuringExecution() {
+    let rows = 24
+    let cols = 80
+    var state = PromptRenderState()
+    var term = VirtualTerminal(rows: rows, cols: cols)
+
+    var menu = CommandMenuState()
+    menu.setFileItems(["README.md", "Package.swift"])
+    menu.update(query: "@", cursorCol: 1)
+    #expect(menu.isVisible)
+    #expect(menu.activeTrigger == .file)
+
+    term.write(
+      PerchTheme.buildPromptRenderSequence(
+        rows: rows,
+        cols: cols,
+        inputLines: ["@"],
+        cursorLine: 0,
+        cursorCol: 1,
+        modelName: "gpt-4o",
+        reasoningTier: "medium",
+        commandMenu: menu,
+        executionStatus: "Thinking...",
+        state: &state
+      ))
+
+    let screen = (1...rows).map { term.line(atRow: $0) }.joined(separator: "\n")
+    #expect(screen.contains("Thinking..."))
+    #expect(screen.contains("README.md"))
+    #expect(screen.contains("Package.swift"))
+    #expect(screen.contains("[Running] Pre-type your next prompt"))
+  }
 }

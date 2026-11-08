@@ -398,14 +398,9 @@ public enum PerchTheme {
     let topHeight = topLines.count
 
     // Format Submenu Lines (Below the Lower Separator, borderless)
-    let submenuLines: [String]
-    if executionStatus == nil {
-      let rawMenuLines = commandMenu.map { renderCommandMenu(menu: $0, maxCols: cols) } ?? []
-      let maxMenuLines = max(0, rows - 7)
-      submenuLines = Array(rawMenuLines.prefix(maxMenuLines))
-    } else {
-      submenuLines = []
-    }
+    let rawMenuLines = commandMenu.map { renderCommandMenu(menu: $0, maxCols: cols) } ?? []
+    let maxMenuLines = max(0, rows - 7)
+    let submenuLines = Array(rawMenuLines.prefix(maxMenuLines))
     let bottomMenuHeight = submenuLines.count
 
     // 固定底部：根據終端機高度，確保輸入框與狀態列永遠錨定於畫面最下方

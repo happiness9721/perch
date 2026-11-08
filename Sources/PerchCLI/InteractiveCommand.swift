@@ -602,12 +602,12 @@ struct InteractiveCommand: AsyncParsableCommand {
         switch key {
         case .char(let ch):
           session.textInput.insertCharacter(ch)
-          if !session.isExecuting {
+          session.commandMenu.update(
+            query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
+          if session.commandMenu.activeTrigger == .file {
+            session.refreshFileAttachments()
             session.commandMenu.update(
               query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
-            if session.commandMenu.activeTrigger == .file {
-              session.refreshFileAttachments()
-            }
           }
           session.renderPrompt()
 
@@ -622,18 +622,20 @@ struct InteractiveCommand: AsyncParsableCommand {
             session.renderPrompt()
           } else {
             session.textInput.insertText(text)
-            if !session.isExecuting {
+            session.commandMenu.update(
+              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
+            if session.commandMenu.activeTrigger == .file {
+              session.refreshFileAttachments()
               session.commandMenu.update(
                 query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
-              if session.commandMenu.activeTrigger == .file {
-                session.refreshFileAttachments()
-              }
             }
             session.renderPrompt()
           }
 
         case .newline:
           session.textInput.insertNewline()
+          session.commandMenu.update(
+            query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
           session.renderPrompt()
 
         case .backspace:
@@ -642,7 +644,10 @@ struct InteractiveCommand: AsyncParsableCommand {
             session.renderPrompt()
           } else {
             session.textInput.deleteBackward()
-            if !session.isExecuting {
+            session.commandMenu.update(
+              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
+            if session.commandMenu.activeTrigger == .file {
+              session.refreshFileAttachments()
               session.commandMenu.update(
                 query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
             }
@@ -650,7 +655,7 @@ struct InteractiveCommand: AsyncParsableCommand {
           }
 
         case .tab:
-          if !session.isExecuting, session.commandMenu.isVisible,
+          if session.commandMenu.isVisible,
             let selected = session.commandMenu.selectedCommand
           {
             let (newLine, newCol) = session.commandMenu.applyCompletion(
@@ -665,7 +670,7 @@ struct InteractiveCommand: AsyncParsableCommand {
           }
 
         case .up:
-          if !session.isExecuting, session.commandMenu.isVisible {
+          if session.commandMenu.isVisible {
             session.commandMenu.selectPrevious()
             session.renderPrompt()
           } else if session.textInput.cursorLine == 0 {
@@ -679,7 +684,7 @@ struct InteractiveCommand: AsyncParsableCommand {
           }
 
         case .down:
-          if !session.isExecuting, session.commandMenu.isVisible {
+          if session.commandMenu.isVisible {
             session.commandMenu.selectNext()
             session.renderPrompt()
           } else if session.textInput.cursorLine == session.textInput.lineCount - 1 {
@@ -694,34 +699,26 @@ struct InteractiveCommand: AsyncParsableCommand {
 
         case .left:
           session.textInput.moveCursorLeft()
-          if !session.isExecuting {
-            session.commandMenu.update(
-              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
-          }
+          session.commandMenu.update(
+            query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
           session.renderPrompt()
 
         case .right:
           session.textInput.moveCursorRight()
-          if !session.isExecuting {
-            session.commandMenu.update(
-              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
-          }
+          session.commandMenu.update(
+            query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
           session.renderPrompt()
 
         case .home:
           session.textInput.moveCursorHome()
-          if !session.isExecuting {
-            session.commandMenu.update(
-              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
-          }
+          session.commandMenu.update(
+            query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
           session.renderPrompt()
 
         case .end:
           session.textInput.moveCursorEnd()
-          if !session.isExecuting {
-            session.commandMenu.update(
-              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
-          }
+          session.commandMenu.update(
+            query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
           session.renderPrompt()
 
         case .escape:
@@ -745,6 +742,7 @@ struct InteractiveCommand: AsyncParsableCommand {
             spinner.stop()
             session.isExecuting = false
             session.executionStatus = nil
+            session.commandMenu.hide()
             session.printAbovePrompt("✖ Task interrupted by user".red)
           } else if !session.textInput.isEmpty {
             session.textInput.clear()
@@ -763,18 +761,14 @@ struct InteractiveCommand: AsyncParsableCommand {
 
         case .ctrlU:
           session.textInput.deleteCurrentLine()
-          if !session.isExecuting {
-            session.commandMenu.update(
-              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
-          }
+          session.commandMenu.update(
+            query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
           session.renderPrompt()
 
         case .ctrlW:
           session.textInput.deleteWordBackward()
-          if !session.isExecuting {
-            session.commandMenu.update(
-              query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
-          }
+          session.commandMenu.update(
+            query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
           session.renderPrompt()
 
         case .ctrlA:
@@ -814,14 +808,6 @@ struct InteractiveCommand: AsyncParsableCommand {
           }
           guard !submitted.isEmpty else { continue }
 
-          if session.isExecuting {
-            session.recordInput(submitted)
-            session.queuedPrompt = submitted
-            session.textInput.clear()
-            session.printAbovePrompt("  [Queued next prompt: \(submitted)]".dim.cyan)
-            continue
-          }
-
           if session.commandMenu.isVisible, let selected = session.commandMenu.selectedCommand {
             if submitted == "/" || submitted == "/model" || submitted == "/tracing"
               || submitted == "/tokens" || submitted == "/reasoning"
@@ -852,6 +838,13 @@ struct InteractiveCommand: AsyncParsableCommand {
             session.printAbovePrompt(
               "  [附加檔案：\(newlyAttached.joined(separator: ", "))]".cyan)
             session.renderPrompt()
+          }
+
+          if session.isExecuting {
+            session.queuedPrompt = submitted
+            session.printAbovePrompt("  [Queued next prompt: \(submitted)]".dim.cyan)
+            session.renderPrompt()
+            continue
           }
 
           let dispatchResult = await SlashCommandDispatcher.dispatch(
