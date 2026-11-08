@@ -234,4 +234,59 @@ struct QuestionScreenTests {
     #expect(!withCursorRendered.isEmpty)
     #expect(!withCursorRendered.hasSuffix("\n"), "QuestionScreen renderWithCursor 輸出不應以換行結尾")
   }
+
+  @Test("✅ 當 allowCustomInput 為 false 時，不提供自行輸入選項且導覽僅限於既定選項")
+  func testDisabledCustomInputOptionsCountAndNavigation() {
+    let screen = QuestionScreenController(
+      question: "請選擇要登入的模型供應商 (Provider)：",
+      options: ["nvidia", "取消"],
+      allowCustomInput: false
+    )
+
+    #expect(screen.totalOptionsCount == 2)
+    #expect(screen.customOptionIndex == nil)
+    #expect(screen.effectiveAllowCustomInput == false)
+    #expect(screen.selectedIndex == 0)
+
+    // 向下移動至「取消」
+    _ = screen.handleKey(.down)
+    #expect(screen.selectedIndex == 1)
+
+    // 再次向下移動循環回到「nvidia」（不進入自行輸入選項）
+    _ = screen.handleKey(.down)
+    #expect(screen.selectedIndex == 0)
+
+    // 向上移動循環至「取消」
+    _ = screen.handleKey(.up)
+    #expect(screen.selectedIndex == 1)
+
+    // 按下超出範圍的數字鍵（例如 3）維持當前狀態
+    _ = screen.handleKey(.char("3"))
+    #expect(screen.selectedIndex == 1)
+    #expect(screen.isCustomInputMode == false)
+
+    // 按下數字鍵 1 直接選取 nvidia
+    let action1 = screen.handleKey(.char("1"))
+    #expect(action1 == .answered("nvidia"))
+
+    // 按下數字鍵 2 直接選取 取消
+    let action2 = screen.handleKey(.char("2"))
+    #expect(action2 == .answered("取消"))
+  }
+
+  @Test("✅ 當 allowCustomInput 為 false 時，渲染輸出不包含自行輸入選項與標籤")
+  func testDisabledCustomInputRenderOutput() {
+    let screen = QuestionScreenController(
+      question: "請選擇要登入的模型供應商 (Provider)：",
+      options: ["nvidia", "取消"],
+      allowCustomInput: false
+    )
+
+    let rendered = screen.render(cols: 80)
+    #expect(rendered.contains("1. nvidia"))
+    #expect(rendered.contains("2. 取消"))
+    #expect(!rendered.contains("3."))
+    #expect(!rendered.contains("自行輸入"))
+    #expect(rendered.contains("1-2"))
+  }
 }

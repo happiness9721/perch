@@ -7,15 +7,30 @@ import Testing
 @Suite("SettingsScreen TUI 互動操作測試 (SettingsScreenTests)")
 struct SettingsScreenTests {
 
-  @Test("✅ 初始化狀態正確包含 8 項標準設定且未處於確認儲存狀態")
+  @Test("✅ 初始化狀態正確包含 9 項標準設定且未處於確認儲存狀態")
   func testInitialState() {
     let settings = AgentSettings()
     let controller = SettingsScreenController(settings: settings)
 
-    #expect(controller.items.count == 8)
+    #expect(controller.items.count == 9)
     #expect(controller.selectedIndex == 0)
     #expect(controller.isConfirmingSave == false)
+    #expect(controller.items.map(\.key) == SettingsScreenController.standardItemKeys)
     #expect(controller.items.map(\.key) == AgentSettings.propertyOrder)
+  }
+
+  @Test("✅ enabledModels 正確過濾 defaultModel 可選之候選模型清單")
+  func testEnabledModelsFilterCandidates() {
+    var settings = AgentSettings()
+    settings.enabledModels = ["custom-model-a", "custom-model-b"]
+    let controller = SettingsScreenController(settings: settings)
+
+    let defaultModelItem = controller.items.first { $0.key == "defaultModel" }
+    #expect(defaultModelItem != nil)
+    let candidates = (defaultModelItem?.candidates as? [String]) ?? []
+    #expect(candidates.contains("custom-model-a"))
+    #expect(candidates.contains("custom-model-b"))
+    #expect(!candidates.contains("mock-local"))
   }
 
   @Test("✅ 上下鍵（↑ / ↓）切換要修改的參數並支援循環")
@@ -39,7 +54,7 @@ struct SettingsScreenTests {
     _ = controller.handleKey(.up)
     #expect(controller.selectedIndex == 0)
     _ = controller.handleKey(.up)
-    #expect(controller.selectedIndex == 7)
+    #expect(controller.selectedIndex == 8)
 
     // 在底部向下循環至首項
     _ = controller.handleKey(.down)
@@ -50,8 +65,9 @@ struct SettingsScreenTests {
   func testLeftRightDirectAdjustment() {
     let controller = SettingsScreenController(settings: AgentSettings())
 
-    // 移動到項目 4 (enableTracing)
-    controller.selectedIndex = 3
+    // 移動到 enableTracing 項目
+    let tracingIdx = controller.items.firstIndex(where: { $0.key == "enableTracing" }) ?? 4
+    controller.selectedIndex = tracingIdx
     #expect(controller.settings.enableTracing == nil)
 
     // 左右鍵直接調整布林值
@@ -64,8 +80,9 @@ struct SettingsScreenTests {
     _ = controller.handleKey(.left)
     #expect(controller.settings.enableTracing == true)
 
-    // 移動到項目 3 (reasoningTier)
-    controller.selectedIndex = 2
+    // 移動到 reasoningTier 項目
+    let reasoningIdx = controller.items.firstIndex(where: { $0.key == "reasoningTier" }) ?? 3
+    controller.selectedIndex = reasoningIdx
     #expect(controller.settings.reasoningTier == nil)
 
     _ = controller.handleKey(.right)
@@ -90,8 +107,9 @@ struct SettingsScreenTests {
     _ = controller.handleKey(.backspace)
     #expect(controller.settings.defaultModel == nil)
 
-    // 項目 8: enableSandboxedBash
-    controller.selectedIndex = 7
+    // enableSandboxedBash 項目
+    let bashIdx = controller.items.firstIndex(where: { $0.key == "enableSandboxedBash" }) ?? 8
+    controller.selectedIndex = bashIdx
     #expect(controller.settings.enableSandboxedBash == false)
 
     _ = controller.handleKey(.backspace)
@@ -102,6 +120,72 @@ struct SettingsScreenTests {
     #expect(output.contains("true (預設)"))
     let expectedDefaultModel = ModelRegistry.shared.loadedModels.first?.id ?? "mock-local"
     #expect(output.contains("\(expectedDefaultModel) (預設)"))
+  }
+
+  @Test("✅ 模型勾選選單：Space 切換勾選、A 全選/反選、Enter 儲存並更新 defaultModel 候選")
+  func testModelChecklistSpaceToggleAndEnterSave() {
+    let controller = SettingsScreenController(settings: AgentSettings())
+
+    // 移動至 enabledModels 項目並開啟清單
+    let enabledModelsIdx = controller.items.firstIndex(where: { $0.key == "enabledModels" }) ?? 1
+    controller.selectedIndex = enabledModelsIdx
+
+    // 按下 Space 開啟清單
+    _ = controller.handleKey(.char(" "))
+    #expect(controller.isEditingEnabledModels == true)
+    #expect(!controller.modelChecklistItems.isEmpty)
+
+    // 渲染清單確認包含指示與勾選框
+    let checklistRender = controller.render(cols: 80)
+    #expect(checklistRender.contains("Enabled Models") || checklistRender.contains("已啟用模型"))
+    #expect(checklistRender.contains("[✔]"))
+
+    // 清空勾選（按 A 全反選）
+    _ = controller.handleKey(.char("a"))
+    #expect(controller.checkedModelIds.isEmpty)
+
+    // 在項目 0 按 Space 勾選
+    controller.modelChecklistIndex = 0
+    _ = controller.handleKey(.char(" "))
+    let firstModelId = controller.modelChecklistItems[0].id
+    #expect(controller.checkedModelIds.contains(firstModelId))
+
+    // 再次按 Space 取消勾選
+    _ = controller.handleKey(.char(" "))
+    #expect(!controller.checkedModelIds.contains(firstModelId))
+
+    // 重新勾選第 0 個模型
+    _ = controller.handleKey(.char(" "))
+    #expect(controller.checkedModelIds.contains(firstModelId))
+
+    // 按下 Enter 儲存勾選變更
+    _ = controller.handleKey(.enter)
+    #expect(controller.isEditingEnabledModels == false)
+    #expect(controller.settings.enabledModels == [firstModelId])
+
+    // 確認 defaultModel 的可選名單即時同步更新為僅包含勾選的模型
+    let defaultModelItem = controller.items.first { $0.key == "defaultModel" }
+    let candidates = (defaultModelItem?.candidates as? [String]) ?? []
+    #expect(candidates == [firstModelId])
+  }
+
+  @Test("✅ 模型勾選選單：Esc 取消時不儲存變更")
+  func testModelChecklistEscapeCancelsChanges() {
+    var settings = AgentSettings()
+    settings.enabledModels = ["mock-local"]
+    let controller = SettingsScreenController(settings: settings)
+
+    controller.openModelChecklist()
+    #expect(controller.isEditingEnabledModels == true)
+
+    // 清空所有勾選
+    _ = controller.handleKey(.char("a"))
+
+    // 按 Esc 放棄返回
+    _ = controller.handleKey(.escape)
+    #expect(controller.isEditingEnabledModels == false)
+    // 設定保持原本值
+    #expect(controller.settings.enabledModels == ["mock-local"])
   }
 
   @Test("✅ 畫面無冗餘預設值欄位，單一數值欄位清楚呈現目前值與預設值")
@@ -191,8 +275,9 @@ struct SettingsScreenTests {
     #expect(outputZh.contains("預設模型"))
     #expect(outputZh.contains("(預設)"))
 
-    // 切換至項目 2 (language) 並調整為 "en"
-    controller.selectedIndex = 1
+    // 切換至項目 (language) 並調整為 "en"
+    let langIdx = controller.items.firstIndex(where: { $0.key == "language" }) ?? 2
+    controller.selectedIndex = langIdx
     _ = controller.handleKey(.right)  // 從 zh-TW 調整為 en
     #expect(controller.settings.language == "en")
 

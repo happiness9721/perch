@@ -101,7 +101,21 @@ struct RunCommand: AsyncParsableCommand {
     let showTokens = common.tokens || (settings.showTokenUsage == true)
     let showCompletionSound = settings.enableTaskCompletionSound == true
     let useSandboxedBash = settings.enableSandboxedBash != false
-    let activeModel = common.model ?? settings.defaultModel ?? "mock-local"
+    let defaultCandidate: String?
+    if let defaultModel = settings.defaultModel {
+      if let enabled = settings.enabledModels, !enabled.isEmpty {
+        if enabled.contains(where: { $0.caseInsensitiveCompare(defaultModel) == .orderedSame }) {
+          defaultCandidate = defaultModel
+        } else {
+          defaultCandidate = enabled.first
+        }
+      } else {
+        defaultCandidate = defaultModel
+      }
+    } else {
+      defaultCandidate = settings.enabledModels?.first
+    }
+    let activeModel = common.model ?? defaultCandidate ?? "mock-local"
 
     let traceLogger = TraceLogger(workspaceURL: workspaceURL, isEnabled: isTracing)
     let debugLogger = DebugLogger(workspaceURL: workspaceURL, isEnabled: isDebugLog)

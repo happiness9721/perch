@@ -167,6 +167,7 @@ struct AgentSettingsTests {
   func testPropertyOrderExact() {
     let expected = [
       "defaultModel",
+      "enabledModels",
       "language",
       "reasoningTier",
       "enableTracing",
@@ -178,10 +179,39 @@ struct AgentSettingsTests {
     #expect(AgentSettings.propertyOrder == expected)
   }
 
+  @Test("✅ 正確解析 enabledModels 陣列與別名 allowedModels")
+  func testParseEnabledModels() throws {
+    let jsonArray = """
+      {
+        "defaultModel": "nvidia/nemotron",
+        "enabledModels": [
+          "nvidia/nemotron",
+          "meta/llama-3.1-70b-instruct"
+        ]
+      }
+      """
+    let settings1 = AgentSettings.parse(data: Data(jsonArray.utf8))
+    #expect(
+      settings1?.enabledModels == [
+        "nvidia/nemotron",
+        "meta/llama-3.1-70b-instruct",
+      ])
+
+    // 別名 allowedModels 與逗號分隔字串
+    let jsonAlias = """
+      {
+        "allowedModels": "model-a, model-b ; model-c"
+      }
+      """
+    let settings2 = AgentSettings.parse(data: Data(jsonAlias.utf8))
+    #expect(settings2?.enabledModels == ["model-a", "model-b", "model-c"])
+  }
+
   @Test("✅ toJSONString 序列化嚴格按照程式碼屬性排序，且未設定之欄位予以排除")
   func testToJSONStringOrderedKeysAndOmitNil() {
     var settings = AgentSettings()
     settings.defaultModel = "nvidia/nemotron"
+    settings.enabledModels = ["nvidia/nemotron", "meta/llama-3.1"]
     settings.language = "zh-TW"
     settings.enableSandboxedBash = false
 
@@ -189,6 +219,7 @@ struct AgentSettingsTests {
 
     // 確認有設定的欄位存在
     #expect(jsonStr.contains("\"defaultModel\": \"nvidia/nemotron\""))
+    #expect(jsonStr.contains("\"enabledModels\": [\"nvidia/nemotron\", \"meta/llama-3.1\"]"))
     #expect(jsonStr.contains("\"language\": \"zh-TW\""))
     #expect(jsonStr.contains("\"enableSandboxedBash\": false"))
 
@@ -199,12 +230,14 @@ struct AgentSettingsTests {
     #expect(!jsonStr.contains("enableTaskCompletionSound"))
     #expect(!jsonStr.contains("enableDebugLog"))
 
-    // 確認順序嚴格符合：defaultModel 在 language 之前，language 在 enableSandboxedBash 之前
+    // 確認順序嚴格符合：defaultModel 在 enabledModels 之前，enabledModels 在 language 之前，language 在 enableSandboxedBash 之前
     let rangeModel = try! #require(jsonStr.range(of: "defaultModel"))
+    let rangeEnabled = try! #require(jsonStr.range(of: "enabledModels"))
     let rangeLang = try! #require(jsonStr.range(of: "language"))
     let rangeBash = try! #require(jsonStr.range(of: "enableSandboxedBash"))
 
-    #expect(rangeModel.lowerBound < rangeLang.lowerBound)
+    #expect(rangeModel.lowerBound < rangeEnabled.lowerBound)
+    #expect(rangeEnabled.lowerBound < rangeLang.lowerBound)
     #expect(rangeLang.lowerBound < rangeBash.lowerBound)
   }
 
@@ -226,6 +259,16 @@ struct AgentSettingsTests {
     // 依名稱設定
     settings.setValue("zh-TW", forKey: "language")
     #expect(settings.language == "zh-TW")
+
+    // 設定 enabledModels
+    settings.setValue(["model-x", "model-y"], forKey: "enabledModels")
+    #expect(settings.enabledModels == ["model-x", "model-y"])
+
+    settings.setValue("model-1, model-2", forKey: "allowedModels")
+    #expect(settings.enabledModels == ["model-1", "model-2"])
+
+    settings.setValue("unset", forKey: "enabledModels")
+    #expect(settings.enabledModels == nil)
 
     // 依別名設定布林值
     settings.setValue("false", forKey: "sandbox")

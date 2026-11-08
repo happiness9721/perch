@@ -278,6 +278,14 @@ struct SettingsCommandHandler: SlashCommandHandler {
       return .handled
     }
 
+    let lowerInput = input.lowercased()
+    if lowerInput == "/settings models" || lowerInput == "/settings model"
+      || lowerInput == "/settings enabledmodels" || lowerInput == "/settings enabled"
+    {
+      session.openSettingsScreen(editingModels: true)
+      return .handled
+    }
+
     let arg = String(input.dropFirst(10)).trimmingCharacters(in: .whitespacesAndNewlines)
     let result = SettingsMenuFormatter.handleInput(arg, settings: &session.settings)
     switch result {
@@ -316,6 +324,344 @@ struct SettingsCommandHandler: SlashCommandHandler {
   }
 }
 
+/// `/login` 供應商驗證與模型載入處理器
+struct LoginCommandHandler: SlashCommandHandler {
+  enum LoginError: LocalizedError {
+    case invalidApiKey
+    case networkError(String)
+    case apiError(statusCode: Int, message: String)
+    case fileWriteFailed(String)
+    case emptyApiKey
+
+    func userMessage(language: String? = nil) -> String {
+      switch self {
+      case .invalidApiKey:
+        return LocalizedString.localized("login.error.invalidKey", language: language)
+      case .networkError(let details):
+        return LocalizedString.format("login.error.network", language: language, details)
+      case .apiError(let statusCode, let message):
+        return LocalizedString.format("login.error.api", language: language, statusCode, message)
+      case .fileWriteFailed(let details):
+        return LocalizedString.format("login.error.fileWrite", language: language, details)
+      case .emptyApiKey:
+        return LocalizedString.localized("login.key.empty", language: language)
+      }
+    }
+  }
+
+  func canHandle(_ input: String) -> Bool {
+    input == "/login" || input.hasPrefix("/login ")
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+    let lang = session.language
+
+    let rawArg = String(input.dropFirst(6)).trimmingCharacters(in: .whitespacesAndNewlines)
+    let parts = rawArg.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
+
+    var parsedProvider: String? = nil
+    var parsedApiKey: String? = nil
+
+    if parts.count >= 2 {
+      parsedProvider = parts[0]
+      parsedApiKey = parts[1]
+    } else if parts.count == 1 {
+      if parts[0].lowercased() == "nvidia" {
+        parsedProvider = "nvidia"
+      } else if parts[0].hasPrefix("nvapi-") {
+        parsedProvider = "nvidia"
+        parsedApiKey = parts[0]
+      } else {
+        parsedProvider = parts[0]
+      }
+    }
+
+    // 若指令中已直接提供 API Key
+    if let apiKey = parsedApiKey {
+      let targetProvider = parsedProvider ?? "nvidia"
+      do {
+        let count = try await Self.performLogin(provider: targetProvider, apiKey: apiKey)
+        let successMsg = "  ✔ " + LocalizedString.format("login.success", language: lang, count)
+        session.printAbovePrompt(successMsg.green)
+        Self.updateModelMenu(session: session)
+      } catch let error as LoginError {
+        session.printAbovePrompt("  ✖ \(error.userMessage(language: lang))".red)
+      } catch {
+        session.printAbovePrompt("  ✖ \(error.localizedDescription)".red)
+      }
+      return .handled
+    }
+
+    // 互動模式下開展非同步提問流程
+    if session.isInteractive {
+      Task {
+        do {
+          var selectedProvider = parsedProvider
+          if selectedProvider == nil {
+            let promptQuestion = LocalizedString.localized("login.provider.select", language: lang)
+            let cancelLabel = LocalizedString.localized("login.provider.cancel", language: lang)
+            let answer: String
+            if let handler = session.context.questionHandler, !session.isInteractive {
+              answer = try await handler(promptQuestion, ["nvidia", cancelLabel], false)
+            } else {
+              answer = try await session.openQuestionScreen(
+                question: promptQuestion,
+                options: ["nvidia", cancelLabel],
+                isMultiSelect: false,
+                allowCustomInput: false
+              )
+            }
+
+            let trimmedAnswer = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedAnswer == cancelLabel || trimmedAnswer == "Cancelled by user"
+              || trimmedAnswer.isEmpty
+            {
+              return
+            }
+            selectedProvider = trimmedAnswer
+          }
+
+          guard let provider = selectedProvider, provider.lowercased() == "nvidia" else {
+            return
+          }
+
+          let keyQuestion = LocalizedString.localized("login.key.prompt", language: lang)
+          let keyAnswer = try await session.openQuestionScreen(
+            question: keyQuestion,
+            options: [],
+            isMultiSelect: false,
+            isMasked: true
+          )
+
+          let trimmedKey = keyAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
+          if trimmedKey == "Cancelled by user" {
+            return
+          }
+          guard !trimmedKey.isEmpty else {
+            let emptyMsg = "  ✖ " + LocalizedString.localized("login.key.empty", language: lang)
+            session.printAbovePrompt(emptyMsg.red)
+            session.renderPrompt()
+            return
+          }
+
+          let count = try await Self.performLogin(provider: provider, apiKey: trimmedKey)
+          let successMsg = "  ✔ " + LocalizedString.format("login.success", language: lang, count)
+          session.printAbovePrompt(successMsg.green)
+          Self.updateModelMenu(session: session)
+          session.renderPrompt()
+        } catch let error as LoginError {
+          session.printAbovePrompt("  ✖ \(error.userMessage(language: lang))".red)
+          session.renderPrompt()
+        } catch {
+          session.printAbovePrompt("  ✖ \(error.localizedDescription)".red)
+          session.renderPrompt()
+        }
+      }
+      return .handled
+    }
+
+    // 非互動模式且未帶參數時顯示用法
+    let usageMsg = "  " + LocalizedString.localized("login.usage", language: lang)
+    session.printAbovePrompt(usageMsg.yellow)
+    return .handled
+  }
+
+  // MARK: - Login Business Logic
+
+  @discardableResult
+  static func performLogin(
+    provider: String = "nvidia",
+    apiKey: String,
+    homeURL: URL = FileManager.default.homeDirectoryForCurrentUser,
+    session: URLSession = .shared
+  ) async throws -> Int {
+    let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmedKey.isEmpty else {
+      throw LoginError.emptyApiKey
+    }
+
+    let models = try await fetchNvidiaModels(apiKey: trimmedKey, session: session, homeURL: homeURL)
+    try saveAuth(provider: provider, apiKey: trimmedKey, homeURL: homeURL)
+    let count = try await ProviderCatalogSync.syncOnLogin(
+      provider: provider,
+      apiKey: trimmedKey,
+      fallbackModels: models,
+      homeURL: homeURL,
+      session: session
+    )
+    ModelRegistry.shared.reload(fromHomeURL: homeURL)
+    return count
+  }
+
+  static func fetchNvidiaModels(
+    apiKey: String,
+    session: URLSession = .shared,
+    homeURL: URL = FileManager.default.homeDirectoryForCurrentUser
+  ) async throws -> [[String: Any]] {
+    guard let url = URL(string: "https://integrate.api.nvidia.com/v1/models") else {
+      throw LoginError.networkError("Invalid URL")
+    }
+
+    var request = URLRequest(url: url)
+    request.httpMethod = "GET"
+    request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.timeoutInterval = 30.0
+
+    let data: Data
+    let response: URLResponse
+    do {
+      (data, response) = try await session.data(for: request)
+    } catch {
+      throw LoginError.networkError(error.localizedDescription)
+    }
+
+    guard let httpResponse = response as? HTTPURLResponse else {
+      throw LoginError.networkError("Invalid response type")
+    }
+
+    if httpResponse.statusCode == 401 {
+      throw LoginError.invalidApiKey
+    }
+
+    guard (200...299).contains(httpResponse.statusCode) else {
+      let body = String(data: data, encoding: .utf8) ?? ""
+      throw LoginError.apiError(statusCode: httpResponse.statusCode, message: body)
+    }
+
+    guard
+      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let dataArray = json["data"] as? [[String: Any]]
+    else {
+      throw LoginError.networkError("Failed to parse JSON response")
+    }
+
+    var modelsList: [[String: Any]] = []
+
+    // 依據 NVIDIA API 回傳之全量模型清單建構相容於規格規範之模型項目
+    for item in dataArray {
+      guard
+        let id = (item["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+        !id.isEmpty
+      else {
+        continue
+      }
+
+      let name = (item["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? id
+      let lowerId = id.lowercased()
+
+      // 判斷是否具備思考 (Reasoning) 特性
+      let reasoning =
+        lowerId.contains("reason") || lowerId.contains("r1") || lowerId.contains("qwq")
+        || lowerId.contains("thinking")
+
+      // 判斷是否支援多模態 / 視覺輸入
+      let supportsVision =
+        lowerId.contains("vision") || lowerId.contains("vl") || lowerId.contains("pixtral")
+        || lowerId.contains("llava") || lowerId.contains("fuyu") || lowerId.contains("kosmos")
+        || lowerId.contains("deplot") || lowerId.contains("neva") || lowerId.contains("vila")
+        || lowerId.contains("omni")
+      let input = supportsVision ? ["text", "image"] : ["text"]
+
+      let contextWindow =
+        (item["context_window"] as? Int) ?? (item["contextWindow"] as? Int) ?? 128_000
+      let maxTokens = (item["max_tokens"] as? Int) ?? (item["maxTokens"] as? Int) ?? 4096
+
+      let entry: [String: Any] = [
+        "id": id,
+        "name": name,
+        "api": "openai-completions",
+        "provider": "nvidia",
+        "baseUrl": "https://integrate.api.nvidia.com/v1",
+        "reasoning": reasoning,
+        "input": input,
+        "cost": ["input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0],
+        "contextWindow": contextWindow,
+        "maxTokens": maxTokens,
+        "headers": ["NVCF-POLL-SECONDS": "3600"],
+        "compat": [
+          "supportsStore": false,
+          "supportsDeveloperRole": false,
+          "supportsReasoningEffort": false,
+          "maxTokensField": "max_tokens",
+          "supportsLongCacheRetention": false,
+          "supportsStrictMode": false,
+        ],
+        "type": "chat",
+      ]
+      modelsList.append(entry)
+    }
+
+    return modelsList
+  }
+
+  static func saveAuth(
+    provider: String,
+    apiKey: String,
+    homeURL: URL = FileManager.default.homeDirectoryForCurrentUser
+  ) throws {
+    let agentDir = homeURL.appendingPathComponent(".perch/agent")
+    do {
+      try FileManager.default.createDirectory(at: agentDir, withIntermediateDirectories: true)
+    } catch {
+      throw LoginError.fileWriteFailed(error.localizedDescription)
+    }
+
+    let authFileURL = agentDir.appendingPathComponent("auth.json")
+    var authDict: [String: Any] = [:]
+    if FileManager.default.fileExists(atPath: authFileURL.path),
+      let existingData = try? Data(contentsOf: authFileURL),
+      let existingJSON = try? JSONSerialization.jsonObject(with: existingData) as? [String: Any]
+    {
+      authDict = existingJSON
+    }
+
+    authDict[provider] = apiKey
+
+    do {
+      let data = try JSONSerialization.data(
+        withJSONObject: authDict,
+        options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+      )
+      try data.write(to: authFileURL, options: .atomic)
+    } catch {
+      throw LoginError.fileWriteFailed(error.localizedDescription)
+    }
+  }
+
+  static func saveModelsStore(
+    provider: String = "nvidia",
+    models: [[String: Any]],
+    lastModified: Int64? = nil,
+    etag: String? = nil,
+    homeURL: URL = FileManager.default.homeDirectoryForCurrentUser
+  ) throws {
+    let now = Int64(Date().timeIntervalSince1970 * 1000)
+    do {
+      try ProviderCatalogSync.mutateStoreUnderLock(homeURL: homeURL) { rootDict in
+        var providerEntry = (rootDict[provider] as? [String: Any]) ?? [:]
+        providerEntry["models"] = models
+        providerEntry["checkedAt"] = now
+        providerEntry["lastModified"] =
+          lastModified
+          ?? (providerEntry["lastModified"] as? Int64)
+          ?? Int64((providerEntry["lastModified"] as? Int) ?? Int(now))
+        if let etag {
+          providerEntry["etag"] = etag
+        }
+        rootDict[provider] = providerEntry
+      }
+    } catch {
+      throw LoginError.fileWriteFailed(error.localizedDescription)
+    }
+  }
+
+  static func updateModelMenu(session: InteractiveSession) {
+    SlashCommandDispatcher.updateModelMenu(session: session)
+  }
+}
+
 /// `/model` 模型查詢與切換處理器
 struct ModelCommandHandler: SlashCommandHandler {
   func canHandle(_ input: String) -> Bool {
@@ -324,10 +670,28 @@ struct ModelCommandHandler: SlashCommandHandler {
 
   func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
     let session = context.session
+    let enabledModels = session.settings.enabledModels
 
     if input.hasPrefix("/model ") {
       let newModel = String(input.dropFirst(7)).trimmingCharacters(in: .whitespaces)
       if !newModel.isEmpty {
+        if let enabled = enabledModels, !enabled.isEmpty {
+          let isAllowed = enabled.contains { allowed in
+            allowed.caseInsensitiveCompare(newModel) == .orderedSame
+          }
+          if !isAllowed {
+            let allowedList = enabled.joined(separator: ", ")
+            let msg = LocalizedString.format(
+              "model.notAllowed",
+              language: session.language,
+              newModel,
+              allowedList
+            )
+            session.printAbovePrompt(msg.red)
+            return .handled
+          }
+        }
+
         session.currentModelName = newModel
         let newClient = ModelRegistry.shared.createClient(
           named: newModel,
@@ -342,11 +706,15 @@ struct ModelCommandHandler: SlashCommandHandler {
     }
 
     // 列出目前模型與可用模型
+    let summaries = ModelRegistry.shared.availableModelSummaries(matching: enabledModels)
     var modelText =
       "  Current Model: \(session.currentModelName) (\(session.currentContextWindow.formatTokenCount) ctx)\n  Available Models:\n"
-    for m in ModelRegistry.shared.availableModelSummaries {
+    let colId = 60
+    for m in summaries {
       let marker = (m.id == session.currentModelName) ? "● " : "  "
-      modelText += "    \(marker)\(m.id) (\(m.name), \(m.contextWindow.formatTokenCount) ctx)\n"
+      let idWidth = m.id.visibleDisplayWidth
+      let paddedId = idWidth < colId ? m.id + String(repeating: " ", count: colId - idWidth) : m.id
+      modelText += "    \(marker)\(paddedId) (\(m.name), \(m.contextWindow.formatTokenCount) ctx)\n"
     }
     session.printAbovePrompt(modelText.trimmingCharacters(in: .whitespacesAndNewlines))
     return .handled
@@ -894,6 +1262,7 @@ enum SlashCommandDispatcher {
     NewSessionCommandHandler(),
     ResumeCommandHandler(),
     SettingsCommandHandler(),
+    LoginCommandHandler(),
     ModelCommandHandler(),
     ReasoningCommandHandler(),
     TracingCommandHandler(),
@@ -903,6 +1272,20 @@ enum SlashCommandDispatcher {
     TodoCommandHandler(),
     HelpCommandHandler(),
   ]
+
+  /// 更新命令選單中的模型自動補全清單
+  static func updateModelMenu(session: InteractiveSession) {
+    let summaries = ModelRegistry.shared.availableModelSummaries(
+      matching: session.settings.enabledModels)
+    let modelItems = summaries.map { summary in
+      PerchCommandItem(
+        name: "/model \(summary.id)",
+        description: "\(summary.name) (\(summary.contextWindow.formatTokenCount) ctx)",
+        insertText: "/model \(summary.id)"
+      )
+    }
+    session.commandMenu.addCommands(modelItems)
+  }
 
   /// 派發指令並執行對應邏輯。
   static func dispatch(
@@ -953,6 +1336,7 @@ enum SlashCommandDispatcher {
     let todoDesc = LocalizedString.localized("perch.command.todo", language: language)
     let todoRunDesc = LocalizedString.localized("perch.command.todoRun", language: language)
     let modelDesc = LocalizedString.localized("perch.command.model", language: language)
+    let loginDesc = LocalizedString.localized("perch.command.login", language: language)
     let reasoningDesc = LocalizedString.localized("perch.command.reasoning", language: language)
     let skillsDesc = LocalizedString.localized("perch.command.skills", language: language)
     let skillDesc = LocalizedString.localized("perch.command.skill", language: language)
@@ -986,34 +1370,35 @@ enum SlashCommandDispatcher {
         \(title)
           \(intro)
         \(commandsHeader):
-          /ask <question>         - \(askDesc)
-          /todo [task]            - \(todoDesc)
-          /todo run <name>        - \(todoRunDesc)
-          /model [name]           - \(modelDesc)
-          /reasoning [tier]       - \(reasoningDesc)
-          /skills                 - \(skillsDesc)
-          /skill <name>           - \(skillDesc)
-          /mcp [name/reload/trust] - \(mcpDesc)
-          /tokens [on/off]        - \(tokensDesc)
+          /ask <question>              - \(askDesc)
+          /todo [task]                 - \(todoDesc)
+          /todo run <name>             - \(todoRunDesc)
+          /model [name]                - \(modelDesc)
+          /login [provider]            - \(loginDesc)
+          /reasoning [tier]            - \(reasoningDesc)
+          /skills                      - \(skillsDesc)
+          /skill <name>                - \(skillDesc)
+          /mcp [name/reload/trust]     - \(mcpDesc)
+          /tokens [on/off]             - \(tokensDesc)
           /tracing [on/off/clear/view] - \(tracingDesc)
-          /clear                  - \(clearDesc)
-          /new                    - \(newDesc)
-          /resume [latest/<id>]   - \(resumeDesc)
-          /settings               - \(settingsDesc)
-          /help                   - \(helpDesc)
-          exit                    - \(exitDesc)
-          !<command>              - \(bangDesc)
-          !!<command>             - \(doubleBangDesc)
+          /clear                       - \(clearDesc)
+          /new                         - \(newDesc)
+          /resume [latest/<id>]        - \(resumeDesc)
+          /settings                    - \(settingsDesc)
+          /help                        - \(helpDesc)
+          exit                         - \(exitDesc)
+          !<command>                   - \(bangDesc)
+          !!<command>                  - \(doubleBangDesc)
         \(shortcutsHeader):
-          Ctrl+A                  - \(ctrlA)
-          Ctrl+E                  - \(ctrlE)
-          Ctrl+P                  - \(ctrlP)
-          Ctrl+U                  - \(ctrlU)
-          Ctrl+W                  - \(ctrlW)
-          Ctrl+O                  - \(ctrlO)
-          Ctrl+C / Ctrl+D         - \(ctrlCD)
+          Ctrl+A                       - \(ctrlA)
+          Ctrl+E                       - \(ctrlE)
+          Ctrl+P                       - \(ctrlP)
+          Ctrl+U                       - \(ctrlU)
+          Ctrl+W                       - \(ctrlW)
+          Ctrl+O                       - \(ctrlO)
+          Ctrl+C / Ctrl+D              - \(ctrlCD)
         \(attachmentsHeader):
-          @<file>                 - \(atFileDesc)
+          @<file>                      - \(atFileDesc)
       """
   }
 

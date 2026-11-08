@@ -6,6 +6,7 @@
 "perch.command.todoRun" = "開始執行規劃好的待辦任務";
 "perch.command.todoList" = "列出目前工作區內所有待辦任務";
 "perch.command.model" = "檢視或切換使用中的模型（或按 Ctrl+P）";
+"perch.command.login" = "登入模型供應商並載入可用模型";
 "perch.command.reasoning" = "切換推理層級（例如 low、standard、high）";
 "perch.command.skills" = "列出所有已載入的專案與全域技能";
 "perch.command.skill" = "檢視特定技能的指令內容";
@@ -121,3 +122,34 @@
 "settings.item.enableDebugLog.desc" = "輸出詳細子行程執行與診斷日誌資訊";
 "settings.item.enableSandboxedBash.name" = "Bash沙箱 (enableSandboxedBash)";
 "settings.item.enableSandboxedBash.desc" = "使用 Seatbelt/bwrap 隔離保護工作區外檔案 (關閉後為無沙盒模式)";
+"settings.item.enabledModels.name" = "已啟用模型 (enabledModels)";
+"settings.item.enabledModels.desc" = "限制可選用的模型清單（按 Space 或 Enter 開啟勾選選單）";
+
+/* Enabled Models Checklist */
+"settings.models.title" = "⚙ Perch 設定：已啟用模型清單 (Enabled Models)";
+"settings.models.help" = "Space: 勾選/取消   A: 全選/反選   Enter: 儲存變更   Esc: 放棄返回";
+"settings.models.colStatus" = "狀態";
+"settings.models.colId" = "模型識別碼 (Model ID)";
+"settings.models.colDesc" = "名稱與規格";
+"settings.models.empty" = "ModelRegistry 中無可用模型";
+"settings.models.moreAbove" = "上方還有 %d 個模型...";
+"settings.models.moreBelow" = "下方還有 %d 個模型...";
+"settings.models.footer" = "已勾選: %d / %d 個模型  •  [Space] 勾選  •  [Enter] 儲存";
+"settings.models.editHint" = "按 Space/Enter 編輯";
+"settings.models.count" = "%d 個模型";
+"settings.models.allEnabled" = "全部啟用";
+
+/* Login */
+"login.provider.select" = "請選擇要登入的模型供應商 (Provider)：";
+"login.provider.cancel" = "取消";
+"login.key.prompt" = "請輸入 NVIDIA API Key：";
+"login.key.empty" = "API Key 不能為空";
+"login.success" = "登入成功！已儲存 API Key 並載入 %d 個 NVIDIA 模型，可使用 /model 查看與切換。";
+"login.error.invalidKey" = "API Key 無效（HTTP 401 認證失敗）";
+"login.error.network" = "無法連線到 NVIDIA API：%@";
+"login.error.api" = "NVIDIA API 回傳錯誤 (HTTP %d)：%@";
+"login.error.fileWrite" = "檔案寫入失敗：%@";
+"login.usage" = "用法：/login <provider> <api-key>（例如 /login nvidia nvapi-...）";
+
+/* Model */
+"model.notAllowed" = "  ✖ 模型 '%@' 不在允許啟用的模型清單中 [%@]。";

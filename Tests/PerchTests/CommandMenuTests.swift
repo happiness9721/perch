@@ -89,6 +89,19 @@ struct CommandMenuTests {
     #expect(!allText.contains("│"))
   }
 
+  @Test("✅ renderCommandMenu 指令名稱以 60 字元寬度 padding 對齊")
+  func testMenuRenderingPadding() {
+    var menu = CommandMenuState()
+    menu.update(query: "/")
+    let rendered = PerchTheme.renderCommandMenu(menu: menu, maxCols: 120)
+    #expect(!rendered.isEmpty)
+    for line in rendered.dropFirst() {
+      // 每一列格式為 "   \(pointer) \(nameStyled) \(desc)"
+      // 去除 ANSI 脫序碼後計算前綴（5）+ padding（60）至少為 65
+      #expect(line.visibleDisplayWidth >= 65)
+    }
+  }
+
   @Test("✅ 指令選單包含 /skills 技能查詢指令")
   func testMenuContainsSkillsCommand() {
     var menu = CommandMenuState()

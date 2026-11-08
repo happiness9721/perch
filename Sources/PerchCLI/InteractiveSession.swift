@@ -238,14 +238,18 @@ final class InteractiveSession: @unchecked Sendable {
     }
   }
 
-  func openSettingsScreen() {
+  func openSettingsScreen(editingModels: Bool = false) {
     clearPrompt()
     print("\u{001B}[?25l", terminator: "")
     fflush(stdout)
-    settingsScreen = SettingsScreenController(
+    let screen = SettingsScreenController(
       settings: settings,
       workspaceURL: context.workspaceURL
     )
+    if editingModels {
+      screen.openModelChecklist(isDirect: true)
+    }
+    settingsScreen = screen
     renderSettingsScreen()
   }
 
@@ -520,7 +524,9 @@ final class InteractiveSession: @unchecked Sendable {
   func openQuestionScreen(
     question: String,
     options: [String],
-    isMultiSelect: Bool = false
+    isMultiSelect: Bool = false,
+    isMasked: Bool = false,
+    allowCustomInput: Bool = true
   ) async throws -> String {
     try await withCheckedThrowingContinuation { continuation in
       clearPrompt()
@@ -532,6 +538,8 @@ final class InteractiveSession: @unchecked Sendable {
           question: question,
           options: options,
           isMultiSelect: isMultiSelect,
+          isMasked: isMasked,
+          allowCustomInput: allowCustomInput,
           language: language
         )
         self.questionScreenRenderHeight = 0
@@ -1225,7 +1233,7 @@ final class InteractiveSession: @unchecked Sendable {
   // MARK: - Model Switching (Ctrl+P cycle)
 
   func cycleNextModel(runner: AgentRunner) async {
-    let summaries = ModelRegistry.shared.availableModelSummaries
+    let summaries = ModelRegistry.shared.availableModelSummaries(matching: settings.enabledModels)
     guard !summaries.isEmpty else { return }
 
     let newModel: String = lock.withLock {

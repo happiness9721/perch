@@ -149,15 +149,44 @@ public final class ModelRegistry: @unchecked Sendable {
   }
 
   public var availableModelSummaries: [(id: String, name: String, contextWindow: Int)] {
+    availableModelSummaries(matching: nil)
+  }
+
+  public func availableModelSummaries(
+    matching enabledModels: [String]? = nil
+  ) -> [(id: String, name: String, contextWindow: Int)] {
     lock.lock()
-    defer { lock.unlock() }
+    let models = loadedModels
+    lock.unlock()
+
     var list: [(id: String, name: String, contextWindow: Int)] = [
       ("mock-local", "Mock Local Model (Testing)", 32_768)
     ]
-    for m in loadedModels {
+    for m in models {
       list.append((m.id, m.name, m.contextWindow))
     }
-    return list
+
+    guard let enabled = enabledModels, !enabled.isEmpty else {
+      return list
+    }
+
+    let enabledLower = Set(
+      enabled.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+    )
+    var filtered = list.filter { item in
+      enabledLower.contains(item.id.lowercased()) || enabledLower.contains(item.name.lowercased())
+    }
+
+    if filtered.isEmpty {
+      for e in enabled {
+        let trimmed = e.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+          filtered.append((trimmed, trimmed, 128_000))
+        }
+      }
+    }
+
+    return filtered
   }
 
   // MARK: - Private Loading Helpers
@@ -166,17 +195,13 @@ public final class ModelRegistry: @unchecked Sendable {
     let homeURL = customHomeURL ?? FileManager.default.homeDirectoryForCurrentUser
     let authMap = loadAuth(fromHomeURL: homeURL)
 
-    // Locate candidate model config files (.perch prioritized over .pi, custom models prioritized over store)
+    // Locate candidate model config files
     let candidateModelsURLs = [
       homeURL.appendingPathComponent(".perch/agent/models.json"),
       homeURL.appendingPathComponent(".perch/agent.models.json"),
       homeURL.appendingPathComponent(".perch/models.json"),
       homeURL.appendingPathComponent(".perch/agent/models-store.json"),
       homeURL.appendingPathComponent(".perch/models-store.json"),
-      homeURL.appendingPathComponent(".pi/agent/models.json"),
-      homeURL.appendingPathComponent(".pi/models.json"),
-      homeURL.appendingPathComponent(".pi/agent/models-store.json"),
-      homeURL.appendingPathComponent(".pi/models-store.json"),
     ]
 
     var result: [PerchModelInfo] = []
@@ -191,7 +216,35 @@ public final class ModelRegistry: @unchecked Sendable {
         continue
       }
 
-      let parsed = parseModelsFromJSON(json, authMap: authMap)
+      var adjustedJSON = json
+      // 若包含 nvidia 區塊，依據冷啟動時間戳邏輯比對內建 Baseline 與本機快取
+      if json["nvidia"] != nil || (json["providers"] as? [String: Any])?["nvidia"] != nil {
+        let effectiveNv = ProviderCatalogSync.loadEffectiveNvidiaModels(homeURL: homeURL)
+        if adjustedJSON["providers"] != nil, var prov = adjustedJSON["providers"] as? [String: Any]
+        {
+          prov["nvidia"] = effectiveNv
+          adjustedJSON["providers"] = prov
+        } else {
+          adjustedJSON["nvidia"] = effectiveNv
+        }
+      }
+
+      let parsed = parseModelsFromJSON(adjustedJSON, authMap: authMap)
+      for model in parsed {
+        if !seenIDs.contains(model.id) {
+          seenIDs.insert(model.id)
+          result.append(model)
+        }
+      }
+    }
+
+    // 若設定了 nvidia auth key 且尚未載入任何 nvidia 模型，進行冷啟動載入
+    let hasNvidiaAuth = (authMap["nvidia"]?.isEmpty == false)
+    let hasNvidiaModels = result.contains(where: { $0.provider == "nvidia" })
+    if hasNvidiaAuth && !hasNvidiaModels {
+      let effectiveNv = ProviderCatalogSync.loadEffectiveNvidiaModels(homeURL: homeURL)
+      let nvJSON = ["nvidia": effectiveNv]
+      let parsed = parseModelsFromJSON(nvJSON, authMap: authMap)
       for model in parsed {
         if !seenIDs.contains(model.id) {
           seenIDs.insert(model.id)
@@ -208,7 +261,7 @@ public final class ModelRegistry: @unchecked Sendable {
     authMap: [String: String]
   ) -> [PerchModelInfo] {
     // 支援格式 A：{ "providers": { "nvidia": { ... "models": [ ... ] } } }
-    // 支援格式 B（如 pi 的 models-store.json）：{ "github-copilot": { "models": [ ... ] }, "openrouter": { ... } }
+    // 支援格式 B（頂層供應商結構）：{ "github-copilot": { "models": [ ... ] }, "openrouter": { ... } }
     // 支援格式 C：{ "models": [ ... ] }
     let providersDict: [String: [String: Any]]
     if let explicitProviders = json["providers"] as? [String: [String: Any]] {
@@ -385,8 +438,6 @@ public final class ModelRegistry: @unchecked Sendable {
       homeURL.appendingPathComponent(".perch/agent/auth.json"),
       homeURL.appendingPathComponent(".perch/agent.auth.json"),
       homeURL.appendingPathComponent(".perch/auth.json"),
-      homeURL.appendingPathComponent(".pi/agent/auth.json"),
-      homeURL.appendingPathComponent(".pi/auth.json"),
     ]
 
     var keyMap: [String: String] = [:]
@@ -405,7 +456,7 @@ public final class ModelRegistry: @unchecked Sendable {
         if let keyStr = val as? String {
           keyMap[k] = keyStr
         } else if let dict = val as? [String: Any] {
-          // 支援 { "type": "api_key", "key": "..." }、OAuth { "access": "..." } 等 pi/perch 結構
+          // 支援 { "type": "api_key", "key": "..." }、OAuth { "access": "..." } 等標準結構
           if let keyStr = (dict["key"] as? String)
             ?? (dict["apiKey"] as? String)
             ?? (dict["token"] as? String)

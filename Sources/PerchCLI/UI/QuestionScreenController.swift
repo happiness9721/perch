@@ -20,6 +20,8 @@ public final class QuestionScreenController: @unchecked Sendable {
   public let question: String
   public let options: [String]
   public let isMultiSelect: Bool
+  public let isMasked: Bool
+  public let allowCustomInput: Bool
   public var selectedIndex: Int
   public var checkedIndices: Set<Int>
   public let language: String?
@@ -29,28 +31,40 @@ public final class QuestionScreenController: @unchecked Sendable {
   public var customInputBuffer: String = ""
   public var cursorIndex: Int = 0
 
-  /// 總可選項目數（模型選項 + 最末之自行輸入選項）
-  public var totalOptionsCount: Int {
-    options.count + 1
+  /// 實際是否允許自行輸入（若無選項則強制為 true 進入輸入模式）
+  public var effectiveAllowCustomInput: Bool {
+    allowCustomInput || options.isEmpty
   }
 
-  /// 自行輸入選項之索引
-  public var customOptionIndex: Int {
-    options.count
+  /// 總可選項目數（模型選項 + 最末之自行輸入選項，若不允許自行輸入則僅為模型選項數）
+  public var totalOptionsCount: Int {
+    effectiveAllowCustomInput ? options.count + 1 : options.count
+  }
+
+  /// 自行輸入選項之索引（若不允許自行輸入則為 nil）
+  public var customOptionIndex: Int? {
+    effectiveAllowCustomInput ? options.count : nil
   }
 
   public init(
     question: String,
     options: [String],
     isMultiSelect: Bool = false,
+    isMasked: Bool = false,
+    allowCustomInput: Bool = true,
     language: String? = nil
   ) {
     self.question = question
     self.options = options
     self.isMultiSelect = isMultiSelect
+    self.isMasked = isMasked
+    self.allowCustomInput = allowCustomInput
     self.selectedIndex = 0
     self.checkedIndices = []
     self.language = language
+    if options.isEmpty {
+      self.isCustomInputMode = true
+    }
   }
 
   /// 處理按鍵輸入
@@ -136,6 +150,9 @@ public final class QuestionScreenController: @unchecked Sendable {
         }
 
       case .escape, .ctrlC:
+        if options.isEmpty {
+          return .dismiss
+        }
         isCustomInputMode = false
         cursorIndex = customInputBuffer.count
         return .continueRunning
@@ -163,7 +180,7 @@ public final class QuestionScreenController: @unchecked Sendable {
       if let digit = Int(String(ch)), digit >= 1, digit <= totalOptionsCount {
         let index = digit - 1
         selectedIndex = index
-        if index == customOptionIndex {
+        if let customIdx = customOptionIndex, index == customIdx {
           isCustomInputMode = true
           cursorIndex = customInputBuffer.count
           return .continueRunning
@@ -178,7 +195,7 @@ public final class QuestionScreenController: @unchecked Sendable {
           return .answered(options[index])
         }
       } else if ch == " " && isMultiSelect {
-        if selectedIndex == customOptionIndex {
+        if let customIdx = customOptionIndex, selectedIndex == customIdx {
           isCustomInputMode = true
           cursorIndex = customInputBuffer.count
           return .continueRunning
@@ -194,12 +211,13 @@ public final class QuestionScreenController: @unchecked Sendable {
       return .continueRunning
 
     case .enter:
-      if selectedIndex == customOptionIndex {
+      if let customIdx = customOptionIndex, selectedIndex == customIdx {
         isCustomInputMode = true
         cursorIndex = customInputBuffer.count
         return .continueRunning
       } else if isMultiSelect {
         if checkedIndices.isEmpty {
+          guard selectedIndex < options.count else { return .dismiss }
           return .answered(options[selectedIndex])
         } else {
           let selected = options.enumerated()
@@ -279,54 +297,66 @@ public final class QuestionScreenController: @unchecked Sendable {
         contentsOf: PromptRenderState.splitIntoTerminalRows(optText, maxCols: maxCols))
     }
 
-    // 4. 自行輸入答案選項（固定置於最末項）
-    let isCustomSelected = (selectedIndex == customOptionIndex)
-    let customPrefix = isCustomSelected ? "❯ ".cyan.bold : "  "
-    let customNum = "\(options.count + 1). "
+    // 4. 自行輸入答案選項（固定置於最末項，若允許）
+    if effectiveAllowCustomInput {
+      let isCustomSelected = (selectedIndex == customOptionIndex)
+      let customPrefix = isCustomSelected ? "❯ ".cyan.bold : "  "
+      let customNum = "\(options.count + 1). "
 
-    if isCustomInputMode {
-      let label = LocalizedString.localized(
-        "question.customAnswerPrefix", language: language)
-      let prefixStyled = "\(customPrefix)\(customNum)\(label.bold.cyan)"
-      let inputLine = "\(prefixStyled)\(customInputBuffer)"
-
-      let startRow = finalRows.count
-      let prefixPlainWidth = "\(customPrefix)\(customNum)\(label)".visibleDisplayWidth
-      let textBeforeCursor = String(customInputBuffer.prefix(cursorIndex))
-      let totalVisualOffset = prefixPlainWidth + textBeforeCursor.visibleDisplayWidth
-
-      let wrapped = PromptRenderState.splitIntoTerminalRows(inputLine, maxCols: maxCols)
-
-      // 計算游標落在第幾個 wrapped sub-row 與對應 column
-      var remainingOffset = totalVisualOffset
-      var targetSubRow = 0
-      var targetCol = 1
-      for (subIdx, chunk) in wrapped.enumerated() {
-        let chunkWidth = chunk.visibleDisplayWidth
-        if subIdx == wrapped.count - 1 || remainingOffset < chunkWidth {
-          targetSubRow = subIdx
-          targetCol = 1 + remainingOffset
-          break
+      if isCustomInputMode {
+        let prefixStyled: String
+        let prefixPlainWidth: Int
+        if options.isEmpty {
+          prefixStyled = "❯ ".cyan.bold
+          prefixPlainWidth = "❯ ".visibleDisplayWidth
+        } else {
+          let label = LocalizedString.localized(
+            "question.customAnswerPrefix", language: language)
+          prefixStyled = "\(customPrefix)\(customNum)\(label.bold.cyan)"
+          prefixPlainWidth = "\(customPrefix)\(customNum)\(label)".visibleDisplayWidth
         }
-        remainingOffset -= chunkWidth
-      }
 
-      cursorPosition = (row: startRow + targetSubRow, col: targetCol)
-      finalRows.append(contentsOf: wrapped)
-    } else {
-      let customLabel =
-        customInputBuffer.isEmpty
-        ? LocalizedString.localized("question.typeCustomEmpty", language: language)
-        : LocalizedString.format(
-          "question.customAnswerFilled", language: language, customInputBuffer)
-      let lineText: String
-      if isCustomSelected {
-        lineText = "\(customPrefix)\(customNum)\(customLabel.bold.cyan)"
+        let displayBuffer =
+          isMasked ? String(repeating: "•", count: customInputBuffer.count) : customInputBuffer
+        let inputLine = "\(prefixStyled)\(displayBuffer)"
+
+        let startRow = finalRows.count
+        let textBeforeCursor = String(displayBuffer.prefix(cursorIndex))
+        let totalVisualOffset = prefixPlainWidth + textBeforeCursor.visibleDisplayWidth
+
+        let wrapped = PromptRenderState.splitIntoTerminalRows(inputLine, maxCols: maxCols)
+
+        // 計算游標落在第幾個 wrapped sub-row 與對應 column
+        var remainingOffset = totalVisualOffset
+        var targetSubRow = 0
+        var targetCol = 1
+        for (subIdx, chunk) in wrapped.enumerated() {
+          let chunkWidth = chunk.visibleDisplayWidth
+          if subIdx == wrapped.count - 1 || remainingOffset < chunkWidth {
+            targetSubRow = subIdx
+            targetCol = 1 + remainingOffset
+            break
+          }
+          remainingOffset -= chunkWidth
+        }
+
+        cursorPosition = (row: startRow + targetSubRow, col: targetCol)
+        finalRows.append(contentsOf: wrapped)
       } else {
-        lineText = "\(customPrefix)\(customNum)\(customLabel.dim)"
+        let customLabel =
+          customInputBuffer.isEmpty
+          ? LocalizedString.localized("question.typeCustomEmpty", language: language)
+          : LocalizedString.format(
+            "question.customAnswerFilled", language: language, customInputBuffer)
+        let lineText: String
+        if isCustomSelected {
+          lineText = "\(customPrefix)\(customNum)\(customLabel.bold.cyan)"
+        } else {
+          lineText = "\(customPrefix)\(customNum)\(customLabel.dim)"
+        }
+        finalRows.append(
+          contentsOf: PromptRenderState.splitIntoTerminalRows(lineText, maxCols: maxCols))
       }
-      finalRows.append(
-        contentsOf: PromptRenderState.splitIntoTerminalRows(lineText, maxCols: maxCols))
     }
 
     finalRows.append("")

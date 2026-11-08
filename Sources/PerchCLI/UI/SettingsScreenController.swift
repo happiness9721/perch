@@ -63,24 +63,21 @@ public struct SettingsScreenItem: Sendable {
     let key = "settings.item.\(self.key).name"
     let val = LocalizedString.localized(key, language: language)
     if val != key { return val }
-    let isEn = language?.lowercased().hasPrefix("en") == true
-    return isEn ? displayNameEn : displayNameZh
+    return displayNameZh
   }
 
   public func description(for language: String?) -> String {
     let key = "settings.item.\(self.key).desc"
     let val = LocalizedString.localized(key, language: language)
     if val != key { return val }
-    let isEn = language?.lowercased().hasPrefix("en") == true
-    return isEn ? descriptionEn : descriptionZh
+    return descriptionZh
   }
 
   public func defaultDisplay(for language: String?) -> String {
     let key = "settings.item.\(self.key).default"
     let val = LocalizedString.localized(key, language: language)
     if val != key { return val }
-    let isEn = language?.lowercased().hasPrefix("en") == true
-    return isEn ? defaultDisplayEn : defaultDisplayZh
+    return defaultDisplayZh
   }
 
   public var displayName: String { displayNameZh }
@@ -102,6 +99,13 @@ public final class SettingsScreenController: @unchecked Sendable {
   public var isConfirmingSave: Bool
   public let workspaceURL: URL?
 
+  /// 模型勾選選單相關狀態
+  public var isEditingEnabledModels: Bool = false
+  public var wasOpenedDirectlyForModels: Bool = false
+  public var modelChecklistItems: [(id: String, name: String, contextWindow: Int)] = []
+  public var modelChecklistIndex: Int = 0
+  public var checkedModelIds: Set<String> = []
+
   public init(
     settings: AgentSettings,
     workspaceURL: URL? = nil,
@@ -110,22 +114,60 @@ public final class SettingsScreenController: @unchecked Sendable {
     self.settings = settings
     self.originalSettings = settings
     self.workspaceURL = workspaceURL
-    self.items = items ?? Self.standardItems()
+    self.items = items ?? Self.standardItems(settings: settings)
     self.selectedIndex = 0
     self.isConfirmingSave = false
   }
 
-  /// 產生標準 8 個設定項目的清單與預設候選值（含中英文多語系資訊）
-  public static func standardItems() -> [SettingsScreenItem] {
-    // 依據 models.json 載入模型清單（只能是 models.json 裡面有的）
+  /// 標準 9 個設定項目的 Key 清單
+  public static let standardItemKeys: [String] = [
+    "defaultModel",
+    "enabledModels",
+    "language",
+    "reasoningTier",
+    "enableTracing",
+    "showTokenUsage",
+    "enableTaskCompletionSound",
+    "enableDebugLog",
+    "enableSandboxedBash",
+  ]
+
+  /// 產生標準 9 個設定項目的清單與預設候選值（含中英文多語系資訊）
+  public static func standardItems(settings: AgentSettings? = nil) -> [SettingsScreenItem] {
+    // 依據 models.json / models-store.json 載入模型清單
     let loadedModelIds = ModelRegistry.shared.loadedModels.map(\.id)
     let modelCandidates: [any Sendable]
-    if !loadedModelIds.isEmpty {
+
+    let availableIds: [String]
+    if let enabled = settings?.enabledModels, !enabled.isEmpty {
+      let enabledLower = Set(
+        enabled.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+      )
+      var matched: [String] = []
+      for m in loadedModelIds {
+        if enabledLower.contains(m.lowercased()) && !matched.contains(m) {
+          matched.append(m)
+        }
+      }
+      if enabledLower.contains("mock-local") && !matched.contains("mock-local") {
+        matched.append("mock-local")
+      }
+      if matched.isEmpty {
+        for e in enabled where !matched.contains(e) {
+          matched.append(e)
+        }
+      }
+      availableIds = matched
+    } else {
       var unique: [String] = []
       for m in loadedModelIds where !unique.contains(m) {
         unique.append(m)
       }
-      modelCandidates = unique
+      availableIds = unique
+    }
+
+    if !availableIds.isEmpty {
+      modelCandidates = availableIds
     } else {
       modelCandidates = ["mock-local"]
     }
@@ -141,6 +183,16 @@ public final class SettingsScreenController: @unchecked Sendable {
         defaultDisplayZh: defaultModelId,
         defaultDisplayEn: defaultModelId,
         candidates: modelCandidates
+      ),
+      SettingsScreenItem(
+        key: "enabledModels",
+        displayNameZh: "已啟用模型 (enabledModels)",
+        displayNameEn: "Enabled Models (enabledModels)",
+        descriptionZh: "限制可選用的模型清單（按 Space 或 Enter 開啟勾選選單）",
+        descriptionEn: "Allowed models checklist (Press Space or Enter to configure)",
+        defaultDisplayZh: "全部啟用",
+        defaultDisplayEn: "All Enabled",
+        candidates: []
       ),
       SettingsScreenItem(
         key: "language",
@@ -215,6 +267,116 @@ public final class SettingsScreenController: @unchecked Sendable {
     ]
   }
 
+  /// 開啟模型勾選清單選單
+  public func openModelChecklist(isDirect: Bool = false) {
+    self.isEditingEnabledModels = true
+    self.wasOpenedDirectlyForModels = isDirect
+
+    // 取得目前所有可用模型
+    let allSummaries = ModelRegistry.shared.availableModelSummaries
+    var list: [(id: String, name: String, contextWindow: Int)] = allSummaries
+
+    // 若 settings.enabledModels 有其他未載入的自訂模型，一併納入清單中
+    if let currentEnabled = settings.enabledModels {
+      for m in currentEnabled {
+        if !list.contains(where: { $0.id.caseInsensitiveCompare(m) == .orderedSame }) {
+          list.append((id: m, name: m, contextWindow: 128_000))
+        }
+      }
+    }
+
+    self.modelChecklistItems = list
+    self.modelChecklistIndex = 0
+
+    // 初始化已勾選狀態
+    if let currentEnabled = settings.enabledModels {
+      var set: Set<String> = []
+      for m in currentEnabled {
+        if let match = list.first(where: { $0.id.caseInsensitiveCompare(m) == .orderedSame }) {
+          set.insert(match.id)
+        } else {
+          set.insert(m)
+        }
+      }
+      self.checkedModelIds = set
+    } else {
+      // 未設定 enabledModels 時，預設全選
+      self.checkedModelIds = Set(list.map(\.id))
+    }
+  }
+
+  /// 套用模型勾選結果並更新設定
+  public func applyModelChecklistSelection() {
+    if checkedModelIds.count == modelChecklistItems.count || checkedModelIds.isEmpty {
+      // 全部勾選或全未勾選時，設為 nil（表示無限制，所有模型皆可用）
+      settings.enabledModels = nil
+    } else {
+      // 依照清單順序保留勾選的模型
+      let ordered = modelChecklistItems.map(\.id).filter { checkedModelIds.contains($0) }
+      settings.enabledModels = ordered
+    }
+
+    // 更新 defaultModel 的候選名單
+    updateDefaultModelCandidates()
+  }
+
+  /// 依據當前 settings.enabledModels 更新 defaultModel 候選清單
+  public func updateDefaultModelCandidates() {
+    let loadedModelIds = ModelRegistry.shared.loadedModels.map(\.id)
+    let availableIds: [String]
+
+    if let enabled = settings.enabledModels, !enabled.isEmpty {
+      let enabledLower = Set(
+        enabled.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+      )
+      var matched: [String] = []
+      for m in loadedModelIds {
+        if enabledLower.contains(m.lowercased()) && !matched.contains(m) {
+          matched.append(m)
+        }
+      }
+      if enabledLower.contains("mock-local") && !matched.contains("mock-local") {
+        matched.append("mock-local")
+      }
+      if matched.isEmpty {
+        for e in enabled where !matched.contains(e) {
+          matched.append(e)
+        }
+      }
+      availableIds = matched
+    } else {
+      var unique: [String] = []
+      for m in loadedModelIds where !unique.contains(m) {
+        unique.append(m)
+      }
+      availableIds = unique.isEmpty ? ["mock-local"] : unique
+    }
+
+    // 更新 items 中 defaultModel 的 candidates
+    if let idx = items.firstIndex(where: { $0.key == "defaultModel" }) {
+      let oldItem = items[idx]
+      let newCandidates = availableIds.isEmpty ? ["mock-local"] : availableIds
+      let newDefaultDisplay = newCandidates.first ?? "mock-local"
+      items[idx] = SettingsScreenItem(
+        key: oldItem.key,
+        displayNameZh: oldItem.displayNameZh,
+        displayNameEn: oldItem.displayNameEn,
+        descriptionZh: oldItem.descriptionZh,
+        descriptionEn: oldItem.descriptionEn,
+        defaultDisplayZh: newDefaultDisplay,
+        defaultDisplayEn: newDefaultDisplay,
+        candidates: newCandidates
+      )
+
+      // 若目前設定的 defaultModel 不在新的候選名單中，重設為第一個候選模型
+      if let curDefault = settings.defaultModel {
+        if !newCandidates.contains(curDefault) {
+          settings.defaultModel = newCandidates.first
+        }
+      }
+    }
+  }
+
   /// 處理按鍵輸入
   public func handleKey(_ key: TerminalKey) -> SettingsScreenAction {
     if isConfirmingSave {
@@ -233,6 +395,66 @@ public final class SettingsScreenController: @unchecked Sendable {
       }
     }
 
+    // 模型勾選清單操作狀態
+    if isEditingEnabledModels {
+      switch key {
+      case .up:
+        if !modelChecklistItems.isEmpty {
+          modelChecklistIndex =
+            (modelChecklistIndex - 1 + modelChecklistItems.count) % modelChecklistItems.count
+        }
+        return .continueRunning
+
+      case .down:
+        if !modelChecklistItems.isEmpty {
+          modelChecklistIndex =
+            (modelChecklistIndex + 1) % modelChecklistItems.count
+        }
+        return .continueRunning
+
+      case .char(" "):
+        if !modelChecklistItems.isEmpty, modelChecklistIndex < modelChecklistItems.count {
+          let targetId = modelChecklistItems[modelChecklistIndex].id
+          if checkedModelIds.contains(targetId) {
+            checkedModelIds.remove(targetId)
+          } else {
+            checkedModelIds.insert(targetId)
+          }
+        }
+        return .continueRunning
+
+      case .char("a"), .char("A"):
+        if checkedModelIds.count == modelChecklistItems.count {
+          checkedModelIds.removeAll()
+        } else {
+          checkedModelIds = Set(modelChecklistItems.map(\.id))
+        }
+        return .continueRunning
+
+      case .enter:
+        applyModelChecklistSelection()
+        isEditingEnabledModels = false
+        if wasOpenedDirectlyForModels {
+          return .saveAndExit(settings)
+        }
+        return .continueRunning
+
+      case .escape:
+        isEditingEnabledModels = false
+        if wasOpenedDirectlyForModels {
+          return .discardAndExit
+        }
+        return .continueRunning
+
+      case .ctrlC, .ctrlD:
+        isEditingEnabledModels = false
+        return .discardAndExit
+
+      default:
+        return .continueRunning
+      }
+    }
+
     switch key {
     case .up:
       if !items.isEmpty {
@@ -246,14 +468,26 @@ public final class SettingsScreenController: @unchecked Sendable {
       }
       return .continueRunning
 
-    case .enter:
+    case .enter, .char(" "):
+      if !items.isEmpty, items[selectedIndex].key == "enabledModels" {
+        openModelChecklist()
+        return .continueRunning
+      }
       return .continueRunning
 
     case .left:
+      if !items.isEmpty, items[selectedIndex].key == "enabledModels" {
+        openModelChecklist()
+        return .continueRunning
+      }
       cycleValue(delta: -1)
       return .continueRunning
 
     case .right:
+      if !items.isEmpty, items[selectedIndex].key == "enabledModels" {
+        openModelChecklist()
+        return .continueRunning
+      }
       cycleValue(delta: 1)
       return .continueRunning
 
@@ -278,6 +512,9 @@ public final class SettingsScreenController: @unchecked Sendable {
     guard !items.isEmpty, selectedIndex >= 0, selectedIndex < items.count else { return }
     let item = items[selectedIndex]
     settings.setValue(nil, forKey: item.key)
+    if item.key == "enabledModels" {
+      updateDefaultModelCandidates()
+    }
   }
 
   /// 透過左右方向鍵直接調整當前項目之值
@@ -323,6 +560,10 @@ public final class SettingsScreenController: @unchecked Sendable {
 
   /// 渲染完整 TUI 畫面（依據當前 settings.language 即時呈現中/英介面）
   public func render(cols: Int = 80) -> String {
+    if isEditingEnabledModels {
+      return renderModelChecklist(cols: cols)
+    }
+
     let effectiveCols = max(80, cols)
 
     // 標題外框
@@ -351,7 +592,23 @@ public final class SettingsScreenController: @unchecked Sendable {
 
       let rawVal = settings.value(forKey: item.key)
       let valDisplay: String
-      if let b = rawVal as? Bool {
+      if item.key == "enabledModels" {
+        if isSelected {
+          let editHint = LocalizedString.localized(
+            "settings.models.editHint", language: settings.language)
+          valDisplay = "◄ \(editHint) ►".yellow.bold
+        } else if let arr = rawVal as? [String], !arr.isEmpty {
+          let countText = LocalizedString.format(
+            "settings.models.count", language: settings.language, arr.count
+          ).cyan.bold
+          valDisplay = "  \(countText)"
+        } else {
+          let allText =
+            "(\(LocalizedString.localized("settings.models.allEnabled", language: settings.language)))"
+            .gray
+          valDisplay = "  \(allText)"
+        }
+      } else if let b = rawVal as? Bool {
         let bText = b ? "true".green.bold : "false".red.bold
         valDisplay = isSelected ? "◄ \(bText) ►" : "  \(bText)"
       } else if let s = rawVal as? String {
@@ -406,6 +663,100 @@ public final class SettingsScreenController: @unchecked Sendable {
     lines.append(statusLine)
 
     return lines.joined(separator: "\n")
+  }
+
+  /// 渲染模型勾選清單 (Enabled Models Checklist)
+  private func renderModelChecklist(cols: Int) -> String {
+    let effectiveCols = max(110, cols)
+    let lang = settings.language
+
+    let title = LocalizedString.localized("settings.models.title", language: lang)
+    let help = LocalizedString.localized("settings.models.help", language: lang)
+
+    let headerBox = PerchTheme.formatTraceBox(
+      title: title,
+      content: help,
+      maxCols: min(effectiveCols, 115)
+    )
+
+    let colStatus = padDisplay(
+      LocalizedString.localized("settings.models.colStatus", language: lang), to: 6)
+    let colId = padDisplay(
+      LocalizedString.localized("settings.models.colId", language: lang), to: 60)
+    let colDesc = padDisplay(
+      LocalizedString.localized("settings.models.colDesc", language: lang), to: 36)
+    let tableHeader = "     \(colStatus)\(colId)\(colDesc)".bold
+    let divider = "  " + String(repeating: "─", count: min(effectiveCols - 4, 110)).gray
+
+    var rows: [String] = []
+
+    if modelChecklistItems.isEmpty {
+      let emptyMsg =
+        "  (\(LocalizedString.localized("settings.models.empty", language: lang)))"
+      rows.append(emptyMsg.dim)
+    } else {
+      let windowSize = min(12, modelChecklistItems.count)
+      var startIndex = max(0, modelChecklistIndex - windowSize / 2)
+      if startIndex + windowSize > modelChecklistItems.count {
+        startIndex = max(0, modelChecklistItems.count - windowSize)
+      }
+      let endIndex = min(modelChecklistItems.count, startIndex + windowSize)
+
+      if startIndex > 0 {
+        let moreUp =
+          "  ▲ " + LocalizedString.format("settings.models.moreAbove", language: lang, startIndex)
+        rows.append(moreUp.dim)
+      }
+
+      for i in startIndex..<endIndex {
+        let item = modelChecklistItems[i]
+        let isHovered = (i == modelChecklistIndex)
+        let isChecked = checkedModelIds.contains(item.id)
+
+        let cursor = isHovered ? "> ".cyan.bold : "  "
+        let checkMark = isChecked ? "[✔]".green.bold : "[ ]".dim
+        let statusCol = padDisplay(checkMark, to: 6)
+        let idCol = padDisplay(item.id, to: 60)
+        let ctxStr = item.contextWindow.formatTokenCount
+        let meta = "\(item.name) (\(ctxStr) ctx)"
+        let descCol = padDisplay(meta, to: 36)
+
+        let lineText: String
+        if isHovered {
+          lineText = " \(cursor)\(statusCol)\(idCol.bold)\(descCol)"
+        } else {
+          lineText = " \(cursor)\(statusCol)\(idCol)\(descCol.dim)"
+        }
+        rows.append(lineText)
+      }
+
+      if endIndex < modelChecklistItems.count {
+        let remaining = modelChecklistItems.count - endIndex
+        let moreDown =
+          "  ▼ " + LocalizedString.format("settings.models.moreBelow", language: lang, remaining)
+        rows.append(moreDown.dim)
+      }
+    }
+
+    let checkedCount = checkedModelIds.count
+    let totalCount = modelChecklistItems.count
+    let footerSummary =
+      "  "
+      + LocalizedString.format(
+        "settings.models.footer", language: lang, checkedCount, totalCount)
+
+    let output = [
+      headerBox,
+      "",
+      tableHeader,
+      divider,
+      rows.joined(separator: "\n"),
+      divider,
+      footerSummary.cyan,
+      "",
+    ].joined(separator: "\n")
+
+    return output
   }
 
   private func padDisplay(_ str: String, to targetWidth: Int) -> String {

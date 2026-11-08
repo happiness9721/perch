@@ -48,7 +48,21 @@ struct InteractiveCommand: AsyncParsableCommand {
     let isDebugLog = common.tracing || (settings.enableDebugLog == true)
     let showTokens = common.tokens || (settings.showTokenUsage == true)
     let useSandboxedBash = settings.enableSandboxedBash != false
-    let activeModel = common.model ?? settings.defaultModel ?? "mock-local"
+    let defaultCandidate: String?
+    if let defaultModel = settings.defaultModel {
+      if let enabled = settings.enabledModels, !enabled.isEmpty {
+        if enabled.contains(where: { $0.caseInsensitiveCompare(defaultModel) == .orderedSame }) {
+          defaultCandidate = defaultModel
+        } else {
+          defaultCandidate = enabled.first
+        }
+      } else {
+        defaultCandidate = defaultModel
+      }
+    } else {
+      defaultCandidate = settings.enabledModels?.first
+    }
+    let activeModel = common.model ?? defaultCandidate ?? "mock-local"
     let activeReasoning = common.reasoning ?? settings.reasoningTier ?? "standard"
 
     let debugLogger = DebugLogger(workspaceURL: workspaceURL, isEnabled: isDebugLog)
@@ -95,13 +109,14 @@ struct InteractiveCommand: AsyncParsableCommand {
     session.currentContextWindow = client.contextWindow
 
     // Populate dynamic model autocomplete items
-    let modelItems = ModelRegistry.shared.availableModelSummaries.map { summary in
-      PerchCommandItem(
-        name: "/model \(summary.id)",
-        description: "\(summary.name) (\(summary.contextWindow.formatTokenCount) ctx)",
-        insertText: "/model \(summary.id)"
-      )
-    }
+    let modelItems = ModelRegistry.shared.availableModelSummaries(matching: settings.enabledModels)
+      .map { summary in
+        PerchCommandItem(
+          name: "/model \(summary.id)",
+          description: "\(summary.name) (\(summary.contextWindow.formatTokenCount) ctx)",
+          insertText: "/model \(summary.id)"
+        )
+      }
     session.commandMenu.addCommands(modelItems)
 
     // Load MCP configurations & interactive workspace trust verification
@@ -506,6 +521,7 @@ struct InteractiveCommand: AsyncParsableCommand {
             // 立即更新語言環境 (CommandMenu、runner 系統提示詞、語言偏好)
             await session.updateLanguage(
               newSettings.language, runner: runner, basePrompts: basePrompts)
+            SlashCommandDispatcher.updateModelMenu(session: session)
 
             session.renderPrompt()
           case .discardAndExit:

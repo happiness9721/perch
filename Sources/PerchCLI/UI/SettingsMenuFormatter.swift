@@ -34,6 +34,7 @@ public enum SettingsMenuFormatter {
     // 常見別名
     switch lower {
     case "model": return "defaultModel"
+    case "enabledmodels", "allowedmodels", "models": return "enabledModels"
     case "userlanguage": return "language"
     case "reasoning": return "reasoningTier"
     case "tracing": return "enableTracing"
@@ -83,6 +84,8 @@ public enum SettingsMenuFormatter {
     } else {
       if let s = raw as? String, !s.isEmpty {
         return s.bold.cyan
+      } else if let arr = raw as? [String], !arr.isEmpty {
+        return arr.joined(separator: ", ").bold.cyan
       }
       return "(未設定)".dim
     }
@@ -141,6 +144,7 @@ public enum SettingsMenuFormatter {
         settings.setValue(val, forKey: key)
         let display =
           (settings.value(forKey: key) as? String)
+          ?? (settings.value(forKey: key) as? [String]).map { $0.joined(separator: ", ") }
           ?? (settings.value(forKey: key) as? Bool).map { String($0) } ?? val
         return .updated(key: key, displayValue: display)
       }

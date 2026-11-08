@@ -121,6 +121,11 @@ public struct CommandMenuState: Sendable, Equatable {
         insertText: "/mcp trust"
       ),
       PerchCommandItem(
+        name: "/login",
+        description: LocalizedString.localized("perch.command.login", language: language),
+        insertText: "/login "
+      ),
+      PerchCommandItem(
         name: "/settings",
         description: LocalizedString.localized("perch.command.settings", language: language),
         insertText: "/settings"

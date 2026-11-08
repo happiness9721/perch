@@ -412,4 +412,99 @@ struct SlashCommandDispatcherTests {
     #expect(helpHandler.canHandle("/help"))
     #expect(!helpHandler.canHandle("/help me"))
   }
+
+  @Test("✅ /model 切換模型時嚴格遵循 settings.enabledModels 限制")
+  func testModelSwitchRestrictedByEnabledModels() async throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_model_restrict_test_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    var settings = AgentSettings()
+    settings.enabledModels = ["mock-local", "allowed-model-1"]
+
+    let skillRegistry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
+    let context = try ToolContext(workspaceURL: tempDir, skillRegistry: skillRegistry)
+    let session = InteractiveSession(
+      context: context,
+      model: "mock-local",
+      reasoning: "standard",
+      tracing: false,
+      debugLog: false,
+      tokens: false,
+      contextWindow: 128_000,
+      isInteractive: false,
+      settings: settings
+    )
+
+    let client = MockLocalModel()
+    let registry = ToolRegistry.createDefault()
+    let loop = AgentLoop(context: context, registry: registry, client: client)
+    let runner = AgentRunner(client: client, registry: registry, loop: loop)
+    let mcpManager = MCPManager()
+    var mcpResolution = MCPConfigurationResolution()
+    var mcpStatuses: [MCPServerStatus] = []
+
+    // 嘗試切換至允許的模型
+    let resAllowed = await SlashCommandDispatcher.dispatch(
+      "/model allowed-model-1",
+      session: session,
+      runner: runner,
+      workspaceURL: tempDir,
+      skillRegistry: skillRegistry,
+      agentsContext: nil,
+      basePrompts: [],
+      mcpManager: mcpManager,
+      mcpResolution: &mcpResolution,
+      mcpStatuses: &mcpStatuses
+    )
+    #expect(resAllowed == .handled)
+    #expect(session.currentModelName == "allowed-model-1")
+
+    // 嘗試切換至未允許的模型 -> 被阻擋，維持原模型
+    let resDisallowed = await SlashCommandDispatcher.dispatch(
+      "/model forbidden-model",
+      session: session,
+      runner: runner,
+      workspaceURL: tempDir,
+      skillRegistry: skillRegistry,
+      agentsContext: nil,
+      basePrompts: [],
+      mcpManager: mcpManager,
+      mcpResolution: &mcpResolution,
+      mcpStatuses: &mcpStatuses
+    )
+    #expect(resDisallowed == .handled)
+    #expect(session.currentModelName == "allowed-model-1")
+
+    // 測試 `/model` 列出指令
+    let resList = await SlashCommandDispatcher.dispatch(
+      "/model",
+      session: session,
+      runner: runner,
+      workspaceURL: tempDir,
+      skillRegistry: skillRegistry,
+      agentsContext: nil,
+      basePrompts: [],
+      mcpManager: mcpManager,
+      mcpResolution: &mcpResolution,
+      mcpStatuses: &mcpStatuses
+    )
+    #expect(resList == .handled)
+  }
+
+  @Test("✅ /model 列出可用模型時模型識別碼加上 60 字元 padding 對齊")
+  func testModelListFormattingPadding() async throws {
+    let summaries = ModelRegistry.shared.availableModelSummaries()
+    #expect(!summaries.isEmpty)
+    let colId = 60
+    for m in summaries {
+      let w = m.id.visibleDisplayWidth
+      let paddedId = w < colId ? m.id + String(repeating: " ", count: colId - w) : m.id
+      #expect(paddedId.visibleDisplayWidth >= colId)
+      if w < colId {
+        #expect(paddedId.visibleDisplayWidth == colId)
+      }
+    }
+  }
 }

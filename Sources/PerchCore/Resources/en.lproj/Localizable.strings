@@ -6,6 +6,7 @@
 "perch.command.todoRun" = "Execute a planned todo task by name";
 "perch.command.todoList" = "List all planned todo tasks in this workspace";
 "perch.command.model" = "View or switch active model (or press Ctrl+P)";
+"perch.command.login" = "Login to provider and load models";
 "perch.command.reasoning" = "Switch reasoning tier (e.g. low, standard, high)";
 "perch.command.skills" = "List all loaded project and global skills";
 "perch.command.skill" = "Inspect instructions of a specific skill";
@@ -121,3 +122,34 @@
 "settings.item.enableDebugLog.desc" = "Output detailed subprocess execution and diagnostic log info";
 "settings.item.enableSandboxedBash.name" = "Bash OS Sandbox (enableSandboxedBash)";
 "settings.item.enableSandboxedBash.desc" = "Isolate workspace via Seatbelt/bwrap (unsandboxed when disabled)";
+"settings.item.enabledModels.name" = "Enabled Models (enabledModels)";
+"settings.item.enabledModels.desc" = "Allowed models checklist (Press Space or Enter to configure)";
+
+/* Enabled Models Checklist */
+"settings.models.title" = "⚙ Perch Settings: Enabled Models";
+"settings.models.help" = "Space: Toggle checkbox   A: Select/Deselect All   Enter: Save   Esc: Cancel";
+"settings.models.colStatus" = "Status";
+"settings.models.colId" = "Model ID";
+"settings.models.colDesc" = "Name & Context";
+"settings.models.empty" = "No models found in ModelRegistry";
+"settings.models.moreAbove" = "%d more models above...";
+"settings.models.moreBelow" = "%d more models below...";
+"settings.models.footer" = "Checked: %d / %d models  •  [Space] Toggle  •  [Enter] Save";
+"settings.models.editHint" = "Press Space/Enter to edit";
+"settings.models.count" = "%d models";
+"settings.models.allEnabled" = "All Enabled";
+
+/* Login */
+"login.provider.select" = "Select provider to login:";
+"login.provider.cancel" = "Cancel";
+"login.key.prompt" = "Enter NVIDIA API Key:";
+"login.key.empty" = "API Key cannot be empty";
+"login.success" = "Login successful! Saved API Key and loaded %d NVIDIA models. Use /model to view and switch.";
+"login.error.invalidKey" = "Invalid API Key (HTTP 401 Unauthorized)";
+"login.error.network" = "Failed to connect to NVIDIA API: %@";
+"login.error.api" = "NVIDIA API error (HTTP %d): %@";
+"login.error.fileWrite" = "Failed to write file: %@";
+"login.usage" = "Usage: /login <provider> <api-key> (e.g. /login nvidia nvapi-...)";
+
+/* Model */
+"model.notAllowed" = "  ✖ Model '%@' is not in the enabled models list [%@].";

@@ -3,6 +3,7 @@ import Foundation
 /// User preferences and harness defaults loaded from `settings.json`
 public struct AgentSettings: Sendable, Equatable {
   public var defaultModel: String?
+  public var enabledModels: [String]?
   public var language: String?
   public var reasoningTier: String?
   public var enableTracing: Bool?
@@ -13,6 +14,7 @@ public struct AgentSettings: Sendable, Equatable {
 
   public init(
     defaultModel: String? = nil,
+    enabledModels: [String]? = nil,
     language: String? = nil,
     reasoningTier: String? = nil,
     enableTracing: Bool? = nil,
@@ -22,6 +24,7 @@ public struct AgentSettings: Sendable, Equatable {
     enableSandboxedBash: Bool? = nil
   ) {
     self.defaultModel = defaultModel
+    self.enabledModels = enabledModels
     self.language = language
     self.reasoningTier = reasoningTier
     self.enableTracing = enableTracing
@@ -64,6 +67,7 @@ public struct AgentSettings: Sendable, Equatable {
   /// 程式碼屬性定義的固定順序，用於確保 settings.json 的 key 排序完全與程式碼定義一致
   public static let propertyOrder: [String] = [
     "defaultModel",
+    "enabledModels",
     "language",
     "reasoningTier",
     "enableTracing",
@@ -77,6 +81,7 @@ public struct AgentSettings: Sendable, Equatable {
   public func value(forKey key: String) -> Any? {
     switch key {
     case "defaultModel": return defaultModel
+    case "enabledModels": return enabledModels
     case "language": return language
     case "reasoningTier": return reasoningTier
     case "enableTracing": return enableTracing
@@ -94,6 +99,8 @@ public struct AgentSettings: Sendable, Equatable {
     switch lower {
     case "defaultmodel", "model", "1":
       self.defaultModel = Self.parseString(value)
+    case "enabledmodels", "allowedmodels", "models":
+      self.enabledModels = Self.parseStringArray(value)
     case "language", "userlanguage", "2":
       self.language = Self.parseString(value)
     case "reasoningtier", "reasoning", "3":
@@ -125,6 +132,43 @@ public struct AgentSettings: Sendable, Equatable {
     return trimmed
   }
 
+  private static func parseStringArray(_ value: Any?) -> [String]? {
+    guard let value else { return nil }
+    if let arr = value as? [String] {
+      let trimmed = arr.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter {
+        !$0.isEmpty && $0.lowercased() != "unset" && $0.lowercased() != "none"
+          && $0.lowercased() != "null"
+      }
+      return trimmed.isEmpty ? nil : trimmed
+    }
+    if let arr = value as? [Any] {
+      let trimmed = arr.compactMap {
+        ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+      }.filter {
+        !$0.isEmpty && $0.lowercased() != "unset" && $0.lowercased() != "none"
+          && $0.lowercased() != "null"
+      }
+      return trimmed.isEmpty ? nil : trimmed
+    }
+    if let str = value as? String {
+      let trimmedStr = str.trimmingCharacters(in: .whitespacesAndNewlines)
+      if trimmedStr.isEmpty || trimmedStr.lowercased() == "unset"
+        || trimmedStr.lowercased() == "none"
+        || trimmedStr.lowercased() == "null"
+      {
+        return nil
+      }
+      let items = trimmedStr.components(separatedBy: CharacterSet(charactersIn: ",\n;"))
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter {
+          !$0.isEmpty && $0.lowercased() != "unset" && $0.lowercased() != "none"
+            && $0.lowercased() != "null"
+        }
+      return items.isEmpty ? nil : items
+    }
+    return nil
+  }
+
   private static func parseBool(_ value: Any?) -> Bool? {
     guard let value else { return nil }
     if let b = value as? Bool { return b }
@@ -152,6 +196,18 @@ public struct AgentSettings: Sendable, Equatable {
           .replacingOccurrences(of: "\r", with: "\\r")
           .replacingOccurrences(of: "\t", with: "\\t")
         lines.append("  \"\(key)\": \"\(escaped)\"")
+      } else if let arr = val as? [String] {
+        let escapedItems = arr.map { item in
+          let escaped =
+            item
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\r", with: "\\r")
+            .replacingOccurrences(of: "\t", with: "\\t")
+          return "\"\(escaped)\""
+        }
+        lines.append("  \"\(key)\": [\(escapedItems.joined(separator: ", "))]")
       } else if let boolVal = val as? Bool {
         lines.append("  \"\(key)\": \(boolVal ? "true" : "false")")
       }
@@ -248,6 +304,8 @@ public struct AgentSettings: Sendable, Equatable {
 
     let model = (json["defaultModel"] as? String) ?? (json["model"] as? String)
 
+    let enabledModels = Self.parseStringArray(json["enabledModels"] ?? json["allowedModels"])
+
     let lang =
       (json["language"] as? String)
       ?? (json["userLanguage"] as? String)
@@ -284,6 +342,7 @@ public struct AgentSettings: Sendable, Equatable {
 
     return AgentSettings(
       defaultModel: model,
+      enabledModels: enabledModels,
       language: lang,
       reasoningTier: reasoning,
       enableTracing: tracing,
