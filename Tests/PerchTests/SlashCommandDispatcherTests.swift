@@ -500,7 +500,7 @@ struct SlashCommandDispatcherTests {
     let colId = 60
     for m in summaries {
       let w = m.id.visibleDisplayWidth
-      let paddedId = w < colId ? m.id + String(repeating: " ", count: colId - w) : m.id
+      let paddedId = w < colId ? m.id.padding(toLength: colId, withPad: " ", startingAt: 0) : m.id
       #expect(paddedId.visibleDisplayWidth >= colId)
       if w < colId {
         #expect(paddedId.visibleDisplayWidth == colId)

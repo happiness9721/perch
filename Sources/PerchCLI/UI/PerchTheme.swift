@@ -556,7 +556,8 @@ public enum PerchTheme {
     let plainRight =
       "\(plainCtx)  •  model: \(modelName)  •  reasoning: \(reasoningTier)\(plainTracing)\(plainCtrlO) "
     let spaceCount = max(1, cols - plainLeft.count - plainRight.count)
-    let statusBar = leftStatus + String(repeating: " ", count: spaceCount) + rightStatus
+    let statusBar =
+      leftStatus + "".padding(toLength: spaceCount, withPad: " ", startingAt: 0) + rightStatus
     out += "\u{001B}[2K" + statusBar
 
     // 10. Move cursor back up to active input line
@@ -700,7 +701,8 @@ public enum PerchTheme {
     for line in lines {
       formatted.append("│ ".magenta + line)
     }
-    let footer = "└".magenta + String(repeating: "─", count: max(0, maxCols - 2)).magenta
+    let footer =
+      "└".magenta + "".padding(toLength: max(0, maxCols - 2), withPad: "─", startingAt: 0).magenta
     formatted.append(footer)
     return formatted.joined(separator: "\n")
   }
@@ -711,7 +713,8 @@ public enum PerchTheme {
     let plain = label + summary
     let width = plain.visibleDisplayWidth
     let padding = max(0, maxCols - width)
-    return String(repeating: " ", count: padding) + label.yellow.bold + summary.dim
+    return "".padding(toLength: padding, withPad: " ", startingAt: 0) + label.yellow.bold
+      + summary.dim
   }
 
   /// 將 token 使用量與工具完成耗時合併成單一行（放在模型回覆下方）
@@ -729,7 +732,7 @@ public enum PerchTheme {
       // 僅有 token：靠右對齊（保留原本行為）
       let width = tokenPart.visibleDisplayWidth
       let padding = max(0, maxCols - width)
-      return String(repeating: " ", count: padding) + tokenPart
+      return "".padding(toLength: padding, withPad: " ", startingAt: 0) + tokenPart
     }
 
     // 有 completed：completed 靠左，token 靠右，中間空白
@@ -738,7 +741,7 @@ public enum PerchTheme {
     let completionWidth = completionPart.visibleDisplayWidth
     let padding = max(0, maxCols - tokenWidth - completionWidth)
 
-    return completionPart + String(repeating: " ", count: padding) + tokenPart
+    return completionPart + "".padding(toLength: padding, withPad: " ", startingAt: 0) + tokenPart
   }
 
   // MARK: - Legacy Fullscreen (retained for backward compatibility)
@@ -830,7 +833,8 @@ public enum PerchTheme {
     let plainLeft = " /model to switch  •  /help for guide"
     let plainRight = "model: \(modelName)  •  reasoning: \(reasoningTier) "
     let spaceCount = max(1, cols - plainLeft.count - plainRight.count)
-    let statusBar = leftStatus + String(repeating: " ", count: spaceCount) + rightStatus
+    let statusBar =
+      leftStatus + "".padding(toLength: spaceCount, withPad: " ", startingAt: 0) + rightStatus
     print(statusBar, terminator: "")
 
     let activeCursorLine = min(cursorLine, inputHeight - 1)

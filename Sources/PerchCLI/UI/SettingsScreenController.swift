@@ -762,6 +762,6 @@ public final class SettingsScreenController: @unchecked Sendable {
   private func padDisplay(_ str: String, to targetWidth: Int) -> String {
     let w = str.visibleDisplayWidth
     if w >= targetWidth { return str }
-    return str + String(repeating: " ", count: targetWidth - w)
+    return str + "".padding(toLength: targetWidth - w, withPad: " ", startingAt: 0)
   }
 }

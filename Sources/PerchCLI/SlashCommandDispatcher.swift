@@ -713,7 +713,8 @@ struct ModelCommandHandler: SlashCommandHandler {
     for m in summaries {
       let marker = (m.id == session.currentModelName) ? "● " : "  "
       let idWidth = m.id.visibleDisplayWidth
-      let paddedId = idWidth < colId ? m.id + String(repeating: " ", count: colId - idWidth) : m.id
+      let paddedId =
+        idWidth < colId ? m.id.padding(toLength: colId, withPad: " ", startingAt: 0) : m.id
       modelText += "    \(marker)\(paddedId) (\(m.name), \(m.contextWindow.formatTokenCount) ctx)\n"
     }
     session.printAbovePrompt(modelText.trimmingCharacters(in: .whitespacesAndNewlines))
