@@ -25,6 +25,7 @@
 "perch.command.new" = "開啟全新對話（重置對話歷史）";
 "perch.command.resume" = "恢復歷史對話 Session（可加 latest 或開啟選單）";
 "perch.command.settings" = "開啟設定選單調整設定項目";
+"perch.command.retry" = "重新送出最後一筆沒有收到結果的請求";
 "perch.command.help" = "顯示此說明訊息";
 "perch.command.exit" = "結束互動模式";
 "perch.command.detach" = "清除已附加的檔案與圖片媒體";
@@ -49,6 +50,10 @@
 "resume.sessionNotFound" = "  ⚠ 找不到指定的 Session：%@";
 "resume.bannerTitle" = "已恢復 Session";
 "resume.noSessionsToResume" = "  ⚠ 找不到可恢復的 Session。";
+
+/* Retry command */
+"retry.noRequest" = "  ⚠ 目前沒有未完成或中斷的請求可供重試。";
+"retry.retrying" = "  [正在重試最後一筆請求...]";
 
 /* Todo command & screen */
 "todo.typoHint" = "  💡 你是指「/todo」嗎？使用方式：/todo [要做的事項] 或 /todo list。";

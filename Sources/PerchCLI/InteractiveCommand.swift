@@ -313,6 +313,12 @@ struct InteractiveCommand: AsyncParsableCommand {
 
       let activeReadOnlyMode = readOnlyMode
       let activePrompt = turnPrompt
+      let retryRequest = InteractiveSession.PendingRetryRequest(
+        prompt: activePrompt,
+        displayPrompt: displayPrompt ?? prompt,
+        attachments: attachments,
+        isReadOnly: activeReadOnlyMode
+      )
       runner.currentTurnTask = Task {
         do {
           _ = try await runner.loop.runTurn(
@@ -414,7 +420,9 @@ struct InteractiveCommand: AsyncParsableCommand {
               }
             }
           }
+          session.clearFailedRequest()
         } catch {
+          session.recordFailedRequest(retryRequest)
           spinner.stop()
           session.isExecuting = false
           session.executionStatus = nil
@@ -870,11 +878,12 @@ struct InteractiveCommand: AsyncParsableCommand {
             break replLoop
           case .notCommand:
             break
-          case .executePrompt(let prompt, let displayPrompt, let isReadOnly):
+          case .executePrompt(let prompt, let displayPrompt, let isReadOnly, let attachments):
             session.clearAttachedFiles()
             session.clearPendingBashOutputs()
             executeTurn(
-              prompt: prompt, displayPrompt: displayPrompt, attachments: [], isReadOnly: isReadOnly)
+              prompt: prompt, displayPrompt: displayPrompt, attachments: attachments,
+              isReadOnly: isReadOnly)
             continue
           }
 
@@ -923,10 +932,11 @@ struct InteractiveCommand: AsyncParsableCommand {
           break pipeLoop
         case .notCommand:
           break
-        case .executePrompt(let prompt, let displayPrompt, let isReadOnly):
+        case .executePrompt(let prompt, let displayPrompt, let isReadOnly, let attachments):
           session.clearPendingBashOutputs()
           executeTurn(
-            prompt: prompt, displayPrompt: displayPrompt, attachments: [], isReadOnly: isReadOnly)
+            prompt: prompt, displayPrompt: displayPrompt, attachments: attachments,
+            isReadOnly: isReadOnly)
           await runner.currentTurnTask?.value
           continue
         }

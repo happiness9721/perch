@@ -131,6 +131,11 @@ public struct CommandMenuState: Sendable, Equatable {
         insertText: "/settings"
       ),
       PerchCommandItem(
+        name: "/retry",
+        description: LocalizedString.localized("perch.command.retry", language: language),
+        insertText: "/retry"
+      ),
+      PerchCommandItem(
         name: "/help",
         description: LocalizedString.localized("perch.command.help", language: language),
         insertText: "/help"

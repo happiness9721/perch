@@ -25,6 +25,7 @@
 "perch.command.new" = "Start a new conversation (reset chat history)";
 "perch.command.resume" = "Resume previous session (or open session menu)";
 "perch.command.settings" = "Open interactive settings menu to adjust configuration";
+"perch.command.retry" = "Resend the last request that did not receive a result";
 "perch.command.help" = "Show this help";
 "perch.command.exit" = "Exit interactive mode";
 "perch.command.detach" = "Clear attached files and media";
@@ -49,6 +50,10 @@
 "resume.sessionNotFound" = "  ⚠ Session not found: %@";
 "resume.bannerTitle" = "Resumed Session";
 "resume.noSessionsToResume" = "  ⚠ No previous sessions found to resume.";
+
+/* Retry command */
+"retry.noRequest" = "  ⚠ No interrupted or failed request to retry.";
+"retry.retrying" = "  [Retrying last request...]";
 
 /* Todo command & screen */
 "todo.typoHint" = "  💡 Did you mean '/todo'? Usage: /todo [task] or /todo list.";

@@ -53,6 +53,26 @@ final class InteractiveSession: @unchecked Sendable {
     let exitCode: Int
   }
   var pendingBashOutputs: [PendingBashOutput] = []
+  /// 暫存等待重試之請求資訊（用於 /retry 指令）
+  struct PendingRetryRequest: Sendable, Equatable {
+    let prompt: String
+    let displayPrompt: String?
+    let attachments: [Attachment]
+    let isReadOnly: Bool
+
+    init(
+      prompt: String,
+      displayPrompt: String? = nil,
+      attachments: [Attachment] = [],
+      isReadOnly: Bool = false
+    ) {
+      self.prompt = prompt
+      self.displayPrompt = displayPrompt
+      self.attachments = attachments
+      self.isReadOnly = isReadOnly
+    }
+  }
+  var lastFailedRequest: PendingRetryRequest? = nil
   /// 使用者偏好語言（來自 settings.json），用於切換介面語系
   var language: String?
   var settings: AgentSettings
@@ -927,6 +947,7 @@ final class InteractiveSession: @unchecked Sendable {
   func resetSessionState() {
     clearAttachedFiles()
     clearPendingBashOutputs()
+    clearFailedRequest()
     lastToolFullOutput = nil
     lastToolName = nil
     lastToolDurationMs = nil
@@ -936,6 +957,18 @@ final class InteractiveSession: @unchecked Sendable {
     sessionId = UUID().uuidString
     sessionTitle = nil
     isSessionPersisted = false
+  }
+
+  func recordFailedRequest(_ request: PendingRetryRequest) {
+    lock.withLock {
+      lastFailedRequest = request
+    }
+  }
+
+  func clearFailedRequest() {
+    lock.withLock {
+      lastFailedRequest = nil
+    }
   }
 
   func addPendingBashOutput(command: String, output: String, exitCode: Int) {

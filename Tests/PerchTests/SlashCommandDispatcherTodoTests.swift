@@ -114,7 +114,7 @@ struct SlashCommandDispatcherTodoTests {
       mcpStatuses: &mcpStatuses
     )
 
-    if case .executePrompt(let prompt, let displayPrompt, let isReadOnly) = result {
+    if case .executePrompt(let prompt, let displayPrompt, let isReadOnly, _) = result {
       #expect(displayPrompt == "/todo 重構 SafePathResolver 模組")
       #expect(isReadOnly == true)
       #expect(prompt.contains("TODO PLANNING MODE"))
@@ -154,7 +154,7 @@ struct SlashCommandDispatcherTodoTests {
       mcpStatuses: &mcpStatuses
     )
 
-    if case .executePrompt(let prompt, let displayPrompt, let isReadOnly) = result {
+    if case .executePrompt(let prompt, let displayPrompt, let isReadOnly, _) = result {
       #expect(displayPrompt == "/todo 實作深層符號連結檢查")
       #expect(isReadOnly == true)
       #expect(prompt.contains("TODO PLANNING MODE"))
@@ -209,7 +209,7 @@ struct SlashCommandDispatcherTodoTests {
       mcpStatuses: &mcpStatuses
     )
 
-    if case .executePrompt(let prompt, let displayPrompt, let isReadOnly) = result {
+    if case .executePrompt(let prompt, let displayPrompt, let isReadOnly, _) = result {
       #expect(displayPrompt == "/todo run \(taskName)")
       #expect(isReadOnly == false)
       #expect(prompt == taskPrompt)

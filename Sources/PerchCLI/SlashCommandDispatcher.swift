@@ -10,7 +10,12 @@ enum SlashCommandResult: Equatable, Sendable {
   /// 非內建斜線或快捷指令，應交由 AgentLoop 作為對話提示詞執行
   case notCommand
   /// 執行指定提示詞的對話輪次（例如 /todo 或 /todo run）
-  case executePrompt(prompt: String, displayPrompt: String, isReadOnly: Bool = false)
+  case executePrompt(
+    prompt: String,
+    displayPrompt: String,
+    isReadOnly: Bool = false,
+    attachments: [Attachment] = []
+  )
 }
 
 /// 封裝斜線指令派發所需的執行環境與外部狀態上下文。
@@ -1236,6 +1241,32 @@ struct TodoCommandHandler: SlashCommandHandler {
   }
 }
 
+/// `/retry` 重新送出最後一筆未收到結果之請求處理器
+struct RetryCommandHandler: SlashCommandHandler {
+  func canHandle(_ input: String) -> Bool {
+    input == "/retry" || input == "/retry "
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+    guard let retryRequest = session.lastFailedRequest else {
+      let msg = LocalizedString.localized("retry.noRequest", language: session.language)
+      session.printAbovePrompt(msg.yellow)
+      return .handled
+    }
+
+    let retryingMsg = LocalizedString.localized("retry.retrying", language: session.language)
+    session.printAbovePrompt(retryingMsg.dim.cyan)
+
+    return .executePrompt(
+      prompt: retryRequest.prompt,
+      displayPrompt: retryRequest.displayPrompt ?? retryRequest.prompt,
+      isReadOnly: retryRequest.isReadOnly,
+      attachments: retryRequest.attachments
+    )
+  }
+}
+
 /// `/help` 與 `help` 說明文字處理器
 struct HelpCommandHandler: SlashCommandHandler {
   func canHandle(_ input: String) -> Bool {
@@ -1271,6 +1302,7 @@ enum SlashCommandDispatcher {
     SkillsCommandHandler(),
     MCPCommandHandler(),
     TodoCommandHandler(),
+    RetryCommandHandler(),
     HelpCommandHandler(),
   ]
 
@@ -1348,6 +1380,7 @@ enum SlashCommandDispatcher {
     let newDesc = LocalizedString.localized("perch.command.new", language: language)
     let resumeDesc = LocalizedString.localized("perch.command.resume", language: language)
     let settingsDesc = LocalizedString.localized("perch.command.settings", language: language)
+    let retryDesc = LocalizedString.localized("perch.command.retry", language: language)
     let helpDesc = LocalizedString.localized("perch.command.help", language: language)
     let exitDesc = LocalizedString.localized("perch.command.exit", language: language)
 
@@ -1386,6 +1419,7 @@ enum SlashCommandDispatcher {
           /new                         - \(newDesc)
           /resume [latest/<id>]        - \(resumeDesc)
           /settings                    - \(settingsDesc)
+          /retry                       - \(retryDesc)
           /help                        - \(helpDesc)
           exit                         - \(exitDesc)
           !<command>                   - \(bangDesc)
