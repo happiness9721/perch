@@ -168,4 +168,71 @@ struct TodoListScreenTests {
     #expect(rendered.contains("查看完整提示詞"))
     #expect(rendered.contains("執行任務"))
   }
+
+  @Test("✅ 渲染輸出絕不包含尾端換行符（防止終端機在最後一行觸發向上捲動）")
+  func testRenderOutputDoesNotEndWithNewline() throws {
+    let (db, tempDir, cleanup) = try createTestDatabase()
+    defer { cleanup() }
+
+    // 1. 空清單渲染
+    let emptyScreen = TodoListScreenController(
+      workspacePath: tempDir.path,
+      database: db
+    )
+    let emptyRendered = emptyScreen.render(cols: 80)
+    #expect(!emptyRendered.isEmpty)
+    #expect(!emptyRendered.hasSuffix("\n"), "空清單渲染輸出不應以換行結尾")
+
+    // 2. 有任務清單渲染
+    try db.saveTodo(name: "任務一", prompt: "Prompt 1", workspacePath: tempDir.path)
+    let populatedScreen = TodoListScreenController(
+      workspacePath: tempDir.path,
+      database: db
+    )
+    let popRendered = populatedScreen.render(cols: 80)
+    #expect(!popRendered.isEmpty)
+    #expect(!popRendered.hasSuffix("\n"), "有內容清單渲染輸出不應以換行結尾")
+  }
+
+  @Test("✅ InteractiveSession 底部 Pane 錨定、子選單開啟時抑制輸入框洩漏與關閉復位")
+  func testSessionTodoListScreenAnchoringAndPromptSuppression() throws {
+    let (_, tempDir, cleanup) = try createTestDatabase()
+    defer { cleanup() }
+
+    let skillRegistry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
+    let context = try ToolContext(workspaceURL: tempDir, skillRegistry: skillRegistry)
+    let session = InteractiveSession(
+      context: context,
+      model: "mock-local",
+      reasoning: "standard",
+      tracing: false,
+      debugLog: false,
+      tokens: false,
+      contextWindow: 128_000,
+      isInteractive: true
+    )
+
+    // 設定啟動時的空白墊高行數
+    session.promptState.remainingBottomPadding = 12
+    session.promptState.isCursorAboveBottomPadding = true
+
+    // 1. 開啟 TodoListScreen
+    session.openTodoListScreen()
+    #expect(session.todoListScreen != nil)
+    #expect(session.todoListScreenRenderHeight > 0)
+    #expect(session.todoListScreenPadDown > 0)
+    #expect(session.promptState.isCursorAboveBottomPadding == false)
+
+    // 2. 當子選單處於開啟狀態時呼叫 printAbovePrompt，不可擅自重繪輸入框
+    session.printAbovePrompt("── 待辦任務完整提示詞 ──\n這是完整提示詞內容")
+    #expect(session.promptState.aboveLines.contains { $0.contains("待辦任務完整提示詞") })
+    #expect(session.promptState.previousHeight == 0, "子選單開啟時 printAbovePrompt 應抑制 prompt 繪製")
+
+    // 3. 關閉 TodoListScreen
+    session.closeTodoListScreen()
+    #expect(session.todoListScreen == nil)
+    #expect(session.todoListScreenRenderHeight == 0)
+    #expect(session.todoListScreenPadDown == 0)
+    #expect(session.promptState.isCursorAboveBottomPadding == true, "關閉後游標應正確標記回彈復位至頂部")
+  }
 }

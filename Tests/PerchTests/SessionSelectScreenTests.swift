@@ -155,4 +155,65 @@ struct SessionSelectScreenTests {
     #expect(output.contains("sess-abc"))
     #expect(output.contains("150 tokens"))
   }
+
+  @Test("✅ 渲染輸出絕不包含尾端換行符（防止終端機在最後一行觸發向上捲動）")
+  func testRenderOutputDoesNotEndWithNewline() throws {
+    let (tempDir, dbURL) = createTempDatabase()
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let db = SessionDatabase(databaseURL: dbURL)
+    let ws = tempDir.path
+
+    // 1. 空清單渲染
+    let emptyController = SessionSelectScreenController(workspacePath: ws, database: db)
+    let emptyOutput = emptyController.render(cols: 80)
+    #expect(!emptyOutput.isEmpty)
+    #expect(!emptyOutput.hasSuffix("\n"), "空清單渲染輸出不應以換行結尾")
+
+    // 2. 有資料渲染
+    let s1 = SessionRecord(
+      id: "sess-1", workspacePath: ws, title: "Test", model: "m", reasoningTier: "r",
+      createdAt: Date(), updatedAt: Date())
+    try db.saveSession(s1, messages: [ChatMessage(role: .user, content: "hi")])
+    let populatedController = SessionSelectScreenController(workspacePath: ws, database: db)
+    let popOutput = populatedController.render(cols: 80)
+    #expect(!popOutput.isEmpty)
+    #expect(!popOutput.hasSuffix("\n"), "有內容清單渲染輸出不應以換行結尾")
+  }
+
+  @Test("✅ InteractiveSession 底部 Pane 錨定與關閉後復位")
+  func testSessionSelectScreenAnchoringAndRestoration() throws {
+    let (tempDir, _) = createTempDatabase()
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let skillRegistry = SkillRegistry(workspaceURL: tempDir, globalSearchPaths: [])
+    let context = try ToolContext(workspaceURL: tempDir, skillRegistry: skillRegistry)
+    let session = InteractiveSession(
+      context: context,
+      model: "mock-local",
+      reasoning: "standard",
+      tracing: false,
+      debugLog: false,
+      tokens: false,
+      contextWindow: 128_000,
+      isInteractive: true
+    )
+
+    session.promptState.remainingBottomPadding = 12
+    session.promptState.isCursorAboveBottomPadding = true
+
+    // 1. 開啟 SessionSelectScreen
+    session.openSessionSelectScreen()
+    #expect(session.sessionSelectScreen != nil)
+    #expect(session.sessionSelectScreenRenderHeight > 0)
+    #expect(session.sessionSelectScreenPadDown > 0)
+    #expect(session.promptState.isCursorAboveBottomPadding == false)
+
+    // 2. 關閉 SessionSelectScreen
+    session.closeSessionSelectScreen()
+    #expect(session.sessionSelectScreen == nil)
+    #expect(session.sessionSelectScreenRenderHeight == 0)
+    #expect(session.sessionSelectScreenPadDown == 0)
+    #expect(session.promptState.isCursorAboveBottomPadding == true)
+  }
 }

@@ -219,4 +219,19 @@ struct QuestionScreenTests {
     #expect(cursorFinal?.row == cursor1.row)
     #expect((cursorFinal?.col ?? 0) > cursor1.col)
   }
+
+  @Test("✅ 渲染輸出絕不包含尾端換行符（防止終端機在最後一行觸發向上捲動）")
+  func testRenderOutputDoesNotEndWithNewline() {
+    let screen = QuestionScreenController(
+      question: "選擇哪種架構？",
+      options: ["選項 A", "選項 B"]
+    )
+    let rendered = screen.render(cols: 80)
+    #expect(!rendered.isEmpty)
+    #expect(!rendered.hasSuffix("\n"), "QuestionScreen 渲染輸出不應以換行結尾")
+
+    let (withCursorRendered, _) = screen.renderWithCursor(cols: 80)
+    #expect(!withCursorRendered.isEmpty)
+    #expect(!withCursorRendered.hasSuffix("\n"), "QuestionScreen renderWithCursor 輸出不應以換行結尾")
+  }
 }
