@@ -252,7 +252,16 @@ public enum PerchTheme {
       let isSelected = absoluteIndex == menu.selectedIndex
       let pointer = isSelected ? "❯".cyan.bold : " "
 
-      let paddedName = item.name.padding(toLength: 20, withPad: " ", startingAt: 0)
+      // 檔案選單（@ 觸發）的檔名較長，採用 60 字元寬度對齊；
+      // 指令選單（/ 觸發）維持 20 字元寬度。
+      let namePadding: Int
+      switch menu.activeTrigger {
+      case .file:
+        namePadding = 60
+      case .command, .none:
+        namePadding = 20
+      }
+      let paddedName = item.name.padding(toLength: namePadding, withPad: " ", startingAt: 0)
       let nameStyled = isSelected ? paddedName.bold.cyan : paddedName.bold
 
       // 計算可用於描述的剩餘寬度：扣除前綴、指標、名稱欄位與分隔空格
