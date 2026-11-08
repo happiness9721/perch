@@ -50,8 +50,8 @@ struct AttachedFilesTests {
     #expect(!displayPrompt.contains("Line 11 of the long file content"))
     #expect(!displayPrompt.contains("Line 25 of the long file content"))
     #expect(displayPrompt.contains("... [15 lines truncated]"))
-    #expect(displayPrompt.contains("--- 結束：long.txt ---"))
-    #expect(displayPrompt.contains("使用者提示：\n請分析此檔案"))
+    #expect(displayPrompt.contains("--- End File: long.txt ---"))
+    #expect(displayPrompt.contains("User Prompt:\n請分析此檔案"))
   }
 
   @Test("✅ 附加 10 行以內的文字檔案時，forDisplay=true 不會截斷")
@@ -99,9 +99,9 @@ struct AttachedFilesTests {
   @Test("✅ truncatePromptForDisplay 能將完整 prompt 中的長附加檔案區塊安全截斷，且不重複截斷")
   func testTruncatePromptForDisplay() throws {
     let rawPrompt = """
-      以下是使用者附加的檔案內容（請參考後續提示）：
+      Below are file contents attached by the user (refer to subsequent instructions):
 
-      --- 檔案：sample.txt ---
+      --- File: sample.txt ---
       Line 1
       Line 2
       Line 3
@@ -114,9 +114,9 @@ struct AttachedFilesTests {
       Line 10
       Line 11
       Line 12
-      --- 結束：sample.txt ---
+      --- End File: sample.txt ---
 
-      使用者提示：
+      User Prompt:
       使用者自訂提示
       """
 
@@ -125,8 +125,8 @@ struct AttachedFilesTests {
     #expect(!truncated.contains("Line 11"))
     #expect(!truncated.contains("Line 12"))
     #expect(truncated.contains("... [2 lines truncated]"))
-    #expect(truncated.contains("--- 結束：sample.txt ---"))
-    #expect(truncated.contains("使用者提示：\n使用者自訂提示"))
+    #expect(truncated.contains("--- End File: sample.txt ---"))
+    #expect(truncated.contains("User Prompt:\n使用者自訂提示"))
 
     // 重複調用不會重複截斷
     let secondPass = InteractiveSession.truncatePromptForDisplay(truncated)

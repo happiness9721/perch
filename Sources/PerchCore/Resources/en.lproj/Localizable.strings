@@ -4,19 +4,29 @@
 "perch.command.ask" = "Ask about codebase in read-only mode (no file edits)";
 "perch.command.todo" = "Plan a task via grill-me interview (saves to todos db)";
 "perch.command.todoRun" = "Execute a planned todo task by name";
+"perch.command.todoList" = "List all planned todo tasks in this workspace";
 "perch.command.model" = "View or switch active model (or press Ctrl+P)";
 "perch.command.reasoning" = "Switch reasoning tier (e.g. low, standard, high)";
 "perch.command.skills" = "List all loaded project and global skills";
 "perch.command.skill" = "Inspect instructions of a specific skill";
 "perch.command.mcp" = "List, inspect, reload, or trust MCP servers and tools";
+"perch.command.mcpTrust" = "Review and trust workspace MCP server configurations";
+"perch.command.mcpReload" = "Restart and reconnect configured MCP servers";
 "perch.command.tokens" = "Inspect and toggle token usage statistics";
+"perch.command.tokensOn" = "Show token usage (in/out/cache) after each turn";
+"perch.command.tokensOff" = "Hide token usage metrics display";
 "perch.command.tracing" = "Inspect, clear, or view harness <-> model communication logs in HTML";
+"perch.command.tracingOn" = "Enable JSONL conversation tracing";
+"perch.command.tracingOff" = "Disable JSONL conversation tracing";
+"perch.command.tracingClear" = "Clear trace and debug logs in .perch/tracing/";
+"perch.command.tracingView" = "Generate and open HTML visual trace viewer in browser";
 "perch.command.clear" = "Clear terminal screen";
 "perch.command.new" = "Start a new conversation (reset chat history)";
 "perch.command.resume" = "Resume previous session (or open session menu)";
 "perch.command.settings" = "Open interactive settings menu to adjust configuration";
 "perch.command.help" = "Show this help";
 "perch.command.exit" = "Exit interactive mode";
+"perch.command.detach" = "Clear attached files and media";
 "perch.command.bang" = "Execute shell command via bash, output included in next conversation turn";
 "perch.command.doubleBang" = "Execute shell command via bash without including output in conversation";
 "perch.shortcuts.header" = "Shortcuts";
@@ -29,3 +39,85 @@
 "perch.shortcut.ctrlCD" = "Interrupt running task or exit";
 "perch.attachments.header" = "Attachments";
 "perch.attachments.atFile" = "Attach workspace file (supports Tab completion, see / for usage)";
+
+/* General / Screen */
+"screen.escBack" = "  [Esc] Back to prompt";
+
+/* Resume command */
+"resume.noSessions" = "  ⚠ No previous sessions found in this workspace.";
+"resume.sessionNotFound" = "  ⚠ Session not found: %@";
+"resume.bannerTitle" = "Resumed Session";
+"resume.noSessionsToResume" = "  ⚠ No previous sessions found to resume.";
+
+/* Todo command & screen */
+"todo.typoHint" = "  💡 Did you mean '/todo'? Usage: /todo [task] or /todo list.";
+"todo.list.empty" = "  No todo tasks currently. Use '/todo <task description>' to plan a new task via requirement interview.";
+"todo.list.header" = "── Todo Tasks (%d) ──\n";
+"todo.status.done" = "✔ [Done]";
+"todo.status.pending" = "● [Pending]";
+"todo.list.promptLabel" = "Prompt";
+"todo.list.runLabel" = "Run with";
+"todo.delete.specifyName" = "  ⚠ Please specify a task name to delete.";
+"todo.delete.success" = "  ✔ Deleted todo task: %@";
+"todo.delete.notFound" = "  ⚠ Todo task not found: %@";
+"todo.run.specifyName" = "  ⚠ Please specify a task name to run. Usage: /todo run [name]\n";
+"todo.run.specifyNameSimple" = "  ⚠ Please specify a task name to run.";
+"todo.run.availableTasks" = "  Available tasks:\n";
+"todo.run.notFound" = "  ⚠ Todo task '%@' not found. Use '/todo' to view all tasks.";
+"todo.run.started" = "  [✔ Started fresh session for Todo task: %@]\n";
+"todo.plan.usage" = "  Usage: /todo <task description> - Start grill-me requirement interview to plan a new task.";
+"todo.plan.summarizing" = "  [Summarizing previous conversation to start fresh Todo planning...]";
+"todo.plan.summaryError" = "  ⚠ Unable to summarize previous conversation due to model error, proceeding with task goal.";
+"todo.plan.started" = "  [✔ Previous conversation summarized and fresh Todo planning session started]";
+"todo.viewPrompt.header" = "── Todo Task [%@] Full Prompt ──";
+
+/* Todo screen TUI */
+"todo.screen.title" = "─── 📋 Todo Tasks (%d) ";
+"todo.screen.empty" = "  (No todo tasks found in this workspace. Use '/todo <task>' to plan a new task.)";
+"todo.screen.guide" = "  [↑/↓] Select  [v] View Prompt  [Enter] Run  [d/Bksp] Delete  [Esc] Cancel";
+"todo.delete.confirm" = "    ⚠ Delete task '%@'? [y/N]: ";
+
+/* Session select screen TUI */
+"sessionSelect.title" = "─── Resume Session (Workspace) ───";
+"sessionSelect.empty" = "  (No saved sessions found in this workspace)";
+"sessionSelect.guide" = "  [↑/↓] Select  [Enter] Resume  [d/Bksp] Delete  [Esc] Cancel";
+"sessionSelect.deleteConfirm" = "    ⚠ Delete this session? [y/N]: ";
+
+/* Settings */
+"settings.savedTo" = "  ✔ Settings saved to %@";
+"settings.changesDiscarded" = "  [Changes discarded, settings not saved]";
+"settings.screen.title" = "⚙ Perch Settings";
+"settings.screen.help" = "↑/↓: Navigate   ←/→: Change value   Backspace: Reset default   Esc: Exit menu";
+"settings.screen.headerItem" = "Setting";
+"settings.screen.headerValue" = "Current Value";
+"settings.screen.defaultTag" = "default";
+"settings.screen.descLabel" = "Description";
+"settings.screen.saveConfirm" = "  ❓ Save changes? (y/N) > ";
+"settings.screen.status" = "  Status: Use ↑/↓ to navigate, ←/→ to change value, Backspace to reset default, Esc to exit.";
+
+/* Clarification Question Screen */
+"question.title" = "─── ❓ Clarification Question ";
+"question.customAnswerPrefix" = "Custom answer: ";
+"question.typeCustomEmpty" = "Type a custom answer... (Press Enter to type)";
+"question.customAnswerFilled" = "Custom answer: \"%@\"";
+"question.legend.customInput" = "  [Enter] Submit answer  [Esc] Back to options";
+"question.legend.multiSelect" = "  [↑/↓] Select  [Space] Toggle  [1-%d] Pick  [Enter] Confirm  [Esc] Cancel";
+"question.legend.singleSelect" = "  [↑/↓] Select  [1-%d] Pick  [Enter] Confirm  [Esc] Cancel";
+
+/* Setting Items */
+"settings.item.defaultModel.name" = "Default Model (defaultModel)";
+"settings.item.defaultModel.desc" = "Default LLM model name (configured in models.json)";
+"settings.item.language.name" = "System Language (language)";
+"settings.item.language.desc" = "Preferred language for AI responses and interface";
+"settings.item.reasoningTier.name" = "Reasoning Tier (reasoningTier)";
+"settings.item.reasoningTier.desc" = "Model reasoning level (standard / low / medium / high)";
+"settings.item.enableTracing.name" = "Communication Tracing (enableTracing)";
+"settings.item.enableTracing.desc" = "Record full JSONL logs of harness-model requests and tool calls";
+"settings.item.showTokenUsage.name" = "Token Usage Metrics (showTokenUsage)";
+"settings.item.showTokenUsage.desc" = "Display token counts and cache hit ratio after each turn";
+"settings.item.enableTaskCompletionSound.name" = "Completion Sound (enableTaskCompletionSound)";
+"settings.item.enableTaskCompletionSound.desc" = "Emit terminal bell when long-running tasks complete";
+"settings.item.enableDebugLog.name" = "Debug Log (enableDebugLog)";
+"settings.item.enableDebugLog.desc" = "Output detailed subprocess execution and diagnostic log info";
+"settings.item.enableSandboxedBash.name" = "Bash OS Sandbox (enableSandboxedBash)";
+"settings.item.enableSandboxedBash.desc" = "Isolate workspace via Seatbelt/bwrap (unsandboxed when disabled)";

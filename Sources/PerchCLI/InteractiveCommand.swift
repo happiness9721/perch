@@ -208,12 +208,9 @@ struct InteractiveCommand: AsyncParsableCommand {
         )
         didResumeAtStartup = true
       } else {
-        let isEn = (settings.language?.lowercased().hasPrefix("en") == true)
-        print(
-          isEn
-            ? "  ⚠ No session found to resume.".yellow
-            : "  ⚠ 找不到可恢復的 Session。".yellow
-        )
+        let msg = LocalizedString.localized(
+          "resume.noSessionsToResume", language: settings.language)
+        print(msg.yellow)
       }
     }
 
@@ -267,6 +264,10 @@ struct InteractiveCommand: AsyncParsableCommand {
       if turnPrompt.hasPrefix("/ask ") {
         readOnlyMode = true
         turnPrompt = String(turnPrompt.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+      } else if turnPrompt.contains("\nUser Prompt:\n/ask ") {
+        readOnlyMode = true
+        turnPrompt = turnPrompt.replacingOccurrences(
+          of: "\nUser Prompt:\n/ask ", with: "\nUser Prompt:\n")
       } else if turnPrompt.contains("\n使用者提示：\n/ask ") {
         readOnlyMode = true
         turnPrompt = turnPrompt.replacingOccurrences(
@@ -490,11 +491,8 @@ struct InteractiveCommand: AsyncParsableCommand {
             session.settingsScreen = nil
             do {
               let savedURL = try session.settings.save(workspaceURL: session.context.workspaceURL)
-              let isEn = (newSettings.language?.lowercased().hasPrefix("en") == true)
-              let msg =
-                isEn
-                ? "  ✔ Settings saved to \(savedURL.lastPathComponent)"
-                : "  ✔ 設定已儲存至 \(savedURL.lastPathComponent)"
+              let msg = LocalizedString.format(
+                "settings.savedTo", language: newSettings.language, savedURL.lastPathComponent)
               session.printAbovePrompt(msg.green)
             } catch {
               session.printAbovePrompt("  ✖ 儲存設定失敗：\(error.localizedDescription)".red)
@@ -513,8 +511,8 @@ struct InteractiveCommand: AsyncParsableCommand {
           case .discardAndExit:
             session.clearSettingsScreen()
             session.settingsScreen = nil
-            let isEn = (session.language?.lowercased().hasPrefix("en") == true)
-            let msg = isEn ? "  [Changes discarded, settings not saved]" : "  [已捨棄變更，未儲存設定]"
+            let msg = LocalizedString.localized(
+              "settings.changesDiscarded", language: session.language)
             session.printAbovePrompt(msg.dim)
             session.renderPrompt()
           }
@@ -552,11 +550,8 @@ struct InteractiveCommand: AsyncParsableCommand {
             session.renderTodoListScreen()
           case .printPrompt(let name, let prompt):
             session.clearTodoListScreen()
-            let isEn = (session.language?.lowercased().hasPrefix("en") == true)
-            let header =
-              isEn
-              ? "── Prompt for [\(name)] ──"
-              : "── 待辦任務 [\(name)] 完整提示詞 ──"
+            let header = LocalizedString.format(
+              "todo.viewPrompt.header", language: session.language, name)
             session.printAbovePrompt("\(header)\n\(prompt)".white)
             session.renderTodoListScreen()
           case .runTask(let name, let prompt):
@@ -564,12 +559,9 @@ struct InteractiveCommand: AsyncParsableCommand {
             // 開啟全新 Session 執行任務（同 /new 般清空舊歷程並重設 Session）
             await runner.loop.resetConversation()
             session.resetSessionState()
-            let isEn = (session.language?.lowercased().hasPrefix("en") == true)
-            session.printAbovePrompt(
-              isEn
-                ? "  [✔ Started fresh session for Todo task: \(name)]".green
-                : "  [✔ 已開啟全新 Session 執行 Todo 任務：\(name)]".green
-            )
+            let startedMsg = LocalizedString.format(
+              "todo.run.started", language: session.language, name)
+            session.printAbovePrompt(startedMsg.trimmingCharacters(in: .newlines).green)
             executeTurn(prompt: prompt, displayPrompt: "/todo run \(name)", isReadOnly: false)
           case .dismiss:
             session.closeTodoListScreen()
@@ -800,9 +792,9 @@ struct InteractiveCommand: AsyncParsableCommand {
           var submitted = session.textInput.fullText.trimmingCharacters(
             in: .whitespacesAndNewlines)
           if submitted.isEmpty, !session.attachedAttachments.isEmpty {
-            submitted = "請分析或描述此附加圖片"
+            submitted = "Please analyze or describe this attached image."
           } else if submitted.isEmpty, !session.pendingBashOutputs.isEmpty {
-            submitted = "請分析上述指令執行結果"
+            submitted = "Please analyze the shell command execution output above."
           }
           guard !submitted.isEmpty else { continue }
 

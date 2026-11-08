@@ -159,7 +159,7 @@ struct SlashCommandDispatcherTodoTests {
       #expect(isReadOnly == true)
       #expect(prompt.contains("TODO PLANNING MODE"))
       #expect(prompt.contains("實作深層符號連結檢查"))
-      #expect(prompt.contains("前次對話背景脈絡摘要"))
+      #expect(prompt.contains("PREVIOUS CONVERSATION CONTEXT SUMMARY"))
       #expect(prompt.contains("前次對話摘要"))
       #expect(prompt.contains("ask_question"))
       #expect(prompt.contains("save_todo"))

@@ -4,19 +4,29 @@
 "perch.command.ask" = "以唯讀模式詢問程式碼庫（不會修改檔案）";
 "perch.command.todo" = "透過 grill-me 拷問釐清需求並規劃待辦任務（存入 todos db）";
 "perch.command.todoRun" = "開始執行規劃好的待辦任務";
+"perch.command.todoList" = "列出目前工作區內所有待辦任務";
 "perch.command.model" = "檢視或切換使用中的模型（或按 Ctrl+P）";
 "perch.command.reasoning" = "切換推理層級（例如 low、standard、high）";
 "perch.command.skills" = "列出所有已載入的專案與全域技能";
 "perch.command.skill" = "檢視特定技能的指令內容";
 "perch.command.mcp" = "列出、檢視、重載或信任 MCP 伺服器與工具";
+"perch.command.mcpTrust" = "檢視並信任工作區下的 MCP 伺服器設定";
+"perch.command.mcpReload" = "重新載入並重啟設定的 MCP 伺服器";
 "perch.command.tokens" = "檢視並切換 Token 使用量統計";
+"perch.command.tokensOn" = "在每輪對話結束後顯示 Token 消耗統計 (輸入/輸出/快取)";
+"perch.command.tokensOff" = "隱藏每輪對話的 Token 消耗統計";
 "perch.command.tracing" = "檢視、清除或以 HTML 開啟模組與模型的通訊追蹤日誌";
+"perch.command.tracingOn" = "開啟 JSONL 通訊追蹤日誌記錄";
+"perch.command.tracingOff" = "關閉 JSONL 通訊追蹤日誌記錄";
+"perch.command.tracingClear" = "清除 .perch/tracing/ 下的追蹤與除錯日誌";
+"perch.command.tracingView" = "產生並在瀏覽器中開啟 HTML 視覺化通訊追蹤檢視頁";
 "perch.command.clear" = "清除終端機畫面";
 "perch.command.new" = "開啟全新對話（重置對話歷史）";
 "perch.command.resume" = "恢復歷史對話 Session（可加 latest 或開啟選單）";
 "perch.command.settings" = "開啟設定選單調整設定項目";
 "perch.command.help" = "顯示此說明訊息";
 "perch.command.exit" = "結束互動模式";
+"perch.command.detach" = "清除已附加的檔案與圖片媒體";
 "perch.command.bang" = "透過 bash 執行 shell 指令，輸出會帶入下一輪對話";
 "perch.command.doubleBang" = "透過 bash 執行 shell 指令，不帶入對話";
 "perch.shortcuts.header" = "快捷鍵";
@@ -29,3 +39,85 @@
 "perch.shortcut.ctrlCD" = "中斷執行中的任務或退出";
 "perch.attachments.header" = "附件";
 "perch.attachments.atFile" = "附加 Workspace 檔案（支援 Tab 自動補完，可參照 / 作法）";
+
+/* General / Screen */
+"screen.escBack" = "  [Esc] 返回輸入框";
+
+/* Resume command */
+"resume.noSessions" = "  ⚠ 此工作區尚無任何歷史 Session。";
+"resume.sessionNotFound" = "  ⚠ 找不到指定的 Session：%@";
+"resume.bannerTitle" = "已恢復 Session";
+"resume.noSessionsToResume" = "  ⚠ 找不到可恢復的 Session。";
+
+/* Todo command & screen */
+"todo.typoHint" = "  💡 你是指「/todo」嗎？使用方式：/todo [要做的事項] 或 /todo list。";
+"todo.list.empty" = "  目前尚無待辦任務。使用「/todo [要做的事項]」透過需求拷問規劃新任務。";
+"todo.list.header" = "── 待辦任務清單 (%d) ──\n";
+"todo.status.done" = "✔ [已完成]";
+"todo.status.pending" = "● [待處理]";
+"todo.list.promptLabel" = "提示詞";
+"todo.list.runLabel" = "執行指令";
+"todo.delete.specifyName" = "  ⚠ 請指定要刪除的任務名稱。";
+"todo.delete.success" = "  ✔ 已刪除待辦任務：%@";
+"todo.delete.notFound" = "  ⚠ 找不到待辦任務：%@";
+"todo.run.specifyName" = "  ⚠ 請指定要執行的任務名稱。使用方式：/todo run [任務名稱]\n";
+"todo.run.specifyNameSimple" = "  ⚠ 請指定要執行的任務名稱。";
+"todo.run.availableTasks" = "  現有待辦任務：\n";
+"todo.run.notFound" = "  ⚠ 找不到名稱為「%@」的待辦任務。使用 /todo 查看所有任務。";
+"todo.run.started" = "  [✔ 已開啟全新 Session 執行 Todo 任務：%@]\n";
+"todo.plan.usage" = "  使用方式：/todo [要做的事項] - 啟動需求拷問 (grill-me) 流程以規劃新任務。";
+"todo.plan.summarizing" = "  [正在總結前次對話脈絡以啟動全新 Todo 規劃...]";
+"todo.plan.summaryError" = "  ⚠ 總結前次對話時發生異常，將直接以任務目標開啟全新規劃。";
+"todo.plan.started" = "  [✔ 已總結前次對話並開啟全新 Todo 規劃 Session]";
+"todo.viewPrompt.header" = "── 待辦任務 [%@] 完整提示詞 ──";
+
+/* Todo screen TUI */
+"todo.screen.title" = "─── 📋 待辦任務清單 (%d) ";
+"todo.screen.empty" = "  (此工作區尚無待辦任務。使用「/todo [要做的事項]」透過需求拷問規劃新任務。)";
+"todo.screen.guide" = "  [↑/↓] 選擇  [v] 查看完整提示詞  [Enter] 執行任務  [d/Bksp] 刪除  [Esc] 取消";
+"todo.delete.confirm" = "    ⚠ 確定刪除任務「%@」？[y/N]: ";
+
+/* Session select screen TUI */
+"sessionSelect.title" = "─── 恢復對話 Session (當前工作區) ───";
+"sessionSelect.empty" = "  (此工作區尚無已存檔的 Session)";
+"sessionSelect.guide" = "  [↑/↓] 選擇  [Enter] 恢復對話  [d/Bksp] 刪除  [Esc] 取消";
+"sessionSelect.deleteConfirm" = "    ⚠ 確定刪除此 Session？[y/N]: ";
+
+/* Settings */
+"settings.savedTo" = "  ✔ 設定已儲存至 %@";
+"settings.changesDiscarded" = "  [已捨棄變更，未儲存設定]";
+"settings.screen.title" = "⚙ Perch 設定";
+"settings.screen.help" = "↑/↓: 移動選取   ←/→: 修改值   Backspace: 恢復預設   Esc: 退出選單";
+"settings.screen.headerItem" = "設定項目";
+"settings.screen.headerValue" = "目前數值";
+"settings.screen.defaultTag" = "預設";
+"settings.screen.descLabel" = "說明";
+"settings.screen.saveConfirm" = "  ❓ 要儲存設定變更嗎？ Save changes? (y/N) > ";
+"settings.screen.status" = "  狀態: 使用 ↑/↓ 移動選取，←/→ 修改數值，Backspace 恢復預設值，Esc 退出。";
+
+/* Clarification Question Screen */
+"question.title" = "─── ❓ 需求釐清問題 ";
+"question.customAnswerPrefix" = "自行輸入答案: ";
+"question.typeCustomEmpty" = "自行輸入其他答案... (按 Enter 開始輸入)";
+"question.customAnswerFilled" = "自訂答案:「%@」";
+"question.legend.customInput" = "  [Enter] 送出答案  [Esc] 返回選項列表";
+"question.legend.multiSelect" = "  [↑/↓] 選擇  [空白] 勾選  [1-%d] 快速選取  [Enter] 確認  [Esc] 取消";
+"question.legend.singleSelect" = "  [↑/↓] 選擇  [1-%d] 快速選取  [Enter] 確認  [Esc] 取消";
+
+/* Setting Items */
+"settings.item.defaultModel.name" = "預設模型 (defaultModel)";
+"settings.item.defaultModel.desc" = "對話使用的預設 LLM 模型名稱 (依據 models.json 定義)";
+"settings.item.language.name" = "系統語言 (language)";
+"settings.item.language.desc" = "AI 回覆偏好語言與終端機介面語系";
+"settings.item.reasoningTier.name" = "思考等級 (reasoningTier)";
+"settings.item.reasoningTier.desc" = "模型推理與思考等級 (standard / low / medium / high)";
+"settings.item.enableTracing.name" = "通訊追蹤 (enableTracing)";
+"settings.item.enableTracing.desc" = "記錄每輪 API 請求與工具呼叫完整 JSONL 日誌";
+"settings.item.showTokenUsage.name" = "Token計量 (showTokenUsage)";
+"settings.item.showTokenUsage.desc" = "每輪對話回覆後顯示使用的 Token 數量與快取比率";
+"settings.item.enableTaskCompletionSound.name" = "提示鈴聲 (enableTaskCompletionSound)";
+"settings.item.enableTaskCompletionSound.desc" = "長時間任務完成時發出終端機鈴聲 (Bell 提示音)";
+"settings.item.enableDebugLog.name" = "除錯日誌 (enableDebugLog)";
+"settings.item.enableDebugLog.desc" = "輸出詳細子行程執行與診斷日誌資訊";
+"settings.item.enableSandboxedBash.name" = "Bash沙箱 (enableSandboxedBash)";
+"settings.item.enableSandboxedBash.desc" = "使用 Seatbelt/bwrap 隔離保護工作區外檔案 (關閉後為無沙盒模式)";

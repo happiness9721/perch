@@ -60,16 +60,25 @@ public struct SettingsScreenItem: Sendable {
   }
 
   public func displayName(for language: String?) -> String {
+    let key = "settings.item.\(self.key).name"
+    let val = LocalizedString.localized(key, language: language)
+    if val != key { return val }
     let isEn = language?.lowercased().hasPrefix("en") == true
     return isEn ? displayNameEn : displayNameZh
   }
 
   public func description(for language: String?) -> String {
+    let key = "settings.item.\(self.key).desc"
+    let val = LocalizedString.localized(key, language: language)
+    if val != key { return val }
     let isEn = language?.lowercased().hasPrefix("en") == true
     return isEn ? descriptionEn : descriptionZh
   }
 
   public func defaultDisplay(for language: String?) -> String {
+    let key = "settings.item.\(self.key).default"
+    let val = LocalizedString.localized(key, language: language)
+    if val != key { return val }
     let isEn = language?.lowercased().hasPrefix("en") == true
     return isEn ? defaultDisplayEn : defaultDisplayZh
   }
@@ -315,21 +324,20 @@ public final class SettingsScreenController: @unchecked Sendable {
   /// 渲染完整 TUI 畫面（依據當前 settings.language 即時呈現中/英介面）
   public func render(cols: Int = 80) -> String {
     let effectiveCols = max(80, cols)
-    let isEn = (settings.language?.lowercased().hasPrefix("en") == true)
 
     // 標題外框
     let headerBox = PerchTheme.formatTraceBox(
-      title: isEn ? "⚙ Perch Settings" : "⚙ Perch 設定",
-      content: isEn
-        ? "↑/↓: Navigate   ←/→: Change value   Backspace: Reset default   Esc: Exit menu"
-        : "↑/↓: 移動選取   ←/→: 修改值   Backspace: 恢復預設   Esc: 退出選單",
+      title: LocalizedString.localized("settings.screen.title", language: settings.language),
+      content: LocalizedString.localized("settings.screen.help", language: settings.language),
       maxCols: min(effectiveCols, 80)
     )
 
     // 表頭
     let numHeader = padDisplay("#", to: 4)
-    let itemHeader = padDisplay(isEn ? "Setting" : "設定項目", to: 50)
-    let valHeader = padDisplay(isEn ? "Current Value" : "目前數值", to: 30)
+    let itemHeader = padDisplay(
+      LocalizedString.localized("settings.screen.headerItem", language: settings.language), to: 50)
+    let valHeader = padDisplay(
+      LocalizedString.localized("settings.screen.headerValue", language: settings.language), to: 30)
     let tableHeader = "     \(numHeader)\(itemHeader)\(valHeader)".bold
     let divider = "  " + String(repeating: "─", count: min(effectiveCols - 4, 86)).gray
 
@@ -351,7 +359,8 @@ public final class SettingsScreenController: @unchecked Sendable {
         valDisplay = isSelected ? "◄ \(sText) ►" : "  \(sText)"
       } else {
         // 未設定：以灰色字顯示預設值內容，標籤依當前語系切換
-        let defaultTag = isEn ? "default" : "預設"
+        let defaultTag = LocalizedString.localized(
+          "settings.screen.defaultTag", language: settings.language)
         let defText = "\(item.defaultDisplay(for: settings.language)) (\(defaultTag))".gray
         valDisplay = isSelected ? "◄ \(defText) ►" : "  \(defText)"
       }
@@ -366,7 +375,8 @@ public final class SettingsScreenController: @unchecked Sendable {
       (selectedIndex >= 0 && selectedIndex < items.count) ? items[selectedIndex] : nil
     let descLine: String
     if let item = currentItem {
-      let descLabel = isEn ? "Description" : "說明"
+      let descLabel = LocalizedString.localized(
+        "settings.screen.descLabel", language: settings.language)
       descLine = "  \(descLabel): \(item.key): \(item.description(for: settings.language))".dim
     } else {
       descLine = ""
@@ -375,15 +385,14 @@ public final class SettingsScreenController: @unchecked Sendable {
     let statusLine: String
     if isConfirmingSave {
       statusLine =
-        isEn
-        ? "  ❓ Save changes? (y/N) > ".yellow.bold
-        : "  ❓ 要儲存設定變更嗎？ Save changes? (y/N) > ".yellow.bold
+        LocalizedString.localized(
+          "settings.screen.saveConfirm", language: settings.language
+        ).yellow.bold
     } else {
       statusLine =
-        isEn
-        ? "  Status: Use ↑/↓ to navigate, ←/→ to change value, Backspace to reset default, Esc to exit."
-          .dim
-        : "  狀態: 使用 ↑/↓ 移動選取，←/→ 修改數值，Backspace 恢復預設值，Esc 退出。".dim
+        LocalizedString.localized(
+          "settings.screen.status", language: settings.language
+        ).dim
     }
 
     var lines: [String] = []

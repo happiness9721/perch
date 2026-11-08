@@ -108,31 +108,25 @@ public final class SessionSelectScreenController: @unchecked Sendable {
 
   /// 渲染整個 TUI 選單畫面為包含 ANSI 樣式的文字字串
   public func render(cols: Int = 80) -> String {
-    let isEn = language?.lowercased().hasPrefix("en") == true
     var lines: [String] = []
 
-    let title =
-      isEn
-      ? "─── Resume Session (Workspace) ───"
-      : "─── 恢復對話 Session (當前工作區) ───"
+    let title = LocalizedString.localized(
+      "sessionSelect.title", language: language)
     lines.append(title.bold.cyan)
 
     if sessions.isEmpty {
-      let emptyNotice =
-        isEn
-        ? "  (No saved sessions found in this workspace)"
-        : "  (此工作區尚無已存檔的 Session)"
+      let emptyNotice = LocalizedString.localized(
+        "sessionSelect.empty", language: language)
       lines.append(emptyNotice.dim)
       lines.append("")
-      let escHelp = isEn ? "  [Esc] Back to prompt" : "  [Esc] 返回輸入框"
+      let escHelp = LocalizedString.localized(
+        "screen.escBack", language: language)
       lines.append(escHelp.dim)
       return lines.joined(separator: "\n")
     }
 
-    let guide =
-      isEn
-      ? "  [↑/↓] Select  [Enter] Resume  [d/Bksp] Delete  [Esc] Cancel"
-      : "  [↑/↓] 選擇  [Enter] 恢復對話  [d/Bksp] 刪除  [Esc] 取消"
+    let guide = LocalizedString.localized(
+      "sessionSelect.guide", language: language)
     lines.append(guide.dim)
     lines.append("")
 
@@ -161,10 +155,8 @@ public final class SessionSelectScreenController: @unchecked Sendable {
       lines.append(lineText)
 
       if isSelected && isConfirmingDelete {
-        let confirmText =
-          isEn
-          ? "    ⚠ Delete this session? [y/N]: "
-          : "    ⚠ 確定刪除此 Session？[y/N]: "
+        let confirmText = LocalizedString.localized(
+          "sessionSelect.deleteConfirm", language: language)
         lines.append(confirmText.bold.yellow)
       }
     }

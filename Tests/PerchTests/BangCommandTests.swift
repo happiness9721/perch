@@ -44,10 +44,13 @@ struct BangCommandTests {
 
     let prompt = session.buildPromptWithAttachments("請幫我分析專案狀態")
 
-    #expect(prompt.contains("以下是使用者先前透過 shell 執行的指令與輸出結果（已納入對話上下文）："))
+    #expect(
+      prompt.contains(
+        "Below are shell command executions and outputs from the user (included in conversation context):"
+      ))
     #expect(prompt.contains("$ git status"))
     #expect(prompt.contains("On branch master"))
-    #expect(prompt.contains("使用者提示：\n請幫我分析專案狀態"))
+    #expect(prompt.contains("User Prompt:\n請幫我分析專案狀態"))
   }
 
   @Test("✅ 清除 pendingBashOutputs 後下一輪 prompt 恢復為原始提示")
@@ -102,7 +105,7 @@ struct BangCommandTests {
     }
   }
 
-  @Test("✅ 當指令無輸出時顯示 (無輸出)")
+  @Test("✅ 當指令無輸出時顯示 (no output)")
   func testBangEmptyOutputHandled() throws {
     let (session, tempURL) = try createSession()
     defer { try? FileManager.default.removeItem(at: tempURL) }
@@ -115,7 +118,7 @@ struct BangCommandTests {
 
     let prompt = session.buildPromptWithAttachments("目錄建好了嗎？")
     #expect(prompt.contains("$ mkdir test_dir"))
-    #expect(prompt.contains("(無輸出)"))
+    #expect(prompt.contains("(no output)"))
   }
 
   @Test("✅ 附加檔案與 ! 指令結果同時存在時兩者皆納入 prompt")
@@ -134,11 +137,17 @@ struct BangCommandTests {
     )
 
     let prompt = session.buildPromptWithAttachments("比對檔案與指令輸出")
-    #expect(prompt.contains("以下是使用者先前透過 shell 執行的指令與輸出結果（已納入對話上下文）："))
+    #expect(
+      prompt.contains(
+        "Below are shell command executions and outputs from the user (included in conversation context):"
+      ))
     #expect(prompt.contains("$ cat note.txt"))
-    #expect(prompt.contains("以下是使用者附加的檔案內容（請參考後續提示）："))
-    #expect(prompt.contains("--- 檔案：note.txt ---"))
+    #expect(
+      prompt.contains(
+        "Below are file contents attached by the user (refer to subsequent instructions):"
+      ))
+    #expect(prompt.contains("--- File: note.txt ---"))
     #expect(prompt.contains("hello attachment"))
-    #expect(prompt.contains("使用者提示：\n比對檔案與指令輸出"))
+    #expect(prompt.contains("User Prompt:\n比對檔案與指令輸出"))
   }
 }

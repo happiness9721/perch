@@ -230,16 +230,13 @@ public final class QuestionScreenController: @unchecked Sendable {
   public func renderWithCursor(cols: Int = 80)
     -> (rendered: String, cursorPosition: (row: Int, col: Int)?)
   {
-    let isEn = language?.lowercased().hasPrefix("en") == true
     var finalRows: [String] = []
     let maxCols = max(20, cols - 1)
     var cursorPosition: (row: Int, col: Int)? = nil
 
     // 1. 標題列（滿寬分隔線風格）
-    let titlePrefix =
-      isEn
-      ? "─── ❓ Clarification Question "
-      : "─── ❓ 需求釐清問題 "
+    let titlePrefix = LocalizedString.localized(
+      "question.title", language: language)
     let dashWidth = max(1, Character("─").displayWidth)
     let fillDashes = max(3, (maxCols - titlePrefix.visibleDisplayWidth) / dashWidth)
     let titleLine = titlePrefix + String(repeating: "─", count: fillDashes)
@@ -288,7 +285,8 @@ public final class QuestionScreenController: @unchecked Sendable {
     let customNum = "\(options.count + 1). "
 
     if isCustomInputMode {
-      let label = isEn ? "Custom answer: " : "自行輸入答案: "
+      let label = LocalizedString.localized(
+        "question.customAnswerPrefix", language: language)
       let prefixStyled = "\(customPrefix)\(customNum)\(label.bold.cyan)"
       let inputLine = "\(prefixStyled)\(customInputBuffer)"
 
@@ -317,13 +315,10 @@ public final class QuestionScreenController: @unchecked Sendable {
       finalRows.append(contentsOf: wrapped)
     } else {
       let customLabel =
-        isEn
-        ? (customInputBuffer.isEmpty
-          ? "Type a custom answer... (Press Enter to type)"
-          : "Custom answer: \"\(customInputBuffer)\"")
-        : (customInputBuffer.isEmpty
-          ? "自行輸入其他答案... (按 Enter 開始輸入)"
-          : "自訂答案:「\(customInputBuffer)」")
+        customInputBuffer.isEmpty
+        ? LocalizedString.localized("question.typeCustomEmpty", language: language)
+        : LocalizedString.format(
+          "question.customAnswerFilled", language: language, customInputBuffer)
       let lineText: String
       if isCustomSelected {
         lineText = "\(customPrefix)\(customNum)\(customLabel.bold.cyan)"
@@ -339,20 +334,13 @@ public final class QuestionScreenController: @unchecked Sendable {
     // 5. 底部操作快捷列提示
     let legend: String
     if isCustomInputMode {
-      legend =
-        isEn
-        ? "  [Enter] Submit answer  [Esc] Back to options"
-        : "  [Enter] 送出答案  [Esc] 返回選項列表"
+      legend = LocalizedString.localized("question.legend.customInput", language: language)
     } else if isMultiSelect {
-      legend =
-        isEn
-        ? "  [↑/↓] Select  [Space] Toggle  [1-\(min(9, totalOptionsCount))] Pick  [Enter] Confirm  [Esc] Cancel"
-        : "  [↑/↓] 選擇  [空白] 勾選  [1-\(min(9, totalOptionsCount))] 快速選取  [Enter] 確認  [Esc] 取消"
+      legend = LocalizedString.format(
+        "question.legend.multiSelect", language: language, min(9, totalOptionsCount))
     } else {
-      legend =
-        isEn
-        ? "  [↑/↓] Select  [1-\(min(9, totalOptionsCount))] Pick  [Enter] Confirm  [Esc] Cancel"
-        : "  [↑/↓] 選擇  [1-\(min(9, totalOptionsCount))] 快速選取  [Enter] 確認  [Esc] 取消"
+      legend = LocalizedString.format(
+        "question.legend.singleSelect", language: language, min(9, totalOptionsCount))
     }
     finalRows.append(
       contentsOf: PromptRenderState.splitIntoTerminalRows(legend.dim, maxCols: maxCols))

@@ -416,9 +416,9 @@ public actor AgentLoop {
 
   /// 總結目前對話歷史中的關鍵資訊與背景脈絡。
   /// 若對話中沒有任何非系統訊息（例如全新對話），回傳 nil。
-  /// - Parameter isEnglish: 是否以英文生成總結提示詞。
+  /// - Parameter isEnglish: 保留介面相容性（提示詞統一採用英文以優化 Token 消耗）。
   /// - Returns: 模型生成的對話總結文字，或在無非系統對話時為 nil。
-  public func summarizeConversation(isEnglish: Bool = false) async throws -> String? {
+  public func summarizeConversation(isEnglish: Bool = true) async throws -> String? {
     let nonSystem = messages.filter { $0.role != .system }
     guard !nonSystem.isEmpty else { return nil }
 
@@ -453,24 +453,10 @@ public actor AgentLoop {
       }
     }
 
-    let summaryPrompt =
-      isEnglish
-      ? """
+    let summaryPrompt = """
       Please concisely summarize the key context, requirements, architectural decisions, and technical details from the following conversation history. Preserve critical information relevant for subsequent task planning.
 
       [Conversation History]:
-      \(transcript)
-      """
-      : """
-      請將以下對話歷史精簡總結為結構化的背景脈絡重點。
-      重點應涵蓋：
-      1. 使用者已提出之核心需求與目標
-      2. 已確認的架構設計、技術決策或程式碼改動
-      3. 涉及之主要檔案、模組或介面
-      4. 任何尚未解決的限制條件或邊界細節
-      請保持精準客觀，僅保留對後續任務規劃至關重要的資訊。
-
-      【對話歷史】：
       \(transcript)
       """
 

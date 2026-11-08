@@ -184,12 +184,8 @@ enum SlashCommandDispatcher {
             workspacePath: session.context.workspaceURL.path
           )?.id
         if targetId == nil {
-          let isEn = (session.language?.lowercased().hasPrefix("en") == true)
-          session.printAbovePrompt(
-            isEn
-              ? "  ⚠ No previous sessions found in this workspace.".yellow
-              : "  ⚠ 此工作區尚無任何歷史 Session。".yellow
-          )
+          let msg = LocalizedString.localized("resume.noSessions", language: session.language)
+          session.printAbovePrompt(msg.yellow)
           session.renderPrompt()
           return .handled
         }
@@ -200,12 +196,9 @@ enum SlashCommandDispatcher {
       guard let sId = targetId,
         let (record, loadedMessages) = session.sessionDatabase.loadSession(id: sId)
       else {
-        let isEn = (session.language?.lowercased().hasPrefix("en") == true)
-        session.printAbovePrompt(
-          isEn
-            ? "  ⚠ Session not found: \(arg)".yellow
-            : "  ⚠ 找不到指定的 Session：\(arg)".yellow
-        )
+        let msg = LocalizedString.format(
+          "resume.sessionNotFound", language: session.language, arg)
+        session.printAbovePrompt(msg.yellow)
         session.renderPrompt()
         return .handled
       }
@@ -496,12 +489,8 @@ enum SlashCommandDispatcher {
     if submitted == "/tode" || submitted.hasPrefix("/tode ") || submitted == "/tod"
       || submitted.hasPrefix("/tod ") || submitted == "/todos" || submitted.hasPrefix("/todos ")
     {
-      let isEn = (session.language?.lowercased().hasPrefix("en") == true)
-      session.printAbovePrompt(
-        isEn
-          ? "  💡 Did you mean '/todo'? Usage: /todo <task description> or /todo list.".yellow
-          : "  💡 你是指「/todo」嗎？使用方式：/todo [要做的事項] 或 /todo list。".yellow
-      )
+      let hint = LocalizedString.localized("todo.typoHint", language: session.language)
+      session.printAbovePrompt(hint.yellow)
       return .handled
     }
 
@@ -512,25 +501,21 @@ enum SlashCommandDispatcher {
       }
 
       let todos = TodoDatabase.shared.listTodos(workspacePath: session.context.workspaceURL.path)
-      let isEn = (session.language?.lowercased().hasPrefix("en") == true)
       if todos.isEmpty {
-        session.printAbovePrompt(
-          isEn
-            ? "  No todo tasks found. Use '/todo <task>' to plan a new task with grill-me."
-              .dim
-            : "  目前尚無待辦任務。使用「/todo [要做的事項]」透過需求拷問規劃新任務。"
-              .dim
-        )
+        let msg = LocalizedString.localized("todo.list.empty", language: session.language)
+        session.printAbovePrompt(msg.dim)
       } else {
-        var text =
-          isEn
-          ? "── Todo Tasks (\(todos.count)) ──\n"
-          : "── 待辦任務清單 (\(todos.count)) ──\n"
+        var text = LocalizedString.format(
+          "todo.list.header", language: session.language, todos.count)
+        let doneStr = LocalizedString.localized("todo.status.done", language: session.language)
+        let pendingStr = LocalizedString.localized(
+          "todo.status.pending", language: session.language)
+        let promptLabel = LocalizedString.localized(
+          "todo.list.promptLabel", language: session.language)
+        let runLabel = LocalizedString.localized("todo.list.runLabel", language: session.language)
+
         for todo in todos {
-          let statusMarker =
-            todo.isCompleted
-            ? (isEn ? "✔ [Done]".green : "✔ [已完成]".green)
-            : (isEn ? "● [Pending]".yellow : "● [待處理]".yellow)
+          let statusMarker = todo.isCompleted ? doneStr.green : pendingStr.yellow
           let dateStr = todoDateFormatter.string(
             from: Date(timeIntervalSince1970: todo.createdAt))
           text += "  \(statusMarker) \(todo.name.bold) (\(dateStr))\n"
@@ -538,8 +523,8 @@ enum SlashCommandDispatcher {
             todo.prompt.count > 60
             ? String(todo.prompt.prefix(57)).replacingOccurrences(of: "\n", with: " ") + "..."
             : todo.prompt.replacingOccurrences(of: "\n", with: " ")
-          text += "    \(isEn ? "Prompt" : "提示詞"): \(promptSnippet.dim)\n"
-          text += "    \(isEn ? "Run with" : "執行指令"): \("/todo run \(todo.name)".cyan)\n"
+          text += "    \(promptLabel): \(promptSnippet.dim)\n"
+          text += "    \(runLabel): \("/todo run \(todo.name)".cyan)\n"
         }
         session.printAbovePrompt(text.trimmingCharacters(in: .newlines))
       }
@@ -550,37 +535,31 @@ enum SlashCommandDispatcher {
       let prefixLen = submitted.hasPrefix("/todo delete ") ? 13 : 13
       let taskName = String(submitted.dropFirst(prefixLen)).trimmingCharacters(
         in: .whitespacesAndNewlines)
-      let isEn = (session.language?.lowercased().hasPrefix("en") == true)
       guard !taskName.isEmpty else {
-        session.printAbovePrompt(
-          isEn ? "  ⚠ Please specify a task name to delete.".yellow : "  ⚠ 請指定要刪除的任務名稱。".yellow)
+        let msg = LocalizedString.localized("todo.delete.specifyName", language: session.language)
+        session.printAbovePrompt(msg.yellow)
         return .handled
       }
       let deleted = TodoDatabase.shared.deleteTodo(
         name: taskName, workspacePath: session.context.workspaceURL.path)
       if deleted {
-        session.printAbovePrompt(
-          isEn
-            ? "  ✔ Deleted todo task: \(taskName)".green
-            : "  ✔ 已刪除待辦任務：\(taskName)".green)
+        let msg = LocalizedString.format(
+          "todo.delete.success", language: session.language, taskName)
+        session.printAbovePrompt(msg.green)
       } else {
-        session.printAbovePrompt(
-          isEn
-            ? "  ⚠ Todo task not found: \(taskName)".yellow
-            : "  ⚠ 找不到待辦任務：\(taskName)".yellow)
+        let msg = LocalizedString.format(
+          "todo.delete.notFound", language: session.language, taskName)
+        session.printAbovePrompt(msg.yellow)
       }
       return .handled
     }
 
     if submitted == "/todo run" || submitted == "/todo run " {
-      let isEn = (session.language?.lowercased().hasPrefix("en") == true)
       let todos = TodoDatabase.shared.listTodos(workspacePath: session.context.workspaceURL.path)
-      var text =
-        isEn
-        ? "  ⚠ Please specify a task name to run. Usage: /todo run <task-name>\n"
-        : "  ⚠ 請指定要執行的任務名稱。使用方式：/todo run [任務名稱]\n"
+      var text = LocalizedString.localized("todo.run.specifyName", language: session.language)
       if !todos.isEmpty {
-        text += isEn ? "  Available tasks:\n" : "  現有待辦任務：\n"
+        text += LocalizedString.localized(
+          "todo.run.availableTasks", language: session.language)
         for t in todos {
           text += "    - \(t.name)\n"
         }
@@ -592,10 +571,10 @@ enum SlashCommandDispatcher {
     if submitted.hasPrefix("/todo run ") {
       let taskName = String(submitted.dropFirst(10)).trimmingCharacters(
         in: .whitespacesAndNewlines)
-      let isEn = (session.language?.lowercased().hasPrefix("en") == true)
       guard !taskName.isEmpty else {
-        session.printAbovePrompt(
-          isEn ? "  ⚠ Please specify a task name to run.".yellow : "  ⚠ 請指定要執行的任務名稱。".yellow)
+        let msg = LocalizedString.localized(
+          "todo.run.specifyNameSimple", language: session.language)
+        session.printAbovePrompt(msg.yellow)
         return .handled
       }
 
@@ -608,11 +587,9 @@ enum SlashCommandDispatcher {
           })
 
       guard let matchedTodo = todo else {
-        session.printAbovePrompt(
-          isEn
-            ? "  ⚠ Todo task '\(taskName)' not found. Use '/todo' to view all tasks.".yellow
-            : "  ⚠ 找不到名稱為「\(taskName)」的待辦任務。使用 /todo 查看所有任務。".yellow
-        )
+        let msg = LocalizedString.format(
+          "todo.run.notFound", language: session.language, taskName)
+        session.printAbovePrompt(msg.yellow)
         return .handled
       }
 
@@ -620,11 +597,9 @@ enum SlashCommandDispatcher {
       await runner.loop.resetConversation()
       session.resetSessionState()
 
-      session.printAbovePrompt(
-        isEn
-          ? "  [✔ Started fresh session for Todo task: \(matchedTodo.name)]".green
-          : "  [✔ 已開啟全新 Session 執行 Todo 任務：\(matchedTodo.name)]".green
-      )
+      let startedMsg = LocalizedString.format(
+        "todo.run.started", language: session.language, matchedTodo.name)
+      session.printAbovePrompt(startedMsg.trimmingCharacters(in: .newlines).green)
       return .executePrompt(
         prompt: matchedTodo.prompt, displayPrompt: "/todo run \(matchedTodo.name)",
         isReadOnly: false)
@@ -633,13 +608,9 @@ enum SlashCommandDispatcher {
     if submitted.hasPrefix("/todo ") {
       let taskGoal = String(submitted.dropFirst(6)).trimmingCharacters(
         in: .whitespacesAndNewlines)
-      let isEn = (session.language?.lowercased().hasPrefix("en") == true)
       guard !taskGoal.isEmpty else {
-        session.printAbovePrompt(
-          isEn
-            ? "  Usage: /todo <task description> - Start grill-me requirement interview to plan a new task."
-            : "  使用方式：/todo [要做的事項] - 啟動需求拷問 (grill-me) 流程以規劃新任務。"
-        )
+        let msg = LocalizedString.localized("todo.plan.usage", language: session.language)
+        session.printAbovePrompt(msg)
         return .handled
       }
 
@@ -649,52 +620,38 @@ enum SlashCommandDispatcher {
 
       var previousSummary: String? = nil
       if hasPriorConversation {
-        session.printAbovePrompt(
-          isEn
-            ? "  [Summarizing previous conversation to start fresh Todo planning...]".dim.cyan
-            : "  [正在總結前次對話脈絡以啟動全新 Todo 規劃...]".dim.cyan
-        )
+        let summarizingMsg = LocalizedString.localized(
+          "todo.plan.summarizing", language: session.language)
+        session.printAbovePrompt(summarizingMsg.dim.cyan)
 
         do {
-          if let summary = try await runner.loop.summarizeConversation(isEnglish: isEn),
+          if let summary = try await runner.loop.summarizeConversation(),
             !summary.isEmpty
           {
             previousSummary = summary
           }
         } catch {
-          session.printAbovePrompt(
-            isEn
-              ? "  ⚠ Unable to summarize previous conversation due to model error, proceeding with task goal."
-                .yellow
-              : "  ⚠ 總結前次對話時發生異常，將直接以任務目標開啟全新規劃。".yellow
-          )
+          let errorMsg = LocalizedString.localized(
+            "todo.plan.summaryError", language: session.language)
+          session.printAbovePrompt(errorMsg.yellow)
         }
 
         // 開啟全新對話，清空過往對話歷史以防污染 Todo 拷問流程
         await runner.loop.resetConversation()
         session.resetSessionState()
 
-        session.printAbovePrompt(
-          isEn
-            ? "  [✔ Previous conversation summarized and fresh Todo planning session started]".green
-            : "  [✔ 已總結前次對話並開啟全新 Todo 規劃 Session]".green
-        )
+        let startedMsg = LocalizedString.localized(
+          "todo.plan.started", language: session.language)
+        session.printAbovePrompt(startedMsg.green)
       }
 
       let summarySection: String
       if let previousSummary, !previousSummary.isEmpty {
         summarySection =
-          isEn
-          ? """
+          """
 
 
           【PREVIOUS CONVERSATION CONTEXT SUMMARY】
-          \(previousSummary)
-          """
-          : """
-
-
-          【前次對話背景脈絡摘要】
           \(previousSummary)
           """
       } else {
@@ -702,15 +659,13 @@ enum SlashCommandDispatcher {
       }
 
       let grillPrompt =
-        isEn
-        ? """
+        """
         【TODO PLANNING MODE】
         The user wants to plan the following task:
         "\(taskGoal)"\(summarySection)
 
         YOUR OBJECTIVE:
         Conduct an interactive requirement & architecture clarification interview to produce a high-quality execution plan.
-        NOTE: This is a built-in Perch harness feature. You DO NOT need to read or load any external skill (such as skill://grill-me).
 
         RULES:
         1. NO FILE MODIFICATIONS: File modification tools (write, edit, bash) are disabled in this mode.
@@ -726,28 +681,6 @@ enum SlashCommandDispatcher {
         5. AFTER SAVING: Briefly summarize the plan and notify the user they can run it anytime with `/todo run <name>`.
 
         Begin now by reviewing the goal (using `read` if necessary) and calling `ask_question` with your first question and options.
-        """
-        : """
-        【TODO PLANNING MODE】
-        使用者希望規劃以下待辦任務：
-        「\(taskGoal)」\(summarySection)
-
-        你的目標：
-        透過互動問答深入探詢並釐清需求細節、架構設計決策、邊界條件與實作規範，產出高品質的任務規格。
-        注意：本流程為 Perch 內建任務規劃機制，完全「不需且不應」讀取或載入任何外部 skill（例如 skill://grill-me）。
-
-        核心規則：
-        1. 禁止修改檔案：本模式已自動關閉寫入工具（write、edit、bash 等均不提供）。
-        2. 檢視程式碼：若需要了解專案現有架構或檔案結構以提出精準問題，你可以使用 `read` 工具檢視相關檔案。
-        3. 提出問題：你「必須」呼叫 `ask_question` 工具將問題與 2~4 個具體選項提供給使用者選擇（推薦選項標記為 (Recommended)）。
-        4. 完成規劃並存檔（強制要求）：
-           - 當關鍵問題釐清完畢、架構與規範確認後，你「必須」呼叫 `save_todo` 工具：
-             * `name`：簡明具體的任務名稱。
-             * `prompt`：完整、自足且可直接交付自主執行的實作提示詞（包含涉及檔案、實作步驟與驗收標準）。
-           - 嚴禁只以純文字回覆結束對話！呼叫 `save_todo` 是完成本輪規劃的唯一必要方式。
-        5. 存入後回覆：簡短總結規劃內容，並告知使用者後續可隨時透過 `/todo run <任務名稱>` 開始執行。
-
-        現在請先分析任務目標（若需要可先 read 相關檔案），並呼叫 `ask_question` 提出第一輪核心問題與具體選項。
         """
 
       return .executePrompt(
@@ -875,8 +808,8 @@ enum SlashCommandDispatcher {
 
     let (rows, cols) = TerminalWindow.size()
 
-    let isEn = (session.language?.lowercased().hasPrefix("en") == true)
-    let bannerTitle = isEn ? "Resumed Session" : "已恢復 Session"
+    let bannerTitle = LocalizedString.localized(
+      "resume.bannerTitle", language: session.language)
     var outputLines: [String] = []
     outputLines.append("  ✔ [\(bannerTitle): \(record.title)]".bold.green)
     outputLines.append(

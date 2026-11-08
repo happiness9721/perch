@@ -116,15 +116,12 @@ public final class TodoListScreenController: @unchecked Sendable {
 
   /// 渲染整個 TUI 選單畫面為包含 ANSI 樣式的文字字串
   public func render(cols: Int = 80) -> String {
-    let isEn = language?.lowercased().hasPrefix("en") == true
     var finalRows: [String] = []
     let maxCols = max(20, cols - 1)
 
     // 1. 滿寬標題列
-    let titlePrefix =
-      isEn
-      ? "─── 📋 Todo Tasks (\(todos.count)) "
-      : "─── 📋 待辦任務清單 (\(todos.count)) "
+    let titlePrefix = LocalizedString.format(
+      "todo.screen.title", language: language, todos.count)
     let dashWidth = max(1, Character("─").displayWidth)
     let fillDashes = max(3, (maxCols - titlePrefix.visibleDisplayWidth) / dashWidth)
     let titleLine = titlePrefix + String(repeating: "─", count: fillDashes)
@@ -132,34 +129,31 @@ public final class TodoListScreenController: @unchecked Sendable {
       contentsOf: PromptRenderState.splitIntoTerminalRows(titleLine.bold.cyan, maxCols: maxCols))
 
     if todos.isEmpty {
-      let emptyNotice =
-        isEn
-        ? "  (No todo tasks found in this workspace. Use '/todo <task>' to plan a new task.)"
-        : "  (此工作區尚無待辦任務。使用「/todo [要做的事項]」透過需求拷問規劃新任務。)"
+      let emptyNotice = LocalizedString.localized(
+        "todo.screen.empty", language: language)
       finalRows.append(emptyNotice.dim)
       finalRows.append("")
-      let escHelp = isEn ? "  [Esc] Back to prompt" : "  [Esc] 返回輸入框"
+      let escHelp = LocalizedString.localized(
+        "screen.escBack", language: language)
       finalRows.append(escHelp.dim)
       return finalRows.joined(separator: "\n")
     }
 
     // 2. 操作指南
-    let guide =
-      isEn
-      ? "  [↑/↓] Select  [v] View Prompt  [Enter] Run  [d/Bksp] Delete  [Esc] Cancel"
-      : "  [↑/↓] 選擇  [v] 查看完整提示詞  [Enter] 執行任務  [d/Bksp] 刪除  [Esc] 取消"
+    let guide = LocalizedString.localized(
+      "todo.screen.guide", language: language)
     finalRows.append(guide.dim)
     finalRows.append("")
 
     // 3. 任務列表
+    let doneStr = LocalizedString.localized("todo.status.done", language: language)
+    let pendingStr = LocalizedString.localized("todo.status.pending", language: language)
+
     for (idx, todo) in todos.enumerated() {
       let isSelected = (idx == selectedIndex)
       let prefix = isSelected ? "❯ ".cyan.bold : "  "
 
-      let statusMarker =
-        todo.isCompleted
-        ? (isEn ? "✔ [Done]".green : "✔ [已完成]".green)
-        : (isEn ? "● [Pending]".yellow : "● [待處理]".yellow)
+      let statusMarker = todo.isCompleted ? doneStr.green : pendingStr.yellow
 
       let dateStr = dateFormatter.string(from: Date(timeIntervalSince1970: todo.createdAt))
       let nameStyled = isSelected ? todo.name.bold.cyan : todo.name.bold
@@ -174,10 +168,8 @@ public final class TodoListScreenController: @unchecked Sendable {
         contentsOf: PromptRenderState.splitIntoTerminalRows(lineText, maxCols: maxCols))
 
       if isSelected && isConfirmingDelete {
-        let confirmText =
-          isEn
-          ? "    ⚠ Delete task '\(todo.name)'? [y/N]: "
-          : "    ⚠ 確定刪除任務「\(todo.name)」？[y/N]: "
+        let confirmText = LocalizedString.format(
+          "todo.delete.confirm", language: language, todo.name)
         finalRows.append(confirmText.bold.yellow)
       }
     }

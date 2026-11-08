@@ -1,4 +1,5 @@
 import Foundation
+import PerchCore
 
 public struct PerchCommandItem: Sendable, Equatable {
   public let name: String
@@ -28,264 +29,133 @@ public struct CommandMenuState: Sendable, Equatable {
   }
 
   public static func defaultCommands(for language: String? = nil) -> [PerchCommandItem] {
-    let isEn = language?.lowercased().hasPrefix("en") == true
-    if isEn {
-      return [
-        PerchCommandItem(
-          name: "/model",
-          description: "Switch or view active model (or press Ctrl+P)",
-          insertText: "/model "
-        ),
-        PerchCommandItem(
-          name: "/reasoning",
-          description: "Set reasoning tier (low/standard/high)",
-          insertText: "/reasoning "
-        ),
-        PerchCommandItem(
-          name: "/ask",
-          description: "Ask question about workspace in read-only mode (no file edits)",
-          insertText: "/ask "
-        ),
-        PerchCommandItem(
-          name: "/todo",
-          description: "Plan a task via grill-me interview (saves to todos db)",
-          insertText: "/todo "
-        ),
-        PerchCommandItem(
-          name: "/todo run",
-          description: "Execute a planned todo task by name",
-          insertText: "/todo run "
-        ),
-        PerchCommandItem(
-          name: "/todo list",
-          description: "List all planned todo tasks in this workspace",
-          insertText: "/todo list"
-        ),
-        PerchCommandItem(
-          name: "/tokens",
-          description: "Toggle turn token consumption metrics",
-          insertText: "/tokens "
-        ),
-        PerchCommandItem(
-          name: "/tokens on",
-          description: "Show token usage (in/out/cache) after each turn",
-          insertText: "/tokens on"
-        ),
-        PerchCommandItem(
-          name: "/tokens off",
-          description: "Hide token usage after each turn",
-          insertText: "/tokens off"
-        ),
-        PerchCommandItem(
-          name: "/tracing",
-          description: "Toggle model request/response inspection",
-          insertText: "/tracing "
-        ),
-        PerchCommandItem(
-          name: "/tracing on",
-          description: "Enable verbose model request/response tracing",
-          insertText: "/tracing on"
-        ),
-        PerchCommandItem(
-          name: "/tracing off",
-          description: "Disable model request/response tracing",
-          insertText: "/tracing off"
-        ),
-        PerchCommandItem(
-          name: "/tracing clear",
-          description: "Clear all tracing log files",
-          insertText: "/tracing clear"
-        ),
-        PerchCommandItem(
-          name: "/tracing view",
-          description: "Generate and open human-readable HTML tracing view",
-          insertText: "/tracing view"
-        ),
-        PerchCommandItem(
-          name: "/skills",
-          description: "List loaded skills and instructions",
-          insertText: "/skills"
-        ),
-        PerchCommandItem(
-          name: "/mcp",
-          description: "List loaded MCP servers and tools",
-          insertText: "/mcp"
-        ),
-        PerchCommandItem(
-          name: "/mcp reload",
-          description: "Reload MCP configuration and restart servers",
-          insertText: "/mcp reload"
-        ),
-        PerchCommandItem(
-          name: "/mcp trust",
-          description: "Trust and load workspace .mcp.json configuration",
-          insertText: "/mcp trust"
-        ),
-        PerchCommandItem(
-          name: "/settings",
-          description: "Open interactive settings menu to adjust configuration",
-          insertText: "/settings"
-        ),
-        PerchCommandItem(
-          name: "/help",
-          description: "Show harness help guide",
-          insertText: "/help"
-        ),
-        PerchCommandItem(
-          name: "/detach",
-          description: "Clear attached files and media",
-          insertText: "/detach"
-        ),
-        PerchCommandItem(
-          name: "/clear",
-          description: "Clear conversation history",
-          insertText: "/clear"
-        ),
-        PerchCommandItem(
-          name: "/new",
-          description: "Start a new conversation (reset chat history)",
-          insertText: "/new"
-        ),
-        PerchCommandItem(
-          name: "/resume",
-          description: "Resume previous conversation session (or open session menu)",
-          insertText: "/resume"
-        ),
-        PerchCommandItem(
-          name: "/exit",
-          description: "Exit interactive harness",
-          insertText: "/exit"
-        ),
-      ]
-    } else {
-      return [
-        PerchCommandItem(
-          name: "/model",
-          description: "檢視或切換使用中的模型（或按 Ctrl+P）",
-          insertText: "/model "
-        ),
-        PerchCommandItem(
-          name: "/reasoning",
-          description: "切換推理層級（例如 low、standard、high）",
-          insertText: "/reasoning "
-        ),
-        PerchCommandItem(
-          name: "/ask",
-          description: "以唯讀模式詢問程式碼庫（不會修改檔案）",
-          insertText: "/ask "
-        ),
-        PerchCommandItem(
-          name: "/todo",
-          description: "透過 grill-me 拷問釐清需求並規劃待辦任務（存入 todos db）",
-          insertText: "/todo "
-        ),
-        PerchCommandItem(
-          name: "/todo run",
-          description: "依任務名稱開始執行規劃好的待辦任務",
-          insertText: "/todo run "
-        ),
-        PerchCommandItem(
-          name: "/todo list",
-          description: "列出當前工作區所有規劃完成的待辦任務",
-          insertText: "/todo list"
-        ),
-        PerchCommandItem(
-          name: "/tokens",
-          description: "檢視並切換 Token 使用量統計",
-          insertText: "/tokens "
-        ),
-        PerchCommandItem(
-          name: "/tokens on",
-          description: "每輪對話回覆後顯示使用的 Token 數量與快取",
-          insertText: "/tokens on"
-        ),
-        PerchCommandItem(
-          name: "/tokens off",
-          description: "隱藏每輪對話後的 Token 使用量統計",
-          insertText: "/tokens off"
-        ),
-        PerchCommandItem(
-          name: "/tracing",
-          description: "檢視或切換通訊追蹤日誌狀態",
-          insertText: "/tracing "
-        ),
-        PerchCommandItem(
-          name: "/tracing on",
-          description: "開啟詳細通訊追蹤日誌 (latest.jsonl)",
-          insertText: "/tracing on"
-        ),
-        PerchCommandItem(
-          name: "/tracing off",
-          description: "關閉詳細通訊追蹤日誌",
-          insertText: "/tracing off"
-        ),
-        PerchCommandItem(
-          name: "/tracing clear",
-          description: "清除所有通訊追蹤紀錄檔案",
-          insertText: "/tracing clear"
-        ),
-        PerchCommandItem(
-          name: "/tracing view",
-          description: "生成並於瀏覽器開啟可讀 HTML 追蹤檢視頁",
-          insertText: "/tracing view"
-        ),
-        PerchCommandItem(
-          name: "/skills",
-          description: "列出所有已載入的專案與全域技能",
-          insertText: "/skills"
-        ),
-        PerchCommandItem(
-          name: "/mcp",
-          description: "列出所有已載入的 MCP 伺服器與工具",
-          insertText: "/mcp"
-        ),
-        PerchCommandItem(
-          name: "/mcp reload",
-          description: "重新載入 MCP 設定並重啟伺服器",
-          insertText: "/mcp reload"
-        ),
-        PerchCommandItem(
-          name: "/mcp trust",
-          description: "信任並載入當前專案的 .mcp.json 設定",
-          insertText: "/mcp trust"
-        ),
-        PerchCommandItem(
-          name: "/settings",
-          description: "開啟設定選單調整設定項目",
-          insertText: "/settings"
-        ),
-        PerchCommandItem(
-          name: "/help",
-          description: "顯示指令與快捷鍵說明",
-          insertText: "/help"
-        ),
-        PerchCommandItem(
-          name: "/detach",
-          description: "清除已附加的檔案與圖片媒體",
-          insertText: "/detach"
-        ),
-        PerchCommandItem(
-          name: "/clear",
-          description: "清除終端機畫面與對話記錄",
-          insertText: "/clear"
-        ),
-        PerchCommandItem(
-          name: "/new",
-          description: "開啟全新對話（重置對話歷史）",
-          insertText: "/new"
-        ),
-        PerchCommandItem(
-          name: "/resume",
-          description: "恢復歷史對話 Session（可加 latest 或開啟選單）",
-          insertText: "/resume"
-        ),
-        PerchCommandItem(
-          name: "/exit",
-          description: "結束 Perch 互動模式",
-          insertText: "/exit"
-        ),
-      ]
-    }
+    [
+      PerchCommandItem(
+        name: "/model",
+        description: LocalizedString.localized("perch.command.model", language: language),
+        insertText: "/model "
+      ),
+      PerchCommandItem(
+        name: "/reasoning",
+        description: LocalizedString.localized("perch.command.reasoning", language: language),
+        insertText: "/reasoning "
+      ),
+      PerchCommandItem(
+        name: "/ask",
+        description: LocalizedString.localized("perch.command.ask", language: language),
+        insertText: "/ask "
+      ),
+      PerchCommandItem(
+        name: "/todo",
+        description: LocalizedString.localized("perch.command.todo", language: language),
+        insertText: "/todo "
+      ),
+      PerchCommandItem(
+        name: "/todo run",
+        description: LocalizedString.localized("perch.command.todoRun", language: language),
+        insertText: "/todo run "
+      ),
+      PerchCommandItem(
+        name: "/todo list",
+        description: LocalizedString.localized("perch.command.todoList", language: language),
+        insertText: "/todo list"
+      ),
+      PerchCommandItem(
+        name: "/tokens",
+        description: LocalizedString.localized("perch.command.tokens", language: language),
+        insertText: "/tokens "
+      ),
+      PerchCommandItem(
+        name: "/tokens on",
+        description: LocalizedString.localized("perch.command.tokensOn", language: language),
+        insertText: "/tokens on"
+      ),
+      PerchCommandItem(
+        name: "/tokens off",
+        description: LocalizedString.localized("perch.command.tokensOff", language: language),
+        insertText: "/tokens off"
+      ),
+      PerchCommandItem(
+        name: "/tracing",
+        description: LocalizedString.localized("perch.command.tracing", language: language),
+        insertText: "/tracing "
+      ),
+      PerchCommandItem(
+        name: "/tracing on",
+        description: LocalizedString.localized("perch.command.tracingOn", language: language),
+        insertText: "/tracing on"
+      ),
+      PerchCommandItem(
+        name: "/tracing off",
+        description: LocalizedString.localized("perch.command.tracingOff", language: language),
+        insertText: "/tracing off"
+      ),
+      PerchCommandItem(
+        name: "/tracing clear",
+        description: LocalizedString.localized("perch.command.tracingClear", language: language),
+        insertText: "/tracing clear"
+      ),
+      PerchCommandItem(
+        name: "/tracing view",
+        description: LocalizedString.localized("perch.command.tracingView", language: language),
+        insertText: "/tracing view"
+      ),
+      PerchCommandItem(
+        name: "/skills",
+        description: LocalizedString.localized("perch.command.skills", language: language),
+        insertText: "/skills"
+      ),
+      PerchCommandItem(
+        name: "/mcp",
+        description: LocalizedString.localized("perch.command.mcp", language: language),
+        insertText: "/mcp"
+      ),
+      PerchCommandItem(
+        name: "/mcp reload",
+        description: LocalizedString.localized("perch.command.mcpReload", language: language),
+        insertText: "/mcp reload"
+      ),
+      PerchCommandItem(
+        name: "/mcp trust",
+        description: LocalizedString.localized("perch.command.mcpTrust", language: language),
+        insertText: "/mcp trust"
+      ),
+      PerchCommandItem(
+        name: "/settings",
+        description: LocalizedString.localized("perch.command.settings", language: language),
+        insertText: "/settings"
+      ),
+      PerchCommandItem(
+        name: "/help",
+        description: LocalizedString.localized("perch.command.help", language: language),
+        insertText: "/help"
+      ),
+      PerchCommandItem(
+        name: "/detach",
+        description: LocalizedString.localized("perch.command.detach", language: language),
+        insertText: "/detach"
+      ),
+      PerchCommandItem(
+        name: "/clear",
+        description: LocalizedString.localized("perch.command.clear", language: language),
+        insertText: "/clear"
+      ),
+      PerchCommandItem(
+        name: "/new",
+        description: LocalizedString.localized("perch.command.new", language: language),
+        insertText: "/new"
+      ),
+      PerchCommandItem(
+        name: "/resume",
+        description: LocalizedString.localized("perch.command.resume", language: language),
+        insertText: "/resume"
+      ),
+      PerchCommandItem(
+        name: "/exit",
+        description: LocalizedString.localized("perch.command.exit", language: language),
+        insertText: "/exit"
+      ),
+    ]
   }
 
   public static let defaultCommands: [PerchCommandItem] = defaultCommands(for: nil)

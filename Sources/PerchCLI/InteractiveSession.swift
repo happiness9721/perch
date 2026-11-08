@@ -955,10 +955,12 @@ final class InteractiveSession: @unchecked Sendable {
       var parts: [String] = []
 
       if !pendingBashOutputs.isEmpty {
-        parts.append("以下是使用者先前透過 shell 執行的指令與輸出結果（已納入對話上下文）：")
+        parts.append(
+          "Below are shell command executions and outputs from the user (included in conversation context):"
+        )
         for item in pendingBashOutputs {
           let trimmedOut = item.output.trimmingCharacters(in: .whitespacesAndNewlines)
-          let outText = trimmedOut.isEmpty ? "(無輸出)" : trimmedOut
+          let outText = trimmedOut.isEmpty ? "(no output)" : trimmedOut
           let displayOut: String
           if forDisplay {
             displayOut = TextTruncator.truncateForDisplay(outText, maxLines: 10)
@@ -971,20 +973,22 @@ final class InteractiveSession: @unchecked Sendable {
 
       if !attachedFiles.isEmpty {
         if !parts.isEmpty { parts.append("") }
-        parts.append("以下是使用者附加的檔案內容（請參考後續提示）：")
+        parts.append(
+          "Below are file contents attached by the user (refer to subsequent instructions):"
+        )
         for rel in attachedFiles {
-          let content = attachedFileContents[rel] ?? "(內容讀取失敗)"
+          let content = attachedFileContents[rel] ?? "(failed to read content)"
           let displayContent: String
           if forDisplay {
             displayContent = TextTruncator.truncateForDisplay(content, maxLines: 10)
           } else {
             displayContent = content
           }
-          parts.append("\n--- 檔案：\(rel) ---\n\(displayContent)\n--- 結束：\(rel) ---")
+          parts.append("\n--- File: \(rel) ---\n\(displayContent)\n--- End File: \(rel) ---")
         }
       }
 
-      parts.append("\n使用者提示：\n\(userPrompt)")
+      parts.append("\nUser Prompt:\n\(userPrompt)")
       return parts.joined(separator: "\n")
     }
   }
@@ -997,12 +1001,14 @@ final class InteractiveSession: @unchecked Sendable {
 
     while index < lines.count {
       let line = lines[index]
-      if line.hasPrefix("--- 檔案：") {
+      if line.hasPrefix("--- File: ") || line.hasPrefix("--- 檔案：") {
         result.append(line)
         index += 1
 
         var blockLines: [String] = []
-        while index < lines.count && !lines[index].hasPrefix("--- 結束：") {
+        while index < lines.count && !lines[index].hasPrefix("--- End File: ")
+          && !lines[index].hasPrefix("--- 結束：")
+        {
           blockLines.append(lines[index])
           index += 1
         }
