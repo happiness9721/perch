@@ -557,7 +557,7 @@ struct InteractiveCommand: AsyncParsableCommand {
               isEn
               ? "── Prompt for [\(name)] ──"
               : "── 待辦任務 [\(name)] 完整提示詞 ──"
-            session.printAbovePrompt("\(header)\n\(prompt)".cyan)
+            session.printAbovePrompt("\(header)\n\(prompt)".white)
             session.renderTodoListScreen()
           case .runTask(let name, let prompt):
             session.closeTodoListScreen()
