@@ -58,17 +58,21 @@ final class InteractiveSession: @unchecked Sendable {
   var settings: AgentSettings
   var settingsScreen: SettingsScreenController? = nil
   var settingsScreenRenderHeight: Int = 0
+  var settingsScreenPadDown: Int = 0
   var sessionId: String = UUID().uuidString
   var sessionTitle: String? = nil
   var isSessionPersisted: Bool = false
   var sessionDatabase: SessionDatabase = .shared
   var sessionSelectScreen: SessionSelectScreenController? = nil
   var sessionSelectScreenRenderHeight: Int = 0
+  var sessionSelectScreenPadDown: Int = 0
   var todoListScreen: TodoListScreenController? = nil
   var todoListScreenRenderHeight: Int = 0
+  var todoListScreenPadDown: Int = 0
   var questionScreen: QuestionScreenController? = nil
   var questionScreenRenderHeight: Int = 0
   var questionScreenCursorRowFromTop: Int = 0
+  var questionScreenPadDown: Int = 0
   var activeQuestionContinuation: CheckedContinuation<String, any Error>? = nil
   private let lock = NSLock()
 
@@ -254,14 +258,42 @@ final class InteractiveSession: @unchecked Sendable {
   func renderSettingsScreen() {
     guard let screen = settingsScreen else { return }
     lock.withLock {
-      let (_, cols) = TerminalWindow.size()
+      let (rows, cols) = TerminalWindow.size()
       let rendered = screen.render(cols: cols)
       let lines = rendered.components(separatedBy: "\n")
+      let totalLines = lines.count
 
       if settingsScreenRenderHeight > 0 {
-        TerminalWindow.moveCursorUp(settingsScreenRenderHeight)
-        TerminalWindow.moveCursorToColumn(1)
+        let delta = totalLines - settingsScreenRenderHeight
+        if delta > 0 {
+          let linesUp = settingsScreenRenderHeight + delta
+          if linesUp > 0 {
+            TerminalWindow.moveCursorUp(linesUp)
+          }
+          TerminalWindow.moveCursorToColumn(1)
+        } else {
+          TerminalWindow.moveCursorUp(settingsScreenRenderHeight)
+          TerminalWindow.moveCursorToColumn(1)
+          if delta < 0 {
+            let shrink = -delta
+            for _ in 0..<shrink {
+              print("\u{001B}[2K\u{001B}[1B", terminator: "")
+            }
+          }
+        }
         TerminalWindow.clearFromCursorToEnd()
+      } else {
+        let effectiveCurHeight = min(rows, totalLines)
+        let extraHeight = max(0, effectiveCurHeight - 4)
+        let absorbedExtra = min(promptState.remainingBottomPadding, extraHeight)
+        let padDown = max(0, promptState.remainingBottomPadding - absorbedExtra)
+        if promptState.isCursorAboveBottomPadding {
+          if padDown > 0 {
+            print(String(repeating: "\n", count: padDown), terminator: "")
+          }
+          promptState.isCursorAboveBottomPadding = false
+        }
+        settingsScreenPadDown = padDown
       }
 
       print(rendered)
@@ -276,14 +308,15 @@ final class InteractiveSession: @unchecked Sendable {
         TerminalWindow.moveCursorUp(settingsScreenRenderHeight)
         TerminalWindow.moveCursorToColumn(1)
         TerminalWindow.clearFromCursorToEnd()
-        // 清除設定選單後，游標位於輸出尾端（或捲動後釋出的空白頂端），
-        // 交由後續 printAbovePrompt / renderPrompt 依 remainingBottomPadding 填補並將輸入框錨定於最底部
-        promptState.remainingBottomPadding = max(
-          promptState.remainingBottomPadding,
-          max(0, settingsScreenRenderHeight - 3)
-        )
-        promptState.isCursorAboveBottomPadding = promptState.remainingBottomPadding > 0
+        if settingsScreenPadDown > 0 {
+          TerminalWindow.moveCursorUp(settingsScreenPadDown)
+          TerminalWindow.moveCursorToColumn(1)
+          promptState.isCursorAboveBottomPadding = true
+        } else {
+          promptState.isCursorAboveBottomPadding = promptState.remainingBottomPadding > 0
+        }
         settingsScreenRenderHeight = 0
+        settingsScreenPadDown = 0
       }
       print("\u{001B}[?25h", terminator: "")
       fflush(stdout)
@@ -311,14 +344,42 @@ final class InteractiveSession: @unchecked Sendable {
   func renderSessionSelectScreen() {
     guard let screen = sessionSelectScreen else { return }
     lock.withLock {
-      let (_, cols) = TerminalWindow.size()
+      let (rows, cols) = TerminalWindow.size()
       let rendered = screen.render(cols: cols)
       let lines = rendered.components(separatedBy: "\n")
+      let totalLines = lines.count
 
       if sessionSelectScreenRenderHeight > 0 {
-        TerminalWindow.moveCursorUp(sessionSelectScreenRenderHeight)
-        TerminalWindow.moveCursorToColumn(1)
+        let delta = totalLines - sessionSelectScreenRenderHeight
+        if delta > 0 {
+          let linesUp = sessionSelectScreenRenderHeight + delta
+          if linesUp > 0 {
+            TerminalWindow.moveCursorUp(linesUp)
+          }
+          TerminalWindow.moveCursorToColumn(1)
+        } else {
+          TerminalWindow.moveCursorUp(sessionSelectScreenRenderHeight)
+          TerminalWindow.moveCursorToColumn(1)
+          if delta < 0 {
+            let shrink = -delta
+            for _ in 0..<shrink {
+              print("\u{001B}[2K\u{001B}[1B", terminator: "")
+            }
+          }
+        }
         TerminalWindow.clearFromCursorToEnd()
+      } else {
+        let effectiveCurHeight = min(rows, totalLines)
+        let extraHeight = max(0, effectiveCurHeight - 4)
+        let absorbedExtra = min(promptState.remainingBottomPadding, extraHeight)
+        let padDown = max(0, promptState.remainingBottomPadding - absorbedExtra)
+        if promptState.isCursorAboveBottomPadding {
+          if padDown > 0 {
+            print(String(repeating: "\n", count: padDown), terminator: "")
+          }
+          promptState.isCursorAboveBottomPadding = false
+        }
+        sessionSelectScreenPadDown = padDown
       }
 
       print(rendered)
@@ -333,12 +394,15 @@ final class InteractiveSession: @unchecked Sendable {
         TerminalWindow.moveCursorUp(sessionSelectScreenRenderHeight)
         TerminalWindow.moveCursorToColumn(1)
         TerminalWindow.clearFromCursorToEnd()
-        promptState.remainingBottomPadding = max(
-          promptState.remainingBottomPadding,
-          max(0, sessionSelectScreenRenderHeight - 3)
-        )
-        promptState.isCursorAboveBottomPadding = promptState.remainingBottomPadding > 0
+        if sessionSelectScreenPadDown > 0 {
+          TerminalWindow.moveCursorUp(sessionSelectScreenPadDown)
+          TerminalWindow.moveCursorToColumn(1)
+          promptState.isCursorAboveBottomPadding = true
+        } else {
+          promptState.isCursorAboveBottomPadding = promptState.remainingBottomPadding > 0
+        }
         sessionSelectScreenRenderHeight = 0
+        sessionSelectScreenPadDown = 0
       }
       print("\u{001B}[?25h", terminator: "")
       fflush(stdout)
@@ -368,14 +432,42 @@ final class InteractiveSession: @unchecked Sendable {
   func renderTodoListScreen() {
     guard let screen = todoListScreen else { return }
     lock.withLock {
-      let (_, cols) = TerminalWindow.size()
+      let (rows, cols) = TerminalWindow.size()
       let rendered = screen.render(cols: cols)
       let lines = rendered.components(separatedBy: "\n")
+      let totalLines = lines.count
 
       if todoListScreenRenderHeight > 0 {
-        TerminalWindow.moveCursorUp(todoListScreenRenderHeight)
-        TerminalWindow.moveCursorToColumn(1)
+        let delta = totalLines - todoListScreenRenderHeight
+        if delta > 0 {
+          let linesUp = todoListScreenRenderHeight + delta
+          if linesUp > 0 {
+            TerminalWindow.moveCursorUp(linesUp)
+          }
+          TerminalWindow.moveCursorToColumn(1)
+        } else {
+          TerminalWindow.moveCursorUp(todoListScreenRenderHeight)
+          TerminalWindow.moveCursorToColumn(1)
+          if delta < 0 {
+            let shrink = -delta
+            for _ in 0..<shrink {
+              print("\u{001B}[2K\u{001B}[1B", terminator: "")
+            }
+          }
+        }
         TerminalWindow.clearFromCursorToEnd()
+      } else {
+        let effectiveCurHeight = min(rows, totalLines)
+        let extraHeight = max(0, effectiveCurHeight - 4)
+        let absorbedExtra = min(promptState.remainingBottomPadding, extraHeight)
+        let padDown = max(0, promptState.remainingBottomPadding - absorbedExtra)
+        if promptState.isCursorAboveBottomPadding {
+          if padDown > 0 {
+            print(String(repeating: "\n", count: padDown), terminator: "")
+          }
+          promptState.isCursorAboveBottomPadding = false
+        }
+        todoListScreenPadDown = padDown
       }
 
       print(rendered)
@@ -390,12 +482,15 @@ final class InteractiveSession: @unchecked Sendable {
         TerminalWindow.moveCursorUp(todoListScreenRenderHeight)
         TerminalWindow.moveCursorToColumn(1)
         TerminalWindow.clearFromCursorToEnd()
-        promptState.remainingBottomPadding = max(
-          promptState.remainingBottomPadding,
-          max(0, todoListScreenRenderHeight - 3)
-        )
-        promptState.isCursorAboveBottomPadding = promptState.remainingBottomPadding > 0
+        if todoListScreenPadDown > 0 {
+          TerminalWindow.moveCursorUp(todoListScreenPadDown)
+          TerminalWindow.moveCursorToColumn(1)
+          promptState.isCursorAboveBottomPadding = true
+        } else {
+          promptState.isCursorAboveBottomPadding = promptState.remainingBottomPadding > 0
+        }
         todoListScreenRenderHeight = 0
+        todoListScreenPadDown = 0
       }
       print("\u{001B}[?25h", terminator: "")
       fflush(stdout)
@@ -449,7 +544,7 @@ final class InteractiveSession: @unchecked Sendable {
   func renderQuestionScreen() {
     guard let screen = questionScreen else { return }
     lock.withLock {
-      let (_, cols) = TerminalWindow.size()
+      let (rows, cols) = TerminalWindow.size()
       let (rendered, cursorPosition) = screen.renderWithCursor(cols: cols)
       let lines = rendered.components(separatedBy: "\n")
       let totalLines = lines.count
@@ -459,7 +554,32 @@ final class InteractiveSession: @unchecked Sendable {
           TerminalWindow.moveCursorUp(questionScreenCursorRowFromTop)
         }
         TerminalWindow.moveCursorToColumn(1)
+        let delta = totalLines - questionScreenRenderHeight
+        if delta > 0 {
+          let linesUp = delta
+          if linesUp > 0 {
+            TerminalWindow.moveCursorUp(linesUp)
+          }
+          TerminalWindow.moveCursorToColumn(1)
+        } else if delta < 0 {
+          let shrink = -delta
+          for _ in 0..<shrink {
+            print("\u{001B}[2K\u{001B}[1B", terminator: "")
+          }
+        }
         TerminalWindow.clearFromCursorToEnd()
+      } else {
+        let effectiveCurHeight = min(rows, totalLines)
+        let extraHeight = max(0, effectiveCurHeight - 4)
+        let absorbedExtra = min(promptState.remainingBottomPadding, extraHeight)
+        let padDown = max(0, promptState.remainingBottomPadding - absorbedExtra)
+        if promptState.isCursorAboveBottomPadding {
+          if padDown > 0 {
+            print(String(repeating: "\n", count: padDown), terminator: "")
+          }
+          promptState.isCursorAboveBottomPadding = false
+        }
+        questionScreenPadDown = padDown
       }
 
       print(rendered)
@@ -493,13 +613,16 @@ final class InteractiveSession: @unchecked Sendable {
         }
         TerminalWindow.moveCursorToColumn(1)
         TerminalWindow.clearFromCursorToEnd()
-        promptState.remainingBottomPadding = max(
-          promptState.remainingBottomPadding,
-          max(0, questionScreenRenderHeight - 3)
-        )
-        promptState.isCursorAboveBottomPadding = promptState.remainingBottomPadding > 0
+        if questionScreenPadDown > 0 {
+          TerminalWindow.moveCursorUp(questionScreenPadDown)
+          TerminalWindow.moveCursorToColumn(1)
+          promptState.isCursorAboveBottomPadding = true
+        } else {
+          promptState.isCursorAboveBottomPadding = promptState.remainingBottomPadding > 0
+        }
         questionScreenRenderHeight = 0
         questionScreenCursorRowFromTop = 0
+        questionScreenPadDown = 0
       }
       print("\u{001B}[?25h", terminator: "")
       fflush(stdout)
@@ -964,7 +1087,11 @@ final class InteractiveSession: @unchecked Sendable {
       PerchTheme.clearPrompt(rows: rows, state: &promptState)
       print(text)
       promptState.recordOutput(text, cols: cols)
-      renderPromptLocked()
+      if todoListScreen == nil, sessionSelectScreen == nil, questionScreen == nil,
+        settingsScreen == nil
+      {
+        renderPromptLocked()
+      }
     }
   }
 
