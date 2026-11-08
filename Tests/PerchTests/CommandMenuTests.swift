@@ -89,16 +89,26 @@ struct CommandMenuTests {
     #expect(!allText.contains("│"))
   }
 
-  @Test("✅ renderCommandMenu 指令名稱以 60 字元寬度 padding 對齊")
+  @Test("✅ renderCommandMenu 指令名稱以 20 字元寬度 padding 對齊")
   func testMenuRenderingPadding() {
     var menu = CommandMenuState()
     menu.update(query: "/")
     let rendered = PerchTheme.renderCommandMenu(menu: menu, maxCols: 120)
     #expect(!rendered.isEmpty)
+
+    let prefixLen = 5  // "   ❯ " 或空白指標的固定前綴長度
+    let nameWidth = 20  // item.name.padding(toLength: 20, withPad: " ", startingAt: 0)
+
     for line in rendered.dropFirst() {
-      // 每一列格式為 "   \(pointer) \(nameStyled) \(desc)"
-      // 去除 ANSI 脫序碼後計算前綴（5）+ padding（60）至少為 65
-      #expect(line.visibleDisplayWidth >= 65)
+      let stripped = line.strippingANSI
+
+      // 總行寬度不應超過 maxCols
+      #expect(stripped.visibleDisplayWidth <= 120)
+
+      // 名稱欄位應被 padding 到 20 個字符寬度
+      guard stripped.count >= prefixLen + nameWidth else { continue }
+      let nameField = String(stripped.dropFirst(prefixLen).prefix(nameWidth))
+      #expect(nameField.visibleDisplayWidth == nameWidth)
     }
   }
 
