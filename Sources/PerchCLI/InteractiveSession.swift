@@ -265,14 +265,17 @@ final class InteractiveSession: @unchecked Sendable {
 
       if settingsScreenRenderHeight > 0 {
         let delta = totalLines - settingsScreenRenderHeight
+        let linesUpToTop = max(0, settingsScreenRenderHeight - 1)
         if delta > 0 {
-          let linesUp = settingsScreenRenderHeight + delta
+          let linesUp = linesUpToTop + delta
           if linesUp > 0 {
             TerminalWindow.moveCursorUp(linesUp)
           }
           TerminalWindow.moveCursorToColumn(1)
         } else {
-          TerminalWindow.moveCursorUp(settingsScreenRenderHeight)
+          if linesUpToTop > 0 {
+            TerminalWindow.moveCursorUp(linesUpToTop)
+          }
           TerminalWindow.moveCursorToColumn(1)
           if delta < 0 {
             let shrink = -delta
@@ -296,7 +299,7 @@ final class InteractiveSession: @unchecked Sendable {
         settingsScreenPadDown = padDown
       }
 
-      print(rendered)
+      print(rendered, terminator: "")
       fflush(stdout)
       settingsScreenRenderHeight = lines.count
     }
@@ -305,7 +308,10 @@ final class InteractiveSession: @unchecked Sendable {
   func clearSettingsScreen() {
     lock.withLock {
       if settingsScreenRenderHeight > 0 {
-        TerminalWindow.moveCursorUp(settingsScreenRenderHeight)
+        let linesUpToTop = max(0, settingsScreenRenderHeight - 1)
+        if linesUpToTop > 0 {
+          TerminalWindow.moveCursorUp(linesUpToTop)
+        }
         TerminalWindow.moveCursorToColumn(1)
         TerminalWindow.clearFromCursorToEnd()
         if settingsScreenPadDown > 0 {
@@ -351,14 +357,17 @@ final class InteractiveSession: @unchecked Sendable {
 
       if sessionSelectScreenRenderHeight > 0 {
         let delta = totalLines - sessionSelectScreenRenderHeight
+        let linesUpToTop = max(0, sessionSelectScreenRenderHeight - 1)
         if delta > 0 {
-          let linesUp = sessionSelectScreenRenderHeight + delta
+          let linesUp = linesUpToTop + delta
           if linesUp > 0 {
             TerminalWindow.moveCursorUp(linesUp)
           }
           TerminalWindow.moveCursorToColumn(1)
         } else {
-          TerminalWindow.moveCursorUp(sessionSelectScreenRenderHeight)
+          if linesUpToTop > 0 {
+            TerminalWindow.moveCursorUp(linesUpToTop)
+          }
           TerminalWindow.moveCursorToColumn(1)
           if delta < 0 {
             let shrink = -delta
@@ -382,7 +391,7 @@ final class InteractiveSession: @unchecked Sendable {
         sessionSelectScreenPadDown = padDown
       }
 
-      print(rendered)
+      print(rendered, terminator: "")
       fflush(stdout)
       sessionSelectScreenRenderHeight = lines.count
     }
@@ -391,7 +400,10 @@ final class InteractiveSession: @unchecked Sendable {
   func clearSessionSelectScreen() {
     lock.withLock {
       if sessionSelectScreenRenderHeight > 0 {
-        TerminalWindow.moveCursorUp(sessionSelectScreenRenderHeight)
+        let linesUpToTop = max(0, sessionSelectScreenRenderHeight - 1)
+        if linesUpToTop > 0 {
+          TerminalWindow.moveCursorUp(linesUpToTop)
+        }
         TerminalWindow.moveCursorToColumn(1)
         TerminalWindow.clearFromCursorToEnd()
         if sessionSelectScreenPadDown > 0 {
@@ -439,14 +451,17 @@ final class InteractiveSession: @unchecked Sendable {
 
       if todoListScreenRenderHeight > 0 {
         let delta = totalLines - todoListScreenRenderHeight
+        let linesUpToTop = max(0, todoListScreenRenderHeight - 1)
         if delta > 0 {
-          let linesUp = todoListScreenRenderHeight + delta
+          let linesUp = linesUpToTop + delta
           if linesUp > 0 {
             TerminalWindow.moveCursorUp(linesUp)
           }
           TerminalWindow.moveCursorToColumn(1)
         } else {
-          TerminalWindow.moveCursorUp(todoListScreenRenderHeight)
+          if linesUpToTop > 0 {
+            TerminalWindow.moveCursorUp(linesUpToTop)
+          }
           TerminalWindow.moveCursorToColumn(1)
           if delta < 0 {
             let shrink = -delta
@@ -470,7 +485,7 @@ final class InteractiveSession: @unchecked Sendable {
         todoListScreenPadDown = padDown
       }
 
-      print(rendered)
+      print(rendered, terminator: "")
       fflush(stdout)
       todoListScreenRenderHeight = lines.count
     }
@@ -479,7 +494,10 @@ final class InteractiveSession: @unchecked Sendable {
   func clearTodoListScreen() {
     lock.withLock {
       if todoListScreenRenderHeight > 0 {
-        TerminalWindow.moveCursorUp(todoListScreenRenderHeight)
+        let linesUpToTop = max(0, todoListScreenRenderHeight - 1)
+        if linesUpToTop > 0 {
+          TerminalWindow.moveCursorUp(linesUpToTop)
+        }
         TerminalWindow.moveCursorToColumn(1)
         TerminalWindow.clearFromCursorToEnd()
         if todoListScreenPadDown > 0 {
@@ -582,13 +600,13 @@ final class InteractiveSession: @unchecked Sendable {
         questionScreenPadDown = padDown
       }
 
-      print(rendered)
+      print(rendered, terminator: "")
       fflush(stdout)
       questionScreenRenderHeight = totalLines
 
       if let cursor = cursorPosition {
         // 自訂輸入模式：將終端機游標精準移至輸入文字處，並開啟硬體游標，使注音/拼音等輸入法 (IME) 能精確錨定候選字浮動視窗
-        let linesUp = totalLines - cursor.row
+        let linesUp = (totalLines - 1) - cursor.row
         if linesUp > 0 {
           TerminalWindow.moveCursorUp(linesUp)
         }
@@ -600,7 +618,7 @@ final class InteractiveSession: @unchecked Sendable {
         // 選單瀏覽模式：隱藏游標，游標停留在最末列以防閃爍
         print("\u{001B}[?25l", terminator: "")
         fflush(stdout)
-        questionScreenCursorRowFromTop = totalLines
+        questionScreenCursorRowFromTop = max(0, totalLines - 1)
       }
     }
   }
