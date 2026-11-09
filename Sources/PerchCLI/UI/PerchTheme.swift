@@ -8,6 +8,8 @@ public struct PromptRenderState: Sendable {
   public var previousCursorLine: Int = 0
   /// 首次渲染（`previousHeight == 0`）時的基準高度（一般為 4，若附帶執行狀態列則為 5）。
   public var baselineHeight: Int = 4
+  /// 記錄輸出視窗（輸入框上方）最近印出的原始文字區塊，供終端機視窗尺寸變更 (SIGWINCH) 時重新依新欄寬排版。
+  public var rawOutputs: [String] = []
   /// 記錄輸出視窗（輸入框上方）最近印出的每一行內容（每個元素代表單一終端機列），
   /// 當子選單、展開面板或多行輸入縮減 (`shrink > 0`) 時，用於還原被暫時覆蓋的輸出文字。
   public var aboveLines: [String] = []
@@ -28,6 +30,7 @@ public struct PromptRenderState: Sendable {
     previousBottomMenuHeight: Int = 0,
     previousCursorLine: Int = 0,
     baselineHeight: Int = 4,
+    rawOutputs: [String] = [],
     aboveLines: [String] = [],
     remainingBottomPadding: Int = 0,
     isCursorAboveBottomPadding: Bool = false
@@ -37,6 +40,7 @@ public struct PromptRenderState: Sendable {
     self.previousBottomMenuHeight = previousBottomMenuHeight
     self.previousCursorLine = previousCursorLine
     self.baselineHeight = baselineHeight
+    self.rawOutputs = rawOutputs
     self.aboveLines = aboveLines
     self.remainingBottomPadding = remainingBottomPadding
     self.isCursorAboveBottomPadding = isCursorAboveBottomPadding
@@ -48,6 +52,7 @@ public struct PromptRenderState: Sendable {
     self.previousBottomMenuHeight = 0
     self.previousCursorLine = previousCursorLine
     self.baselineHeight = 4
+    self.rawOutputs = []
     self.aboveLines = []
     self.remainingBottomPadding = 0
     self.isCursorAboveBottomPadding = false
@@ -55,7 +60,17 @@ public struct PromptRenderState: Sendable {
 
   /// 將印在輸入框上方的輸出文字拆分為單一終端機列並寫入 `aboveLines` 緩衝區；
   /// 若下方仍有尚未填滿的 `remainingBottomPadding` 空白列，同步扣減對應列數。
-  public mutating func recordOutput(_ text: String, cols: Int = 80, maxStoredLines: Int = 200) {
+  public mutating func recordOutput(
+    _ text: String,
+    cols: Int = 80,
+    maxStoredLines: Int = 200,
+    maxStoredRawOutputs: Int = 100
+  ) {
+    rawOutputs.append(text)
+    if rawOutputs.count > maxStoredRawOutputs {
+      rawOutputs.removeFirst(rawOutputs.count - maxStoredRawOutputs)
+    }
+
     let safeCols = max(10, cols)
     let rawLines = text.components(separatedBy: "\n")
     var addedRows = 0
@@ -70,6 +85,24 @@ public struct PromptRenderState: Sendable {
     if aboveLines.count > maxStoredLines {
       aboveLines.removeFirst(aboveLines.count - maxStoredLines)
     }
+  }
+
+  /// 當終端機視窗寬度改變時，根據儲存的原始輸出文字依最新欄寬重新拆解每一列
+  public mutating func recomputeAboveLines(cols: Int, maxStoredLines: Int = 200) {
+    guard !rawOutputs.isEmpty else { return }
+    let safeCols = max(10, cols)
+    var newAbove: [String] = []
+    for raw in rawOutputs {
+      let rawLines = raw.components(separatedBy: "\n")
+      for rawLine in rawLines {
+        let wrapped = Self.splitIntoTerminalRows(rawLine, maxCols: safeCols)
+        newAbove.append(contentsOf: wrapped)
+      }
+    }
+    if newAbove.count > maxStoredLines {
+      newAbove.removeFirst(newAbove.count - maxStoredLines)
+    }
+    self.aboveLines = newAbove
   }
 
   /// 包含實際輸出列與下方尚未填滿的 `remainingBottomPadding` 空白列之完整輸出視窗緩衝區。

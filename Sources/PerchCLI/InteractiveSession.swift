@@ -280,53 +280,58 @@ final class InteractiveSession: @unchecked Sendable {
   }
 
   func renderSettingsScreen() {
-    guard let screen = settingsScreen else { return }
+    guard settingsScreen != nil else { return }
     lock.withLock {
-      let (rows, cols) = TerminalWindow.size()
-      let rendered = screen.render(cols: cols)
-      let lines = rendered.components(separatedBy: "\n")
-      let totalLines = lines.count
-
-      if settingsScreenRenderHeight > 0 {
-        let delta = totalLines - settingsScreenRenderHeight
-        let linesUpToTop = max(0, settingsScreenRenderHeight - 1)
-        if delta > 0 {
-          let linesUp = linesUpToTop + delta
-          if linesUp > 0 {
-            TerminalWindow.moveCursorUp(linesUp)
-          }
-          TerminalWindow.moveCursorToColumn(1)
-        } else {
-          if linesUpToTop > 0 {
-            TerminalWindow.moveCursorUp(linesUpToTop)
-          }
-          TerminalWindow.moveCursorToColumn(1)
-          if delta < 0 {
-            let shrink = -delta
-            for _ in 0..<shrink {
-              print("\u{001B}[2K\u{001B}[1B", terminator: "")
-            }
-          }
-        }
-        TerminalWindow.clearFromCursorToEnd()
-      } else {
-        let effectiveCurHeight = min(rows, totalLines)
-        let extraHeight = max(0, effectiveCurHeight - 4)
-        let absorbedExtra = min(promptState.remainingBottomPadding, extraHeight)
-        let padDown = max(0, promptState.remainingBottomPadding - absorbedExtra)
-        if promptState.isCursorAboveBottomPadding {
-          if padDown > 0 {
-            print(String(repeating: "\n", count: padDown), terminator: "")
-          }
-          promptState.isCursorAboveBottomPadding = false
-        }
-        settingsScreenPadDown = padDown
-      }
-
-      print(rendered, terminator: "")
-      fflush(stdout)
-      settingsScreenRenderHeight = lines.count
+      renderSettingsScreenLocked()
     }
+  }
+
+  private func renderSettingsScreenLocked() {
+    guard let screen = settingsScreen else { return }
+    let (rows, cols) = TerminalWindow.size()
+    let rendered = screen.render(cols: cols)
+    let lines = rendered.components(separatedBy: "\n")
+    let totalLines = lines.count
+
+    if settingsScreenRenderHeight > 0 {
+      let delta = totalLines - settingsScreenRenderHeight
+      let linesUpToTop = max(0, settingsScreenRenderHeight - 1)
+      if delta > 0 {
+        let linesUp = linesUpToTop + delta
+        if linesUp > 0 {
+          TerminalWindow.moveCursorUp(linesUp)
+        }
+        TerminalWindow.moveCursorToColumn(1)
+      } else {
+        if linesUpToTop > 0 {
+          TerminalWindow.moveCursorUp(linesUpToTop)
+        }
+        TerminalWindow.moveCursorToColumn(1)
+        if delta < 0 {
+          let shrink = -delta
+          for _ in 0..<shrink {
+            print("\u{001B}[2K\u{001B}[1B", terminator: "")
+          }
+        }
+      }
+      TerminalWindow.clearFromCursorToEnd()
+    } else {
+      let effectiveCurHeight = min(rows, totalLines)
+      let extraHeight = max(0, effectiveCurHeight - 4)
+      let absorbedExtra = min(promptState.remainingBottomPadding, extraHeight)
+      let padDown = max(0, promptState.remainingBottomPadding - absorbedExtra)
+      if promptState.isCursorAboveBottomPadding {
+        if padDown > 0 {
+          print(String(repeating: "\n", count: padDown), terminator: "")
+        }
+        promptState.isCursorAboveBottomPadding = false
+      }
+      settingsScreenPadDown = padDown
+    }
+
+    print(rendered, terminator: "")
+    fflush(stdout)
+    settingsScreenRenderHeight = lines.count
   }
 
   func clearSettingsScreen() {
@@ -372,53 +377,58 @@ final class InteractiveSession: @unchecked Sendable {
   }
 
   func renderSessionSelectScreen() {
-    guard let screen = sessionSelectScreen else { return }
+    guard sessionSelectScreen != nil else { return }
     lock.withLock {
-      let (rows, cols) = TerminalWindow.size()
-      let rendered = screen.render(cols: cols)
-      let lines = rendered.components(separatedBy: "\n")
-      let totalLines = lines.count
-
-      if sessionSelectScreenRenderHeight > 0 {
-        let delta = totalLines - sessionSelectScreenRenderHeight
-        let linesUpToTop = max(0, sessionSelectScreenRenderHeight - 1)
-        if delta > 0 {
-          let linesUp = linesUpToTop + delta
-          if linesUp > 0 {
-            TerminalWindow.moveCursorUp(linesUp)
-          }
-          TerminalWindow.moveCursorToColumn(1)
-        } else {
-          if linesUpToTop > 0 {
-            TerminalWindow.moveCursorUp(linesUpToTop)
-          }
-          TerminalWindow.moveCursorToColumn(1)
-          if delta < 0 {
-            let shrink = -delta
-            for _ in 0..<shrink {
-              print("\u{001B}[2K\u{001B}[1B", terminator: "")
-            }
-          }
-        }
-        TerminalWindow.clearFromCursorToEnd()
-      } else {
-        let effectiveCurHeight = min(rows, totalLines)
-        let extraHeight = max(0, effectiveCurHeight - 4)
-        let absorbedExtra = min(promptState.remainingBottomPadding, extraHeight)
-        let padDown = max(0, promptState.remainingBottomPadding - absorbedExtra)
-        if promptState.isCursorAboveBottomPadding {
-          if padDown > 0 {
-            print(String(repeating: "\n", count: padDown), terminator: "")
-          }
-          promptState.isCursorAboveBottomPadding = false
-        }
-        sessionSelectScreenPadDown = padDown
-      }
-
-      print(rendered, terminator: "")
-      fflush(stdout)
-      sessionSelectScreenRenderHeight = lines.count
+      renderSessionSelectScreenLocked()
     }
+  }
+
+  private func renderSessionSelectScreenLocked() {
+    guard let screen = sessionSelectScreen else { return }
+    let (rows, cols) = TerminalWindow.size()
+    let rendered = screen.render(cols: cols)
+    let lines = rendered.components(separatedBy: "\n")
+    let totalLines = lines.count
+
+    if sessionSelectScreenRenderHeight > 0 {
+      let delta = totalLines - sessionSelectScreenRenderHeight
+      let linesUpToTop = max(0, sessionSelectScreenRenderHeight - 1)
+      if delta > 0 {
+        let linesUp = linesUpToTop + delta
+        if linesUp > 0 {
+          TerminalWindow.moveCursorUp(linesUp)
+        }
+        TerminalWindow.moveCursorToColumn(1)
+      } else {
+        if linesUpToTop > 0 {
+          TerminalWindow.moveCursorUp(linesUpToTop)
+        }
+        TerminalWindow.moveCursorToColumn(1)
+        if delta < 0 {
+          let shrink = -delta
+          for _ in 0..<shrink {
+            print("\u{001B}[2K\u{001B}[1B", terminator: "")
+          }
+        }
+      }
+      TerminalWindow.clearFromCursorToEnd()
+    } else {
+      let effectiveCurHeight = min(rows, totalLines)
+      let extraHeight = max(0, effectiveCurHeight - 4)
+      let absorbedExtra = min(promptState.remainingBottomPadding, extraHeight)
+      let padDown = max(0, promptState.remainingBottomPadding - absorbedExtra)
+      if promptState.isCursorAboveBottomPadding {
+        if padDown > 0 {
+          print(String(repeating: "\n", count: padDown), terminator: "")
+        }
+        promptState.isCursorAboveBottomPadding = false
+      }
+      sessionSelectScreenPadDown = padDown
+    }
+
+    print(rendered, terminator: "")
+    fflush(stdout)
+    sessionSelectScreenRenderHeight = lines.count
   }
 
   func clearSessionSelectScreen() {
@@ -466,53 +476,58 @@ final class InteractiveSession: @unchecked Sendable {
   }
 
   func renderTodoListScreen() {
-    guard let screen = todoListScreen else { return }
+    guard todoListScreen != nil else { return }
     lock.withLock {
-      let (rows, cols) = TerminalWindow.size()
-      let rendered = screen.render(cols: cols)
-      let lines = rendered.components(separatedBy: "\n")
-      let totalLines = lines.count
-
-      if todoListScreenRenderHeight > 0 {
-        let delta = totalLines - todoListScreenRenderHeight
-        let linesUpToTop = max(0, todoListScreenRenderHeight - 1)
-        if delta > 0 {
-          let linesUp = linesUpToTop + delta
-          if linesUp > 0 {
-            TerminalWindow.moveCursorUp(linesUp)
-          }
-          TerminalWindow.moveCursorToColumn(1)
-        } else {
-          if linesUpToTop > 0 {
-            TerminalWindow.moveCursorUp(linesUpToTop)
-          }
-          TerminalWindow.moveCursorToColumn(1)
-          if delta < 0 {
-            let shrink = -delta
-            for _ in 0..<shrink {
-              print("\u{001B}[2K\u{001B}[1B", terminator: "")
-            }
-          }
-        }
-        TerminalWindow.clearFromCursorToEnd()
-      } else {
-        let effectiveCurHeight = min(rows, totalLines)
-        let extraHeight = max(0, effectiveCurHeight - 4)
-        let absorbedExtra = min(promptState.remainingBottomPadding, extraHeight)
-        let padDown = max(0, promptState.remainingBottomPadding - absorbedExtra)
-        if promptState.isCursorAboveBottomPadding {
-          if padDown > 0 {
-            print(String(repeating: "\n", count: padDown), terminator: "")
-          }
-          promptState.isCursorAboveBottomPadding = false
-        }
-        todoListScreenPadDown = padDown
-      }
-
-      print(rendered, terminator: "")
-      fflush(stdout)
-      todoListScreenRenderHeight = lines.count
+      renderTodoListScreenLocked()
     }
+  }
+
+  private func renderTodoListScreenLocked() {
+    guard let screen = todoListScreen else { return }
+    let (rows, cols) = TerminalWindow.size()
+    let rendered = screen.render(cols: cols)
+    let lines = rendered.components(separatedBy: "\n")
+    let totalLines = lines.count
+
+    if todoListScreenRenderHeight > 0 {
+      let delta = totalLines - todoListScreenRenderHeight
+      let linesUpToTop = max(0, todoListScreenRenderHeight - 1)
+      if delta > 0 {
+        let linesUp = linesUpToTop + delta
+        if linesUp > 0 {
+          TerminalWindow.moveCursorUp(linesUp)
+        }
+        TerminalWindow.moveCursorToColumn(1)
+      } else {
+        if linesUpToTop > 0 {
+          TerminalWindow.moveCursorUp(linesUpToTop)
+        }
+        TerminalWindow.moveCursorToColumn(1)
+        if delta < 0 {
+          let shrink = -delta
+          for _ in 0..<shrink {
+            print("\u{001B}[2K\u{001B}[1B", terminator: "")
+          }
+        }
+      }
+      TerminalWindow.clearFromCursorToEnd()
+    } else {
+      let effectiveCurHeight = min(rows, totalLines)
+      let extraHeight = max(0, effectiveCurHeight - 4)
+      let absorbedExtra = min(promptState.remainingBottomPadding, extraHeight)
+      let padDown = max(0, promptState.remainingBottomPadding - absorbedExtra)
+      if promptState.isCursorAboveBottomPadding {
+        if padDown > 0 {
+          print(String(repeating: "\n", count: padDown), terminator: "")
+        }
+        promptState.isCursorAboveBottomPadding = false
+      }
+      todoListScreenPadDown = padDown
+    }
+
+    print(rendered, terminator: "")
+    fflush(stdout)
+    todoListScreenRenderHeight = lines.count
   }
 
   func clearTodoListScreen() {
@@ -588,66 +603,71 @@ final class InteractiveSession: @unchecked Sendable {
   }
 
   func renderQuestionScreen() {
-    guard let screen = questionScreen else { return }
+    guard questionScreen != nil else { return }
     lock.withLock {
-      let (rows, cols) = TerminalWindow.size()
-      let (rendered, cursorPosition) = screen.renderWithCursor(cols: cols)
-      let lines = rendered.components(separatedBy: "\n")
-      let totalLines = lines.count
+      renderQuestionScreenLocked()
+    }
+  }
 
-      if questionScreenRenderHeight > 0 {
-        if questionScreenCursorRowFromTop > 0 {
-          TerminalWindow.moveCursorUp(questionScreenCursorRowFromTop)
-        }
-        TerminalWindow.moveCursorToColumn(1)
-        let delta = totalLines - questionScreenRenderHeight
-        if delta > 0 {
-          let linesUp = delta
-          if linesUp > 0 {
-            TerminalWindow.moveCursorUp(linesUp)
-          }
-          TerminalWindow.moveCursorToColumn(1)
-        } else if delta < 0 {
-          let shrink = -delta
-          for _ in 0..<shrink {
-            print("\u{001B}[2K\u{001B}[1B", terminator: "")
-          }
-        }
-        TerminalWindow.clearFromCursorToEnd()
-      } else {
-        let effectiveCurHeight = min(rows, totalLines)
-        let extraHeight = max(0, effectiveCurHeight - 4)
-        let absorbedExtra = min(promptState.remainingBottomPadding, extraHeight)
-        let padDown = max(0, promptState.remainingBottomPadding - absorbedExtra)
-        if promptState.isCursorAboveBottomPadding {
-          if padDown > 0 {
-            print(String(repeating: "\n", count: padDown), terminator: "")
-          }
-          promptState.isCursorAboveBottomPadding = false
-        }
-        questionScreenPadDown = padDown
+  private func renderQuestionScreenLocked() {
+    guard let screen = questionScreen else { return }
+    let (rows, cols) = TerminalWindow.size()
+    let (rendered, cursorPosition) = screen.renderWithCursor(cols: cols)
+    let lines = rendered.components(separatedBy: "\n")
+    let totalLines = lines.count
+
+    if questionScreenRenderHeight > 0 {
+      if questionScreenCursorRowFromTop > 0 {
+        TerminalWindow.moveCursorUp(questionScreenCursorRowFromTop)
       }
-
-      print(rendered, terminator: "")
-      fflush(stdout)
-      questionScreenRenderHeight = totalLines
-
-      if let cursor = cursorPosition {
-        // 自訂輸入模式：將終端機游標精準移至輸入文字處，並開啟硬體游標，使注音/拼音等輸入法 (IME) 能精確錨定候選字浮動視窗
-        let linesUp = (totalLines - 1) - cursor.row
+      TerminalWindow.moveCursorToColumn(1)
+      let delta = totalLines - questionScreenRenderHeight
+      if delta > 0 {
+        let linesUp = delta
         if linesUp > 0 {
           TerminalWindow.moveCursorUp(linesUp)
         }
-        TerminalWindow.moveCursorToColumn(cursor.col)
-        print("\u{001B}[?25h", terminator: "")
-        fflush(stdout)
-        questionScreenCursorRowFromTop = cursor.row
-      } else {
-        // 選單瀏覽模式：隱藏游標，游標停留在最末列以防閃爍
-        print("\u{001B}[?25l", terminator: "")
-        fflush(stdout)
-        questionScreenCursorRowFromTop = max(0, totalLines - 1)
+        TerminalWindow.moveCursorToColumn(1)
+      } else if delta < 0 {
+        let shrink = -delta
+        for _ in 0..<shrink {
+          print("\u{001B}[2K\u{001B}[1B", terminator: "")
+        }
       }
+      TerminalWindow.clearFromCursorToEnd()
+    } else {
+      let effectiveCurHeight = min(rows, totalLines)
+      let extraHeight = max(0, effectiveCurHeight - 4)
+      let absorbedExtra = min(promptState.remainingBottomPadding, extraHeight)
+      let padDown = max(0, promptState.remainingBottomPadding - absorbedExtra)
+      if promptState.isCursorAboveBottomPadding {
+        if padDown > 0 {
+          print(String(repeating: "\n", count: padDown), terminator: "")
+        }
+        promptState.isCursorAboveBottomPadding = false
+      }
+      questionScreenPadDown = padDown
+    }
+
+    print(rendered, terminator: "")
+    fflush(stdout)
+    questionScreenRenderHeight = totalLines
+
+    if let cursor = cursorPosition {
+      // 自訂輸入模式：將終端機游標精準移至輸入文字處，並開啟硬體游標，使注音/拼音等輸入法 (IME) 能精確錨定候選字浮動視窗
+      let linesUp = (totalLines - 1) - cursor.row
+      if linesUp > 0 {
+        TerminalWindow.moveCursorUp(linesUp)
+      }
+      TerminalWindow.moveCursorToColumn(cursor.col)
+      print("\u{001B}[?25h", terminator: "")
+      fflush(stdout)
+      questionScreenCursorRowFromTop = cursor.row
+    } else {
+      // 選單瀏覽模式：隱藏游標，游標停留在最末列以防閃爍
+      print("\u{001B}[?25l", terminator: "")
+      fflush(stdout)
+      questionScreenCursorRowFromTop = max(0, totalLines - 1)
     }
   }
 
@@ -734,6 +754,109 @@ final class InteractiveSession: @unchecked Sendable {
   func renderPrompt() {
     guard isInteractive else { return }
     lock.withLock {
+      renderPromptLocked()
+    }
+  }
+
+  /// 偵測到視窗大小變更 (SIGWINCH) 或手動觸發時，重新刷新整個終端機畫面並精確錨定輸入框於畫面最底部
+  func refreshScreen() {
+    guard isInteractive else { return }
+    lock.withLock {
+      refreshScreenLocked()
+    }
+  }
+
+  private func refreshScreenLocked() {
+    let (rows, cols) = TerminalWindow.size()
+
+    // 1. 清除整個終端機螢幕並將游標移回第 1 列第 1 欄 (Home)
+    TerminalWindow.clearAndHome()
+
+    // 2. 重設 prompt 與各浮動選單的 previous 狀態，強制執行 fresh render，避免使用舊座標產生位移
+    promptState.previousHeight = 0
+    promptState.previousTopHeight = 0
+    promptState.previousBottomMenuHeight = 0
+    promptState.previousCursorLine = 0
+
+    settingsScreenRenderHeight = 0
+    settingsScreenPadDown = 0
+    sessionSelectScreenRenderHeight = 0
+    sessionSelectScreenPadDown = 0
+    todoListScreenRenderHeight = 0
+    todoListScreenPadDown = 0
+    questionScreenRenderHeight = 0
+    questionScreenCursorRowFromTop = 0
+    questionScreenPadDown = 0
+
+    // 3. 根據最新 cols 重新拆解輸出緩衝區
+    promptState.recomputeAboveLines(cols: cols)
+
+    // 4. 計算底部選單或提示框所需高度
+    let promptHeight: Int
+    if let screen = settingsScreen {
+      promptHeight = screen.render(cols: cols).components(separatedBy: "\n").count
+    } else if let screen = sessionSelectScreen {
+      promptHeight = screen.render(cols: cols).components(separatedBy: "\n").count
+    } else if let screen = todoListScreen {
+      promptHeight = screen.render(cols: cols).components(separatedBy: "\n").count
+    } else if let screen = questionScreen {
+      promptHeight =
+        screen.renderWithCursor(cols: cols).rendered.components(separatedBy: "\n").count
+    } else {
+      var topLines: [String] = []
+      if let media = buildMediaPanel(), !media.isEmpty {
+        topLines.append(contentsOf: media)
+      }
+      if let panel = buildExpandedPanel(maxCols: cols, maxRows: rows), !panel.isEmpty {
+        topLines.append(contentsOf: panel)
+      } else if let status = executionStatus {
+        topLines.append(" " + status)
+      }
+      let rawMenuLines =
+        commandMenu.isVisible ? PerchTheme.renderCommandMenu(menu: commandMenu, maxCols: cols) : []
+      let maxMenuLines = max(0, rows - 7)
+      let submenuLines = Array(rawMenuLines.prefix(maxMenuLines))
+      let bottomMenuHeight = submenuLines.count
+
+      let inputBlockHeight = textInput.lines.count + 2
+      let statusBarHeight = 1
+      let fixedBottomHeight = inputBlockHeight + statusBarHeight + bottomMenuHeight
+      let maxTopHeight = max(0, rows - fixedBottomHeight - 1)
+      let effectiveTopHeight = min(topLines.count, maxTopHeight)
+      promptHeight = effectiveTopHeight + textInput.lines.count + bottomMenuHeight + 3
+    }
+
+    // 5. 輸出上方歷史訊息，並以空白行墊高，確保輸入框永遠貼齊畫面最底
+    let availableRows = max(0, rows - promptHeight)
+    if promptState.aboveLines.count >= availableRows {
+      let linesToPrint = promptState.aboveLines.suffix(availableRows)
+      for line in linesToPrint {
+        print(line)
+      }
+      promptState.remainingBottomPadding = 0
+      promptState.isCursorAboveBottomPadding = false
+    } else {
+      for line in promptState.aboveLines {
+        print(line)
+      }
+      let padding = availableRows - promptState.aboveLines.count
+      for _ in 0..<padding {
+        print()
+      }
+      promptState.remainingBottomPadding = padding
+      promptState.isCursorAboveBottomPadding = false
+    }
+
+    // 6. 重新繪製當前活躍的介面
+    if settingsScreen != nil {
+      renderSettingsScreenLocked()
+    } else if sessionSelectScreen != nil {
+      renderSessionSelectScreenLocked()
+    } else if todoListScreen != nil {
+      renderTodoListScreenLocked()
+    } else if questionScreen != nil {
+      renderQuestionScreenLocked()
+    } else {
       renderPromptLocked()
     }
   }

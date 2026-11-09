@@ -492,8 +492,15 @@ struct InteractiveCommand: AsyncParsableCommand {
       }
     }
 
+    var resizeMonitor: TerminalResizeMonitor?
     if isInteractive {
       let (keyStream, keyContinuation) = AsyncStream<TerminalKey>.makeStream()
+      resizeMonitor = TerminalResizeMonitor { [keyContinuation] in
+        keyContinuation.yield(.windowResize)
+      }
+      defer {
+        resizeMonitor?.cancel()
+      }
       let readerThread = Thread {
         let reader = TerminalKeyReader()
         while true {
@@ -508,6 +515,10 @@ struct InteractiveCommand: AsyncParsableCommand {
       replLoop: for await key in keyStream {
         // MARK: - Settings TUI 互動操作處理
         if let screen = session.settingsScreen {
+          if key == .windowResize || key == .ctrlL {
+            session.refreshScreen()
+            continue
+          }
           let action = screen.handleKey(key)
           switch action {
           case .continueRunning:
@@ -549,6 +560,10 @@ struct InteractiveCommand: AsyncParsableCommand {
 
         // MARK: - Session Select TUI 互動操作處理
         if let screen = session.sessionSelectScreen {
+          if key == .windowResize || key == .ctrlL {
+            session.refreshScreen()
+            continue
+          }
           let action = screen.handleKey(key)
           switch action {
           case .continueRunning:
@@ -572,6 +587,10 @@ struct InteractiveCommand: AsyncParsableCommand {
 
         // MARK: - Todo List TUI 互動操作處理
         if let screen = session.todoListScreen {
+          if key == .windowResize || key == .ctrlL {
+            session.refreshScreen()
+            continue
+          }
           let action = screen.handleKey(key)
           switch action {
           case .continueRunning:
@@ -599,6 +618,10 @@ struct InteractiveCommand: AsyncParsableCommand {
 
         // MARK: - Question TUI 互動操作處理
         if let screen = session.questionScreen {
+          if key == .windowResize || key == .ctrlL {
+            session.refreshScreen()
+            continue
+          }
           let action = screen.handleKey(key)
           switch action {
           case .continueRunning:
@@ -612,6 +635,9 @@ struct InteractiveCommand: AsyncParsableCommand {
         }
 
         switch key {
+        case .windowResize, .ctrlL:
+          session.refreshScreen()
+
         case .char(let ch):
           session.textInput.insertCharacter(ch)
           session.commandMenu.update(

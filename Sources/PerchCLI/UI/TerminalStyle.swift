@@ -7,8 +7,11 @@ import Foundation
 #endif
 
 public struct TerminalWindow {
+  nonisolated(unsafe) public static var forceTTY: Bool? = nil
+
   public static var isTTY: Bool {
-    isatty(STDOUT_FILENO) != 0 && isatty(STDIN_FILENO) != 0
+    if let forced = forceTTY { return forced }
+    return isatty(STDOUT_FILENO) != 0 && isatty(STDIN_FILENO) != 0
   }
 
   public static func size() -> (rows: Int, cols: Int) {
@@ -260,6 +263,8 @@ public enum TerminalKey: Equatable, Sendable {
   case ctrlA
   case ctrlE
   case ctrlW
+  case ctrlL
+  case windowResize
   case paste(String)
   case unknown
 }
@@ -292,8 +297,14 @@ public final class TerminalKeyReader: @unchecked Sendable {
     }
 
     var b: UInt8 = 0
-    let n = read(fd, &b, 1)
-    return n == 1 ? b : nil
+    while true {
+      let n = read(fd, &b, 1)
+      if n == 1 { return b }
+      if n == -1 && errno == EINTR {
+        continue
+      }
+      return nil
+    }
   }
 
   private func hasPendingInput(from fd: Int32, timeoutMs: Int32) -> Bool {
@@ -429,6 +440,8 @@ public final class TerminalKeyReader: @unchecked Sendable {
       return .tab
     case 10:
       return .newline
+    case 12:
+      return .ctrlL
     case 13:
       if hasPendingInput(from: fd, timeoutMs: 15) {
         return .newline
