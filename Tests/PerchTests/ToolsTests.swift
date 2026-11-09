@@ -503,6 +503,47 @@ struct ToolsTests {
     #expect(!result.output.contains("\u{001B}[2J"))
   }
 
+  @Test("✅ BashTool 輸出包含文字色彩與樣式控制碼 (ANSI SGR) 時正確保留顯示")
+  func testBashToolPreservesAnsiColors() async throws {
+    let tempURL = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_color_\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tempURL, withIntermediateDirectories: true)
+    defer { cleanup(at: tempURL) }
+
+    let context = try ToolContext(
+      workspaceURL: tempURL,
+      sandboxProvider: PassthroughSandboxProvider(),
+      allowUnsandboxedExecution: true
+    )
+
+    let result = try await BashTool().execute(
+      arguments: [
+        "command": "printf '\\033[31mRedText\\033[0m \\033[1;32mBoldGreen\\033[0m'"
+      ],
+      context: context
+    )
+
+    #expect(result.success)
+    #expect(result.output.contains("\u{001B}[31mRedText\u{001B}[0m"))
+    #expect(result.output.contains("\u{001B}[1;32mBoldGreen\u{001B}[0m"))
+  }
+
+  @Test("✅ TerminalOutputSanitizer 保留合法 ANSI SGR 色彩並過濾危險控制序列")
+  func testTerminalOutputSanitizerPreservesColorsAndStripsDangerousSequences() {
+    let input =
+      "\u{001B}[31mRed\u{001B}[0m \u{001B}[38;5;196m256Color\u{001B}[0m \u{001B}[38;2;255;0;0mRGB\u{001B}[m\u{001B}[2J\u{001B}]52;c;SGVsbG8=\u{0007}\u{001B}[1;1H\u{001B}[?25lClean"
+    let sanitized = TerminalOutputSanitizer.sanitize(input)
+
+    #expect(sanitized.contains("\u{001B}[31mRed\u{001B}[0m"))
+    #expect(sanitized.contains("\u{001B}[38;5;196m256Color\u{001B}[0m"))
+    #expect(sanitized.contains("\u{001B}[38;2;255;0;0mRGB\u{001B}[m"))
+    #expect(sanitized.contains("Clean"))
+    #expect(!sanitized.contains("\u{001B}[2J"))
+    #expect(!sanitized.contains("\u{001B}]52"))
+    #expect(!sanitized.contains("\u{001B}[1;1H"))
+    #expect(!sanitized.contains("\u{001B}[?25l"))
+  }
+
   @Test("✅ BashTool 於偵測到 sandbox_apply 碰撞時附帶結構化診斷提示")
   func testBashToolNestedSandboxDiagnosticHint() async throws {
     let tempURL = FileManager.default.temporaryDirectory

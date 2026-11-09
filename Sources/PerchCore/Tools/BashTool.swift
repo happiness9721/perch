@@ -6,7 +6,7 @@ import Foundation
   import Glibc
 #endif
 
-/// 過濾工具輸出中的危險終端機控制序列（如 OSC 52 剪貼簿注入、畫面覆寫 CSI 控制碼與原始控制字元）
+/// 過濾工具輸出中的危險終端機控制序列（如 OSC 52 剪貼簿注入、畫面覆寫 CSI 控制碼與原始控制字元），但保留文字色彩與樣式控制碼（ANSI SGR 序列，如 \u{001B}[31m、\u{001B}[0m 等）
 public enum TerminalOutputSanitizer {
   public static func sanitize(_ input: String) -> String {
     guard !input.isEmpty else { return input }
@@ -19,17 +19,52 @@ public enum TerminalOutputSanitizer {
       let s = scalars[i]
       // ESC (0x1B) 或 8-bit CSI (0x9B) / OSC (0x9D)
       if s.value == 0x1B {
+        let escIndex = i
         i += 1
         guard i < scalars.count else { break }
         let next = scalars[i]
         if next == "[" {
           // CSI sequence: ESC [ ... final byte (0x40..0x7E)
-          i += 1
-          while i < scalars.count {
-            let v = scalars[i].value
-            i += 1
-            if v >= 0x40 && v <= 0x7E { break }
+          let csiStartIndex = i + 1
+          var finalByteIndex: Int?
+          var idx = csiStartIndex
+          while idx < scalars.count {
+            let v = scalars[idx].value
+            if v >= 0x40 && v <= 0x7E {
+              finalByteIndex = idx
+              break
+            }
+            idx += 1
           }
+
+          guard let finalIdx = finalByteIndex else {
+            // 未完成的 CSI 序列，安全捨棄至結尾
+            break
+          }
+
+          let finalScalar = scalars[finalIdx]
+          // SGR (Select Graphic Rendition) 終止字元為 'm' (0x6D)
+          // 且中間參數僅能包含數字 (0-9)、分號 (;) 或冒號 (:)
+          if finalScalar == "m" {
+            var isValidSGR = true
+            for pIdx in csiStartIndex..<finalIdx {
+              let p = scalars[pIdx].value
+              if (p >= 0x30 && p <= 0x39) || p == 0x3B || p == 0x3A {
+                continue
+              } else {
+                isValidSGR = false
+                break
+              }
+            }
+            if isValidSGR {
+              // 保留安全的 ANSI 顏色與樣式序列（包含 ESC [ ... m）
+              for k in escIndex...finalIdx {
+                out.unicodeScalars.append(scalars[k])
+              }
+            }
+          }
+
+          i = finalIdx + 1
           continue
         } else if next == "]" || next == "P" || next == "X" || next == "^" || next == "_" {
           // OSC / DCS / SOS / PM / APC sequence: terminated by BEL (0x07) or ST (ESC \)
@@ -101,16 +136,26 @@ public struct BashTool: AgentTool {
   public static func sanitizedEnvironment(for workspaceURL: URL) -> [String: String] {
     let wsPath = workspaceURL.standardizedFileURL.path
     let tmpDir = ProcessInfo.processInfo.environment["TMPDIR"] ?? wsPath
+    let hostTerm = ProcessInfo.processInfo.environment["TERM"]
+    let term =
+      (hostTerm == nil || hostTerm == "dumb" || hostTerm?.isEmpty == true)
+      ? "xterm-256color"
+      : hostTerm!
     var env: [String: String] = [
       "PATH": "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin",
       "HOME": wsPath,
       "TMPDIR": tmpDir,
       "LANG": "en_US.UTF-8",
       "LC_ALL": "en_US.UTF-8",
-      "TERM": "dumb",
+      "TERM": term,
+      "CLICOLOR": "1",
     ]
 
     let hostEnv = ProcessInfo.processInfo.environment
+
+    if let colorTerm = hostEnv["COLORTERM"], !colorTerm.isEmpty {
+      env["COLORTERM"] = colorTerm
+    }
 
     // 保留 Git 使用者身分相關環境變數（若宿主機環境有定義）
     for gitKey in [
@@ -312,9 +357,16 @@ public struct BashTool: AgentTool {
       output += "\n[output truncated at \(maxOutputBytes) bytes]"
     }
 
-    // 淨化終端機逸出序列
+    // 淨化終端機逸出序列（保留 ANSI 顏色與樣式序列）
     let sanitized = TerminalOutputSanitizer.sanitize(output)
     var trimmed = sanitized.trimmingCharacters(in: .whitespacesAndNewlines)
+
+    // 若輸出包含 ANSI 顏色但結尾未重設，補上重設碼防止終端機文字顏色溢出污染
+    if trimmed.contains("\u{001B}[") && !trimmed.hasSuffix("\u{001B}[0m")
+      && !trimmed.hasSuffix("\u{001B}[m")
+    {
+      trimmed += "\u{001B}[0m"
+    }
 
     // 檢測是否遭遇 macOS 核心禁止的巢狀 Seatbelt 沙盒碰撞 (sandbox_apply: Operation not permitted)
     if process.terminationStatus != 0 && trimmed.contains("sandbox_apply") {

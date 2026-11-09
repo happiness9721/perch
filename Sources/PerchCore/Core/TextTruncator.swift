@@ -26,7 +26,12 @@ public struct TextTruncator: Sendable {
 
     let firstLines = allLines.prefix(maxLines).joined(separator: "\n")
     let remaining = allLines.count - maxLines
-    return firstLines + "\n  ... [\(remaining) lines truncated]"
+    let reset =
+      firstLines.contains("\u{001B}[") && !firstLines.hasSuffix("\u{001B}[0m")
+        && !firstLines.hasSuffix("\u{001B}[m")
+      ? "\u{001B}[0m"
+      : ""
+    return firstLines + reset + "\n  ... [\(remaining) lines truncated]"
   }
 
   /// 同時依行數與位元組數截斷工具輸出（比照 `ToolResult.truncated` 行為）。
