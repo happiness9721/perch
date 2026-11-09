@@ -1421,7 +1421,7 @@ enum SlashCommandDispatcher {
           /settings                    - \(settingsDesc)
           /retry                       - \(retryDesc)
           /help                        - \(helpDesc)
-          exit                         - \(exitDesc)
+          /exit                        - \(exitDesc)
           !<command>                   - \(bangDesc)
           !!<command>                  - \(doubleBangDesc)
         \(shortcutsHeader):
