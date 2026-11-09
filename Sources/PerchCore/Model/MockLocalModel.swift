@@ -56,7 +56,7 @@ public struct MockLocalModel: LLMClient {
     let lower = prompt.lowercased()
 
     // 0. 模型幫助說明指令
-    if lower == "help" || lower == "/help" || lower == "?" || lower == "說明" || lower == "幫助"
+    if lower == "help" || lower == "?" || lower == "說明" || lower == "幫助"
       || lower == "mock help"
     {
       return .message(Self.helpText)

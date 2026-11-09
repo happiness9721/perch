@@ -1267,10 +1267,10 @@ struct RetryCommandHandler: SlashCommandHandler {
   }
 }
 
-/// `/help` 與 `help` 說明文字處理器
+/// `/help` 說明文字處理器
 struct HelpCommandHandler: SlashCommandHandler {
   func canHandle(_ input: String) -> Bool {
-    input == "help" || input == "/help"
+    input == "/help"
   }
 
   func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {

@@ -408,8 +408,8 @@ struct SlashCommandDispatcherTests {
     #expect(!newHandler.canHandle("/new conversation"))
 
     let helpHandler = HelpCommandHandler()
-    #expect(helpHandler.canHandle("help"))
     #expect(helpHandler.canHandle("/help"))
+    #expect(!helpHandler.canHandle("help"))
     #expect(!helpHandler.canHandle("/help me"))
   }
 
