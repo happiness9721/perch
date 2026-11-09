@@ -208,7 +208,7 @@ private func handleAgentEvent(
     PerchTheme.printToolInvocation(name: name, argumentSummary: summary)
 
   case .toolCallFinished(
-    let name, let success, let output, let durationMs, let isFullRead, let skillName):
+    let name, let success, let output, _, let isFullRead, let skillName):
     if let skillName, success {
       print(PerchTheme.skillLoadedString(name: skillName))
     } else if (name == "read" || name == "view_file") && isFullRead && success {
@@ -222,9 +222,7 @@ private func handleAgentEvent(
       }
     }
 
-    if success {
-      PerchTheme.printSuccess(elapsedMs: durationMs)
-    } else {
+    if !success {
       PerchTheme.printError("Blocked or failed")
     }
 

@@ -350,7 +350,7 @@ public actor AgentLoop {
             }()
 
             // 若這是該 step 的最後一個 tool call，先發送 token 使用量，
-            // 讓 CLI 端可將 token 與這個 tool call 的 ✔ completed 合併成單一行輸出
+            // 讓 CLI 端可於 tool call 結束時立即輸出 token 使用量
             let isLastCall = callIndex == calls.indices.last
             if isLastCall, let usage = client.latestUsage {
               latestTurnUsage = usage

@@ -344,7 +344,7 @@ struct InteractiveCommand: AsyncParsableCommand {
                   session.printAbovePrompt(
                     PerchTheme.tokenAndCompletionString(usage, completionMs: nil, maxCols: cols))
                 } else {
-                  // 工具調用後的 token：暫存，等待最後一個 toolCallFinished 與 ✔ completed 合併
+                  // 工具調用後的 token：暫存，等待最後一個 toolCallFinished 時輸出
                   session.pendingTokenUsage = usage
                 }
               }
@@ -356,43 +356,33 @@ struct InteractiveCommand: AsyncParsableCommand {
 
             case .toolCallFinished(
               let name, let success, let output, let durationMs, let isFullRead, let skillName):
-              let statusLine =
-                success
-                ? PerchTheme.successString(elapsedMs: durationMs)
-                : PerchTheme.errorString("Blocked or failed")
-
               session.recordToolOutput(name: name, fullOutput: output, durationMs: durationMs)
 
-              // 若此前有暫存的 token 使用量（非 assistant 訊息後的即時 token），
-              // 將 token 與 completed 耗時合併成單一行輸出
+              // 若此前有暫存的 token 使用量（非 assistant 訊息後的即時 token），輸出 token 使用量
               if session.isTokensEnabled, let pending = session.pendingTokenUsage {
                 session.pendingTokenUsage = nil
                 let cols = TerminalWindow.size().cols
                 session.printAbovePrompt(
-                  PerchTheme.tokenAndCompletionString(
-                    pending, completionMs: success ? durationMs : nil, maxCols: cols))
+                  PerchTheme.tokenSummaryString(pending, maxCols: cols))
               }
 
               if let skillName, success {
                 let skillNotice = PerchTheme.skillLoadedString(name: skillName)
-                let toolBlock = skillNotice + "\n" + statusLine
-                session.printAbovePrompt(toolBlock)
+                session.printAbovePrompt(skillNotice)
               } else if (name == "read" || name == "view_file") && isFullRead && success {
                 let lineCount = output.components(separatedBy: "\n").count
                 let summaryNotice = "  [Read complete file (\(lineCount) lines)]".dim
-                let toolBlock = summaryNotice + "\n" + statusLine
-                session.printAbovePrompt(toolBlock)
+                session.printAbovePrompt(summaryNotice)
               } else {
                 let displayOutput = name == "edit" ? PerchTheme.formatEditOutput(output) : output
                 let displayedOutput = TextTruncator.truncateForDisplay(displayOutput, maxLines: 10)
-
-                let toolBlock: String
                 if !displayedOutput.isEmpty {
-                  toolBlock = displayedOutput + "\n" + statusLine
-                } else {
-                  toolBlock = statusLine
+                  session.printAbovePrompt(displayedOutput)
                 }
-                session.printAbovePrompt(toolBlock)
+              }
+
+              if !success {
+                session.printAbovePrompt(PerchTheme.errorString("Blocked or failed"))
               }
               spinner.updateMessage("Thinking...")
 
