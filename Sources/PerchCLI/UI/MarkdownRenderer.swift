@@ -14,19 +14,18 @@ public struct MarkdownRenderer {
       if trimmed.hasPrefix("```") {
         if inCodeBlock {
           inCodeBlock = false
-          output.append("  └──────────────────────────────────────────────".gray)
         } else {
           inCodeBlock = true
           codeBlockLang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
           let title = codeBlockLang.isEmpty ? "code" : codeBlockLang
-          output.append("  ┌── [\(title)] ────────────────────────────────".gray)
+          output.append("[\(title)]".gray)
         }
         continue
       }
 
       // 2. Inside Code Block
       if inCodeBlock {
-        output.append("  │ ".gray + line.dim)
+        output.append("  \(line)")
         continue
       }
 

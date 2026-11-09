@@ -20,17 +20,38 @@ struct MarkdownRendererTests {
     #expect(rendered.contains("▸ Heading 3"))
   }
 
-  @Test("✅ 圍欄程式碼區塊 (Fenced Code Block) 渲染邊框與語言標籤")
+  @Test("✅ 圍欄程式碼區塊 (Fenced Code Block) 渲染無邊框、語言標籤與 2 空格縮排")
   func testFencedCodeBlock() {
+    TerminalColor.forceColor = false
+    defer { TerminalColor.forceColor = nil }
     let md = """
       ```swift
       let greeting = "Hello"
       ```
       """
     let rendered = MarkdownRenderer.render(md)
-    #expect(rendered.contains("┌── [swift]"))
-    #expect(rendered.contains("│ let greeting = \"Hello\""))
-    #expect(rendered.contains("└──"))
+    #expect(rendered.contains("[swift]"))
+    #expect(rendered.contains("  let greeting = \"Hello\""))
+    #expect(!rendered.contains("┌──"))
+    #expect(!rendered.contains("└──"))
+    #expect(!rendered.contains("│"))
+  }
+
+  @Test("✅ 未指定語言的圍欄程式碼區塊預設顯示 [code] 標籤")
+  func testFencedCodeBlockDefaultLanguage() {
+    TerminalColor.forceColor = false
+    defer { TerminalColor.forceColor = nil }
+    let md = """
+      ```
+      echo "No language"
+      ```
+      """
+    let rendered = MarkdownRenderer.render(md)
+    #expect(rendered.contains("[code]"))
+    #expect(rendered.contains("  echo \"No language\""))
+    #expect(!rendered.contains("┌──"))
+    #expect(!rendered.contains("└──"))
+    #expect(!rendered.contains("│"))
   }
 
   @Test("✅ 行內程式碼 (Inline Code) 語法渲染色彩標記")
