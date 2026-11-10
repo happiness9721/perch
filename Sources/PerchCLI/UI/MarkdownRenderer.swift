@@ -5,27 +5,20 @@ public struct MarkdownRenderer {
     let rawLines = markdown.components(separatedBy: "\n")
     var output: [String] = []
     var inCodeBlock = false
-    var codeBlockLang = ""
 
     for line in rawLines {
       let trimmed = line.trimmingCharacters(in: .whitespaces)
 
       // 1. Fenced Code Block delimiters
       if trimmed.hasPrefix("```") {
-        if inCodeBlock {
-          inCodeBlock = false
-        } else {
-          inCodeBlock = true
-          codeBlockLang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-          let title = codeBlockLang.isEmpty ? "code" : codeBlockLang
-          output.append("[\(title)]".gray)
-        }
+        inCodeBlock.toggle()
+        output.append(line)
         continue
       }
 
       // 2. Inside Code Block
       if inCodeBlock {
-        output.append("  \(line)")
+        output.append(line)
         continue
       }
 

@@ -20,7 +20,7 @@ struct MarkdownRendererTests {
     #expect(rendered.contains("▸ Heading 3"))
   }
 
-  @Test("✅ 圍欄程式碼區塊 (Fenced Code Block) 渲染無邊框、語言標籤與 2 空格縮排")
+  @Test("✅ 圍欄程式碼區塊 (Fenced Code Block) 取消格式化，直接顯示原始 raw 文字")
   func testFencedCodeBlock() {
     TerminalColor.forceColor = false
     defer { TerminalColor.forceColor = nil }
@@ -30,14 +30,16 @@ struct MarkdownRendererTests {
       ```
       """
     let rendered = MarkdownRenderer.render(md)
-    #expect(rendered.contains("[swift]"))
-    #expect(rendered.contains("  let greeting = \"Hello\""))
+    #expect(!rendered.contains("[swift]"))
+    #expect(rendered.contains("```swift"))
+    #expect(rendered.contains("let greeting = \"Hello\""))
+    #expect(!rendered.contains("  let greeting = \"Hello\""))
     #expect(!rendered.contains("┌──"))
     #expect(!rendered.contains("└──"))
     #expect(!rendered.contains("│"))
   }
 
-  @Test("✅ 未指定語言的圍欄程式碼區塊預設顯示 [code] 標籤")
+  @Test("✅ 未指定語言的圍欄程式碼區塊不顯示 [code] 標籤，直接顯示原始 raw 文字")
   func testFencedCodeBlockDefaultLanguage() {
     TerminalColor.forceColor = false
     defer { TerminalColor.forceColor = nil }
@@ -47,11 +49,28 @@ struct MarkdownRendererTests {
       ```
       """
     let rendered = MarkdownRenderer.render(md)
-    #expect(rendered.contains("[code]"))
-    #expect(rendered.contains("  echo \"No language\""))
-    #expect(!rendered.contains("┌──"))
-    #expect(!rendered.contains("└──"))
-    #expect(!rendered.contains("│"))
+    #expect(!rendered.contains("[code]"))
+    #expect(rendered.contains("```"))
+    #expect(rendered.contains("echo \"No language\""))
+    #expect(!rendered.contains("  echo \"No language\""))
+  }
+
+  @Test("✅ 圍欄程式碼區塊內部保留 raw 原始文字，不進行標題或行內語法格式化")
+  func testCodeBlockContentNotFormatted() {
+    let md = """
+      ```python
+      # comment
+      - 1
+      **bold**
+      ```
+      """
+    let rendered = MarkdownRenderer.render(md)
+    #expect(rendered.contains("# comment"))
+    #expect(!rendered.contains("■"))
+    #expect(rendered.contains("- 1"))
+    #expect(!rendered.contains("•"))
+    #expect(rendered.contains("**bold**"))
+    #expect(!rendered.contains("\u{001B}[1m"))
   }
 
   @Test("✅ 行內程式碼 (Inline Code) 語法渲染色彩標記")
