@@ -19,6 +19,7 @@ public enum SettingsMenuFormatter {
       (6, "enableTaskCompletionSound", "任務完成提示音", true, false),
       (7, "enableDebugLog", "除錯日誌記錄", true, false),
       (8, "enableSandboxedBash", "沙盒防護 Bash", true, true),
+      (9, "maxOutputLines", "輸出訊息長度", false, false),
     ]
 
   public static func keyForIndexOrName(_ input: String) -> String? {
@@ -42,6 +43,9 @@ public enum SettingsMenuFormatter {
     case "sound": return "enableTaskCompletionSound"
     case "debuglog", "debug": return "enableDebugLog"
     case "sandboxedbash", "sandboxbash", "sandbox": return "enableSandboxedBash"
+    case "maxoutputlines", "outputlines", "maxdisplaylines", "outputmessagelength", "messagelength",
+      "outputlength", "lines":
+      return "maxOutputLines"
     default: return nil
     }
   }
@@ -86,6 +90,8 @@ public enum SettingsMenuFormatter {
         return s.bold.cyan
       } else if let arr = raw as? [String], !arr.isEmpty {
         return arr.joined(separator: ", ").bold.cyan
+      } else if let i = raw as? Int {
+        return String(i).bold.cyan
       }
       return "(未設定)".dim
     }

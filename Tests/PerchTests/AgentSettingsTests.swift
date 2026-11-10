@@ -175,8 +175,32 @@ struct AgentSettingsTests {
       "enableTaskCompletionSound",
       "enableDebugLog",
       "enableSandboxedBash",
+      "maxOutputLines",
     ]
     #expect(AgentSettings.propertyOrder == expected)
+  }
+
+  @Test("✅ 解析 maxOutputLines 欄位與別名 outputLines/maxDisplayLines/outputMessageLength")
+  func testParseMaxOutputLines() throws {
+    let json1 = Data("{\"maxOutputLines\": 25}".utf8)
+    let json2 = Data("{\"outputLines\": 0}".utf8)
+    let json3 = Data("{\"maxDisplayLines\": 50}".utf8)
+    let json4 = Data("{\"outputMessageLength\": 100}".utf8)
+
+    #expect(AgentSettings.parse(data: json1)?.maxOutputLines == 25)
+    #expect(AgentSettings.parse(data: json2)?.maxOutputLines == 0)
+    #expect(AgentSettings.parse(data: json3)?.maxOutputLines == 50)
+    #expect(AgentSettings.parse(data: json4)?.maxOutputLines == 100)
+
+    var settings = AgentSettings()
+    settings.setValue("30", forKey: "maxoutputlines")
+    #expect(settings.maxOutputLines == 30)
+
+    settings.setValue("0", forKey: "lines")
+    #expect(settings.maxOutputLines == 0)
+
+    settings.setValue(nil, forKey: "maxOutputLines")
+    #expect(settings.maxOutputLines == nil)
   }
 
   @Test("✅ 正確解析 enabledModels 陣列與別名 allowedModels")

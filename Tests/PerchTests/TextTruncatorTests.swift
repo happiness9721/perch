@@ -37,6 +37,14 @@ struct TextTruncatorTests {
     #expect(result.isEmpty)
   }
 
+  @Test("✅ 當 maxLines 設為 0 時（全部截斷），不顯示任何內容亦不顯示截斷提示文字")
+  func testMaxLinesZeroReturnsEmptyWithoutTruncatedNotice() {
+    let text = "Line 1\nLine 2\nLine 3"
+    let result = TextTruncator.truncateForDisplay(text, maxLines: 0)
+    #expect(result.isEmpty)
+    #expect(!result.contains("truncated"))
+  }
+
   @Test("✅ 工具輸出未超標時不截斷")
   func testToolOutputShortNotTruncated() {
     let short = "Line 1\nLine 2\nLine 3"

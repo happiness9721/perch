@@ -11,6 +11,7 @@ public struct AgentSettings: Sendable, Equatable {
   public var enableTaskCompletionSound: Bool?
   public var enableDebugLog: Bool?
   public var enableSandboxedBash: Bool?
+  public var maxOutputLines: Int?
 
   public init(
     defaultModel: String? = nil,
@@ -21,7 +22,8 @@ public struct AgentSettings: Sendable, Equatable {
     showTokenUsage: Bool? = nil,
     enableTaskCompletionSound: Bool? = nil,
     enableDebugLog: Bool? = nil,
-    enableSandboxedBash: Bool? = nil
+    enableSandboxedBash: Bool? = nil,
+    maxOutputLines: Int? = nil
   ) {
     self.defaultModel = defaultModel
     self.enabledModels = enabledModels
@@ -32,6 +34,7 @@ public struct AgentSettings: Sendable, Equatable {
     self.enableTaskCompletionSound = enableTaskCompletionSound
     self.enableDebugLog = enableDebugLog
     self.enableSandboxedBash = enableSandboxedBash
+    self.maxOutputLines = maxOutputLines
   }
 
   /// System prompt directive specifying user's preferred communication language
@@ -75,6 +78,7 @@ public struct AgentSettings: Sendable, Equatable {
     "enableTaskCompletionSound",
     "enableDebugLog",
     "enableSandboxedBash",
+    "maxOutputLines",
   ]
 
   /// 依據屬性名稱取得設定值（若為 nil 回傳 nil）
@@ -89,6 +93,7 @@ public struct AgentSettings: Sendable, Equatable {
     case "enableTaskCompletionSound": return enableTaskCompletionSound
     case "enableDebugLog": return enableDebugLog
     case "enableSandboxedBash": return enableSandboxedBash
+    case "maxOutputLines": return maxOutputLines
     default: return nil
     }
   }
@@ -115,6 +120,9 @@ public struct AgentSettings: Sendable, Equatable {
       self.enableDebugLog = Self.parseBool(value)
     case "enablesandboxedbash", "sandboxedbash", "sandboxbash", "sandbox", "8":
       self.enableSandboxedBash = Self.parseBool(value)
+    case "maxoutputlines", "outputlines", "maxdisplaylines", "outputmessagelength", "messagelength",
+      "outputlength", "lines", "9":
+      self.maxOutputLines = Self.parseInt(value)
     default:
       break
     }
@@ -169,6 +177,20 @@ public struct AgentSettings: Sendable, Equatable {
     return nil
   }
 
+  private static func parseInt(_ value: Any?) -> Int? {
+    guard let value else { return nil }
+    if let i = value as? Int { return i }
+    if let str = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) {
+      if str.isEmpty || str.lowercased() == "unset" || str.lowercased() == "none"
+        || str.lowercased() == "null"
+      {
+        return nil
+      }
+      return Int(str)
+    }
+    return nil
+  }
+
   private static func parseBool(_ value: Any?) -> Bool? {
     guard let value else { return nil }
     if let b = value as? Bool { return b }
@@ -210,6 +232,8 @@ public struct AgentSettings: Sendable, Equatable {
         lines.append("  \"\(key)\": [\(escapedItems.joined(separator: ", "))]")
       } else if let boolVal = val as? Bool {
         lines.append("  \"\(key)\": \(boolVal ? "true" : "false")")
+      } else if let intVal = val as? Int {
+        lines.append("  \"\(key)\": \(intVal)")
       }
     }
 
@@ -340,6 +364,13 @@ public struct AgentSettings: Sendable, Equatable {
       ?? (json["sandboxedBash"] as? Bool)
       ?? (json["sandboxBash"] as? Bool)
 
+    let maxLines =
+      (json["maxOutputLines"] as? Int)
+      ?? (json["outputLines"] as? Int)
+      ?? (json["maxDisplayLines"] as? Int)
+      ?? (json["outputMessageLength"] as? Int)
+      ?? Self.parseInt(json["maxOutputLines"])
+
     return AgentSettings(
       defaultModel: model,
       enabledModels: enabledModels,
@@ -349,7 +380,8 @@ public struct AgentSettings: Sendable, Equatable {
       showTokenUsage: tokens,
       enableTaskCompletionSound: sound,
       enableDebugLog: debugLog,
-      enableSandboxedBash: sandboxedBash
+      enableSandboxedBash: sandboxedBash,
+      maxOutputLines: maxLines
     )
   }
 }

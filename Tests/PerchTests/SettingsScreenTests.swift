@@ -7,12 +7,12 @@ import Testing
 @Suite("SettingsScreen TUI 互動操作測試 (SettingsScreenTests)")
 struct SettingsScreenTests {
 
-  @Test("✅ 初始化狀態正確包含 9 項標準設定且未處於確認儲存狀態")
+  @Test("✅ 初始化狀態正確包含 10 項標準設定且未處於確認儲存狀態")
   func testInitialState() {
     let settings = AgentSettings()
     let controller = SettingsScreenController(settings: settings)
 
-    #expect(controller.items.count == 9)
+    #expect(controller.items.count == 10)
     #expect(controller.selectedIndex == 0)
     #expect(controller.isConfirmingSave == false)
     #expect(controller.items.map(\.key) == SettingsScreenController.standardItemKeys)
@@ -54,7 +54,7 @@ struct SettingsScreenTests {
     _ = controller.handleKey(.up)
     #expect(controller.selectedIndex == 0)
     _ = controller.handleKey(.up)
-    #expect(controller.selectedIndex == 8)
+    #expect(controller.selectedIndex == 9)
 
     // 在底部向下循環至首項
     _ = controller.handleKey(.down)
@@ -90,6 +90,23 @@ struct SettingsScreenTests {
 
     _ = controller.handleKey(.right)
     #expect(controller.settings.reasoningTier == "medium")
+
+    // 移動到 maxOutputLines 項目
+    let linesIdx = controller.items.firstIndex(where: { $0.key == "maxOutputLines" }) ?? 9
+    controller.selectedIndex = linesIdx
+    #expect(controller.settings.maxOutputLines == nil)
+
+    _ = controller.handleKey(.right)
+    #expect(controller.settings.maxOutputLines == 20)
+
+    _ = controller.handleKey(.right)
+    #expect(controller.settings.maxOutputLines == 50)
+
+    // 向左循環應可切換至 5 行選項
+    _ = controller.handleKey(.backspace)
+    #expect(controller.settings.maxOutputLines == nil)
+    _ = controller.handleKey(.left)
+    #expect(controller.settings.maxOutputLines == 5)
   }
 
   @Test("✅ 按下 Backspace 恢復為預設值 (nil) 並以灰色字顯示預設值內容")

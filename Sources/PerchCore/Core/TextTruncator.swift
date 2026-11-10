@@ -16,6 +16,11 @@ public struct TextTruncator: Sendable {
     _ text: String,
     maxLines: Int = displayMaxLines
   ) -> String {
+    guard maxLines > 0 else {
+      // 若全部截斷（maxLines <= 0），不顯示任何內容亦不顯示截斷提示文字
+      return ""
+    }
+
     let allLines = text.components(separatedBy: "\n")
     guard allLines.count > maxLines else { return text }
 
@@ -25,6 +30,7 @@ public struct TextTruncator: Sendable {
     guard !isAlreadyTruncated else { return text }
 
     let firstLines = allLines.prefix(maxLines).joined(separator: "\n")
+    guard !firstLines.isEmpty else { return "" }
     let remaining = allLines.count - maxLines
     let reset =
       firstLines.contains("\u{001B}[") && !firstLines.hasSuffix("\u{001B}[0m")

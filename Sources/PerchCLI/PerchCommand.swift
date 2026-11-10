@@ -178,10 +178,16 @@ struct RunCommand: AsyncParsableCommand {
       actualPrompt = String(actualPrompt.dropFirst(5)).trimmingCharacters(in: .whitespaces)
     }
 
+    let maxOutputLines = settings.maxOutputLines ?? TextTruncator.displayMaxLines
+
     do {
       _ = try await loop.runTurn(prompt: actualPrompt, isReadOnly: isReadOnly) { event in
         handleAgentEvent(
-          event, isTokensEnabled: showTokens, playCompletionSound: showCompletionSound)
+          event,
+          isTokensEnabled: showTokens,
+          playCompletionSound: showCompletionSound,
+          maxOutputLines: maxOutputLines
+        )
       }
     } catch {
       let friendly = FriendlyErrorFormatter.format(error)
@@ -192,7 +198,10 @@ struct RunCommand: AsyncParsableCommand {
 }
 
 private func handleAgentEvent(
-  _ event: AgentEvent, isTokensEnabled: Bool = false, playCompletionSound: Bool = false
+  _ event: AgentEvent,
+  isTokensEnabled: Bool = false,
+  playCompletionSound: Bool = false,
+  maxOutputLines: Int = TextTruncator.displayMaxLines
 ) {
   switch event {
   case .modelThinkingStarted, .modelThinkingFinished, .assistantMessagePendingTokens:
@@ -216,7 +225,8 @@ private func handleAgentEvent(
       print("  [Read complete file (\(lineCount) lines)]".dim)
     } else {
       let displayOutput = name == "edit" ? PerchTheme.formatEditOutput(output) : output
-      let displayedOutput = TextTruncator.truncateForDisplay(displayOutput, maxLines: 10)
+      let displayedOutput = TextTruncator.truncateForDisplay(
+        displayOutput, maxLines: maxOutputLines)
       if !displayedOutput.isEmpty {
         print(displayedOutput)
       }

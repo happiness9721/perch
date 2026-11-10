@@ -119,7 +119,7 @@ public final class SettingsScreenController: @unchecked Sendable {
     self.isConfirmingSave = false
   }
 
-  /// 標準 9 個設定項目的 Key 清單
+  /// 標準 10 個設定項目的 Key 清單
   public static let standardItemKeys: [String] = [
     "defaultModel",
     "enabledModels",
@@ -130,6 +130,7 @@ public final class SettingsScreenController: @unchecked Sendable {
     "enableTaskCompletionSound",
     "enableDebugLog",
     "enableSandboxedBash",
+    "maxOutputLines",
   ]
 
   /// 產生標準 9 個設定項目的清單與預設候選值（含中英文多語系資訊）
@@ -263,6 +264,16 @@ public final class SettingsScreenController: @unchecked Sendable {
         defaultDisplayZh: "true",
         defaultDisplayEn: "true",
         candidates: [true, false]
+      ),
+      SettingsScreenItem(
+        key: "maxOutputLines",
+        displayNameZh: "輸出長度 (maxOutputLines)",
+        displayNameEn: "Output Lines (maxOutputLines)",
+        descriptionZh: "工具輸出顯示之最大行數 (設為 0 時完全不顯示輸出與提示)",
+        descriptionEn: "Max lines for tool output display (0 to hide completely)",
+        defaultDisplayZh: "10",
+        defaultDisplayEn: "10",
+        candidates: [5, 10, 20, 50, 100, 0]
       ),
     ]
   }
@@ -540,10 +551,18 @@ public final class SettingsScreenController: @unchecked Sendable {
       if let idx = candidates.firstIndex(where: { ($0 as? String) == sVal }) {
         currentIndex = idx
       }
+    } else if let iVal = currentValue as? Int {
+      if let idx = candidates.firstIndex(where: { ($0 as? Int) == iVal }) {
+        currentIndex = idx
+      }
     } else {
       let defaultStr = item.defaultDisplay(for: settings.language)
       if let bDefault = Bool(defaultStr) {
         if let idx = candidates.firstIndex(where: { ($0 as? Bool) == bDefault }) {
+          currentIndex = idx
+        }
+      } else if let iDefault = Int(defaultStr) {
+        if let idx = candidates.firstIndex(where: { ($0 as? Int) == iDefault }) {
           currentIndex = idx
         }
       } else if let idx = candidates.firstIndex(where: { ($0 as? String) == defaultStr }) {
@@ -614,6 +633,9 @@ public final class SettingsScreenController: @unchecked Sendable {
       } else if let s = rawVal as? String {
         let sText = s.cyan.bold
         valDisplay = isSelected ? "◄ \(sText) ►" : "  \(sText)"
+      } else if let i = rawVal as? Int {
+        let iText = "\(i)".cyan.bold
+        valDisplay = isSelected ? "◄ \(iText) ►" : "  \(iText)"
       } else {
         // 未設定：以灰色字顯示預設值內容，標籤依當前語系切換
         let defaultTag = LocalizedString.localized(

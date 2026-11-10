@@ -129,6 +129,9 @@
 "settings.item.enableSandboxedBash.desc" = "Isolate workspace via Seatbelt/bwrap (unsandboxed when disabled)";
 "settings.item.enabledModels.name" = "Enabled Models (enabledModels)";
 "settings.item.enabledModels.desc" = "Allowed models checklist (Press Space or Enter to configure)";
+"settings.item.maxOutputLines.name" = "Output Message Length (maxOutputLines)";
+"settings.item.maxOutputLines.desc" = "Max lines for tool output display (0 to hide completely)";
+"settings.item.maxOutputLines.default" = "10";
 
 /* Enabled Models Checklist */
 "settings.models.title" = "⚙ Perch Settings: Enabled Models";

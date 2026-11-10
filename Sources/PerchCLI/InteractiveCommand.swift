@@ -375,7 +375,9 @@ struct InteractiveCommand: AsyncParsableCommand {
                 session.printAbovePrompt(summaryNotice)
               } else {
                 let displayOutput = name == "edit" ? PerchTheme.formatEditOutput(output) : output
-                let displayedOutput = TextTruncator.truncateForDisplay(displayOutput, maxLines: 10)
+                let maxLines = session.settings.maxOutputLines ?? TextTruncator.displayMaxLines
+                let displayedOutput = TextTruncator.truncateForDisplay(
+                  displayOutput, maxLines: maxLines)
                 if !displayedOutput.isEmpty {
                   session.printAbovePrompt(displayedOutput)
                 }

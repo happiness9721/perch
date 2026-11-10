@@ -129,6 +129,9 @@
 "settings.item.enableSandboxedBash.desc" = "使用 Seatbelt/bwrap 隔離保護工作區外檔案 (關閉後為無沙盒模式)";
 "settings.item.enabledModels.name" = "已啟用模型 (enabledModels)";
 "settings.item.enabledModels.desc" = "限制可選用的模型清單（按 Space 或 Enter 開啟勾選選單）";
+"settings.item.maxOutputLines.name" = "輸出長度 (maxOutputLines)";
+"settings.item.maxOutputLines.desc" = "工具輸出顯示之最大行數 (設為 0 時完全不顯示輸出與提示)";
+"settings.item.maxOutputLines.default" = "10";
 
 /* Enabled Models Checklist */
 "settings.models.title" = "⚙ Perch 設定：已啟用模型清單 (Enabled Models)";

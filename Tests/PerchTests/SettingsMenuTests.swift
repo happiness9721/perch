@@ -20,6 +20,8 @@ struct SettingsMenuTests {
     #expect(menu.contains("enableSandboxedBash"))
     #expect(menu.contains("1."))
     #expect(menu.contains("8."))
+    #expect(menu.contains("9."))
+    #expect(menu.contains("maxOutputLines"))
   }
 
   @Test("✅ handleInput 支援 'exit' 與 'q' 退出選單")

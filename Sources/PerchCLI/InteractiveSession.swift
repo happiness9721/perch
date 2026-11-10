@@ -1125,13 +1125,7 @@ final class InteractiveSession: @unchecked Sendable {
         for item in pendingBashOutputs {
           let trimmedOut = item.output.trimmingCharacters(in: .whitespacesAndNewlines)
           let outText = trimmedOut.isEmpty ? "(no output)" : trimmedOut
-          let displayOut: String
-          if forDisplay {
-            displayOut = TextTruncator.truncateForDisplay(outText, maxLines: 10)
-          } else {
-            displayOut = outText
-          }
-          parts.append("\n$ \(item.command)\n\(displayOut)")
+          parts.append("\n$ \(item.command)\n\(outText)")
         }
       }
 

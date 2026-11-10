@@ -150,4 +150,28 @@ struct BangCommandTests {
     #expect(prompt.contains("hello attachment"))
     #expect(prompt.contains("User Prompt:\n比對檔案與指令輸出"))
   }
+
+  @Test("✅ 透過 ! 與 !! 執行指令時不截斷輸出，帶入對話 prompt 時亦不截斷")
+  func testBangCommandNeverTruncatedInConversation() throws {
+    let (session, tempURL) = try createSession()
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+
+    // 建立 30 行長輸出
+    let longOutput = (1...30).map { "Output Line \($0)" }.joined(separator: "\n")
+    session.addPendingBashOutput(
+      command: "seq 1 30",
+      output: longOutput,
+      exitCode: 0
+    )
+
+    let promptDisplay = session.buildPromptWithAttachments("測試長輸出", forDisplay: true)
+    #expect(promptDisplay.contains("Output Line 1"))
+    #expect(promptDisplay.contains("Output Line 30"))
+    #expect(!promptDisplay.contains("lines truncated"))
+
+    let promptRaw = session.buildPromptWithAttachments("測試長輸出", forDisplay: false)
+    #expect(promptRaw.contains("Output Line 1"))
+    #expect(promptRaw.contains("Output Line 30"))
+    #expect(!promptRaw.contains("lines truncated"))
+  }
 }
