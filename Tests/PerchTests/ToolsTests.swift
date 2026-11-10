@@ -443,7 +443,7 @@ struct ToolsTests {
     #expect(agentsResult.success)
   }
 
-  @Test("✅ BashTool 淨化環境變數，不洩漏宿主機 API Keys 或 SSH_AUTH_SOCK")
+  @Test("✅ BashTool 淨化環境變數，不洩漏宿主機 API Keys 或 SSH_AUTH_SOCK，並預設啟用 Pipe 強制著色")
   func testBashToolSanitizesEnvironment() async throws {
     setenv("OPENAI_API_KEY", "sk-super-secret-host-key", 1)
     setenv("SSH_AUTH_SOCK", "/private/tmp/host_ssh_agent.sock", 1)
@@ -468,7 +468,32 @@ struct ToolsTests {
     #expect(!result.output.contains("sk-super-secret-host-key"))
     #expect(!result.output.contains("OPENAI_API_KEY"))
     #expect(!result.output.contains("SSH_AUTH_SOCK"))
+    #expect(result.output.contains("CLICOLOR_FORCE=1"))
+    #expect(result.output.contains("FORCE_COLOR=1"))
+    #expect(result.output.contains("color.ui=always"))
   }
+
+  #if canImport(Darwin)
+    @Test("✅ BashTool 執行 /bin/ls 時受 CLICOLOR_FORCE 驅動輸出 ANSI 目錄著色碼")
+    func testBashToolLsOutputsColors() async throws {
+      let tempURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("perch_ls_color_\(UUID().uuidString)")
+      let subDir = tempURL.appendingPathComponent("testSubDir")
+      try FileManager.default.createDirectory(at: subDir, withIntermediateDirectories: true)
+      defer { cleanup(at: tempURL) }
+
+      let context = try ToolContext(
+        workspaceURL: tempURL,
+        sandboxProvider: PassthroughSandboxProvider(),
+        allowUnsandboxedExecution: true
+      )
+
+      let result = try await BashTool().execute(arguments: ["command": "/bin/ls"], context: context)
+      #expect(result.success)
+      // /bin/ls 會在目錄輸出 \u{001B}[34m（藍色）
+      #expect(result.output.contains("\u{001B}[34mtestSubDir"))
+    }
+  #endif
 
   @Test("✅ BashTool 支援執行逾時 (Timeout) 並終止子行程群組")
   func testBashToolTimeoutAndProcessGroupCleanup() async throws {

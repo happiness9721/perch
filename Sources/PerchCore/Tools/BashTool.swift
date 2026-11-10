@@ -133,14 +133,20 @@ public struct BashTool: AgentTool {
   }
 
   /// 建立最小化、經過淨化的環境變數白名單，徹底移除 API Keys、SSH_AUTH_SOCK 等宿主機敏感資訊
-  public static func sanitizedEnvironment(for workspaceURL: URL) -> [String: String] {
+  public static func sanitizedEnvironment(
+    for workspaceURL: URL,
+    hostEnvironment: [String: String] = ProcessInfo.processInfo.environment
+  ) -> [String: String] {
     let wsPath = workspaceURL.standardizedFileURL.path
-    let tmpDir = ProcessInfo.processInfo.environment["TMPDIR"] ?? wsPath
-    let hostTerm = ProcessInfo.processInfo.environment["TERM"]
-    let term =
-      (hostTerm == nil || hostTerm == "dumb" || hostTerm?.isEmpty == true)
-      ? "xterm-256color"
-      : hostTerm!
+    let hostEnv = hostEnvironment
+    let tmpDir = hostEnv["TMPDIR"] ?? wsPath
+    let hostTerm = hostEnv["TERM"]
+    let term: String
+    if let hostTerm, !hostTerm.isEmpty, hostTerm != "dumb" {
+      term = hostTerm
+    } else {
+      term = "xterm-256color"
+    }
     var env: [String: String] = [
       "PATH": "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin",
       "HOME": wsPath,
@@ -149,12 +155,25 @@ public struct BashTool: AgentTool {
       "LC_ALL": "en_US.UTF-8",
       "TERM": term,
       "CLICOLOR": "1",
+      "CLICOLOR_FORCE": "1",
+      "FORCE_COLOR": "1",
     ]
 
-    let hostEnv = ProcessInfo.processInfo.environment
+    for colorKey in ["COLORTERM", "LSCOLORS", "LS_COLORS"] {
+      if let val = hostEnv[colorKey], !val.isEmpty {
+        env[colorKey] = val
+      }
+    }
 
-    if let colorTerm = hostEnv["COLORTERM"], !colorTerm.isEmpty {
-      env["COLORTERM"] = colorTerm
+    // 注入 Git 永遠啟用顏色輸出的配置（即使輸出被導向至管道 Pipe）
+    if let hostGitParams = hostEnv["GIT_CONFIG_PARAMETERS"], !hostGitParams.isEmpty {
+      if !hostGitParams.contains("color.ui") {
+        env["GIT_CONFIG_PARAMETERS"] = hostGitParams + " 'color.ui=always'"
+      } else {
+        env["GIT_CONFIG_PARAMETERS"] = hostGitParams
+      }
+    } else {
+      env["GIT_CONFIG_PARAMETERS"] = "'color.ui=always'"
     }
 
     // 保留 Git 使用者身分相關環境變數（若宿主機環境有定義）
