@@ -153,6 +153,17 @@ final class InteractiveSession: @unchecked Sendable {
     if !skillRegistry.systemPromptSummary.isEmpty {
       basePrompts.append(skillRegistry.systemPromptSummary)
     }
+    if !mcpTools.isEmpty {
+      let toolDescriptions = mcpTools.map { "- `\($0.name)`: \($0.description)" }.joined(
+        separator: "\n")
+      basePrompts.append(
+        """
+        # Connected MCP Tools
+        The following external MCP tools are available:
+        \(toolDescriptions)
+        """
+      )
+    }
     if mcpTools.contains(where: { $0.serverConfig.untrusted }) {
       basePrompts.append(
         """

@@ -118,6 +118,30 @@ public actor AgentLoop {
     }
   }
 
+  /// 檢查工具是否已被載入至提示詞中（包含系統提示詞或當前輪次的使用者提示詞與模式引導）
+  public static func isToolLoadedInPrompt(
+    toolName: String,
+    in promptText: String
+  ) -> Bool {
+    let namesToCheck: [String]
+    if toolName == "read" || toolName == "view_file" {
+      namesToCheck = ["read", "view_file"]
+    } else {
+      namesToCheck = [toolName]
+    }
+
+    for name in namesToCheck {
+      let pattern = "\\b\(NSRegularExpression.escapedPattern(for: name))\\b"
+      if let regex = try? NSRegularExpression(pattern: pattern),
+        regex.firstMatch(
+          in: promptText, range: NSRange(promptText.startIndex..., in: promptText)) != nil
+      {
+        return true
+      }
+    }
+    return false
+  }
+
   public func runTurn(
     prompt: String,
     isReadOnly: Bool = false,
@@ -141,13 +165,50 @@ public actor AgentLoop {
       var step = 0
       let clock = ContinuousClock()
 
-      // Filter available tools if in read-only mode
-      let availableTools =
-        isReadOnly
-        ? registry.tools.filter {
-          $0.isReadOnlySafe || $0.name == "read" || $0.name == "view_file"
+      // 提取當前輪次的使用者提示詞與注入模式指引，以供提示詞文字比對與構建發送訊息
+      let currentTurnBanner: String? = {
+        if isReadOnly {
+          let isTodoPlanning = prompt.contains("【TODO PLANNING")
+          return isTodoPlanning
+            ? "【TODO PLANNING MODE: This turn is strictly for requirements gathering and architecture design. Tools are restricted to read, ask_question, and save_todo. DO NOT attempt to write or edit files. You MUST call save_todo once planning is complete.】\n"
+            : "【READ-ONLY ASK MODE: You cannot modify or create files in this turn. Use only read to answer.】\n"
+        } else if previousTurnWasReadOnly {
+          return
+            "【STANDARD MODE: Full read and write tools (read, write, edit, bash) are now active. You may modify files as requested.】\n"
         }
-        : registry.tools
+        return nil
+      }()
+
+      let currentTurnContent = (currentTurnBanner ?? "") + prompt
+
+      // 提取當前輪次的提示詞文字（含系統提示詞、模式導引、使用者提示詞與已註冊的外部工具說明）
+      let systemPromptText = LLMRequestHelper.buildSystemPrompt(from: messages)
+
+      let extraTools = registry.tools.filter {
+        !ToolRegistry.coreToolNames.contains($0.name)
+          && !ToolRegistry.defaultInteractiveToolNames.contains($0.name)
+      }
+      let extraToolsSection =
+        extraTools.isEmpty
+        ? ""
+        : "\n" + extraTools.map { "\($0.name): \($0.description)" }.joined(separator: "\n")
+
+      let fullPromptText = systemPromptText + extraToolsSection + "\n" + currentTurnContent
+
+      // 僅篩選已載入至提示詞中且符合安全限制的可用工具
+      let availableTools = registry.tools.filter { tool in
+        if isReadOnly {
+          if tool.name == "write" || tool.name == "edit" || tool.name == "bash"
+            || tool.name == "write_file"
+          {
+            return false
+          }
+          guard tool.isReadOnlySafe || tool.name == "read" || tool.name == "view_file" else {
+            return false
+          }
+        }
+        return Self.isToolLoadedInPrompt(toolName: tool.name, in: fullPromptText)
+      }
 
       var consecutiveTimeouts = 0
 
@@ -174,23 +235,10 @@ public actor AgentLoop {
 
         // 構建僅於當前輪次發送給模型的訊息陣列（動態注入模式指引，不污染永久歷程）
         var messagesToSend = messages
-        if isReadOnly {
-          let isTodoPlanning = prompt.contains("【TODO PLANNING")
-          let banner =
-            isTodoPlanning
-            ? "【TODO PLANNING MODE: This turn is strictly for requirements gathering and architecture design. Tools are restricted to read, ask_question, and save_todo. DO NOT attempt to write or edit files. You MUST call save_todo once planning is complete.】\n"
-            : "【READ-ONLY ASK MODE: You cannot modify or create files in this turn. Use only read to answer.】\n"
+        if currentTurnBanner != nil {
           messagesToSend[userMsgIndex] = ChatMessage(
             role: .user,
-            content: banner + prompt,
-            attachments: messages[userMsgIndex].attachments
-          )
-        } else if previousTurnWasReadOnly {
-          messagesToSend[userMsgIndex] = ChatMessage(
-            role: .user,
-            content:
-              "【STANDARD MODE: Full read and write tools (read, write, edit, bash) are now active. You may modify files as requested.】\n"
-              + prompt,
+            content: currentTurnContent,
             attachments: messages[userMsgIndex].attachments
           )
         }
@@ -309,8 +357,16 @@ public actor AgentLoop {
               }
               return false
             }()
+            let isLoadedInPrompt = Self.isToolLoadedInPrompt(
+              toolName: call.name, in: fullPromptText)
+
             if isProhibitedInReadOnly {
               result = .failure("Tool '\(call.name)' is prohibited in /ask read-only mode.")
+            } else if !isLoadedInPrompt {
+              debugLogger?.logError(
+                "Tool '\(call.name)' is prohibited because it was not loaded in prompt.")
+              result = .failure(
+                "Tool '\(call.name)' cannot be called because it was not loaded in the prompt.")
             } else {
               do {
                 result = try await registry.execute(

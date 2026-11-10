@@ -19,6 +19,8 @@ public struct ToolRegistry: Sendable {
 
   public static let coreToolNames: Set<String> = ["read", "write", "edit", "bash"]
 
+  public static let defaultInteractiveToolNames: Set<String> = ["ask_question", "save_todo"]
+
   public static let defaultInteractiveTools: [any AgentTool] = [
     AskQuestionTool(),
     SaveTodoTool(),
