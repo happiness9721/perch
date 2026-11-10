@@ -32,7 +32,7 @@ public struct ReadTool: AgentTool {
     self.maxFileBytes = maxFileBytes
   }
 
-  private func parseLineNumber(_ value: Any?) -> Int? {
+  public static func parseLineNumber(_ value: Any?) -> Int? {
     guard let value else { return nil }
     if let num = value as? Int { return num }
     if let num = value as? NSNumber { return num.intValue }
@@ -42,19 +42,20 @@ public struct ReadTool: AgentTool {
     return nil
   }
 
-  public func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {
-    guard let path = arguments["path"] as? String else {
-      return .failure("Missing required argument: 'path'")
-    }
-    let logStart =
-      parseLineNumber(arguments["start_line"]) ?? parseLineNumber(arguments["startLine"]) ?? 1
-    let logEnd =
-      (parseLineNumber(arguments["end_line"]) ?? parseLineNumber(arguments["endLine"])).map(
-        String.init) ?? "all"
-    context.debugLogger?.log(
-      "ReadTool: reading '\(path)' (start: \(logStart), end: \(logEnd))",
-      category: "read")
+  /// 根據參數解析是否為完整檔案讀取（未指定任何起始行、結束行或行數限制）
+  public static func isFullRead(arguments: [String: Any]) -> Bool {
+    let startLine = parseLineNumber(
+      arguments["start_line"] ?? arguments["startLine"] ?? arguments["start"]
+        ?? arguments["offset"] ?? arguments["from_line"])
+    let endLine = parseLineNumber(
+      arguments["end_line"] ?? arguments["endLine"] ?? arguments["end"] ?? arguments["to_line"])
+    let limit = parseLineNumber(
+      arguments["limit"] ?? arguments["num_lines"] ?? arguments["lines"])
+    return startLine == nil && endLine == nil && limit == nil
+  }
 
+  /// 格式化 read 工具之路徑與行號範圍標示（例如 `packages-lock.json#L28-L35`）
+  public static func formatPathWithLineRange(path: String, arguments: [String: Any]) -> String {
     let startLine = parseLineNumber(
       arguments["start_line"] ?? arguments["startLine"] ?? arguments["start"]
         ?? arguments["offset"] ?? arguments["from_line"])
@@ -63,6 +64,49 @@ public struct ReadTool: AgentTool {
 
     if endLine == nil,
       let limit = parseLineNumber(
+        arguments["limit"] ?? arguments["num_lines"] ?? arguments["lines"])
+    {
+      endLine = (startLine ?? 1) + limit - 1
+    }
+
+    if let start = startLine, let end = endLine {
+      if start == end {
+        return "\(path)#L\(start)"
+      } else {
+        return "\(path)#L\(start)-L\(end)"
+      }
+    } else if let start = startLine {
+      return "\(path)#L\(start)"
+    } else if let end = endLine {
+      return "\(path)#L1-L\(end)"
+    } else {
+      return path
+    }
+  }
+
+  public func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {
+    guard let path = arguments["path"] as? String else {
+      return .failure("Missing required argument: 'path'")
+    }
+    let logStart =
+      Self.parseLineNumber(arguments["start_line"]) ?? Self.parseLineNumber(arguments["startLine"])
+      ?? 1
+    let logEnd =
+      (Self.parseLineNumber(arguments["end_line"]) ?? Self.parseLineNumber(arguments["endLine"]))
+      .map(
+        String.init) ?? "all"
+    context.debugLogger?.log(
+      "ReadTool: reading '\(path)' (start: \(logStart), end: \(logEnd))",
+      category: "read")
+
+    let startLine = Self.parseLineNumber(
+      arguments["start_line"] ?? arguments["startLine"] ?? arguments["start"]
+        ?? arguments["offset"] ?? arguments["from_line"])
+    var endLine = Self.parseLineNumber(
+      arguments["end_line"] ?? arguments["endLine"] ?? arguments["end"] ?? arguments["to_line"])
+
+    if endLine == nil,
+      let limit = Self.parseLineNumber(
         arguments["limit"] ?? arguments["num_lines"] ?? arguments["lines"])
     {
       endLine = (startLine ?? 1) + limit - 1

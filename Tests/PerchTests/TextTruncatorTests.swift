@@ -24,11 +24,27 @@ struct TextTruncatorTests {
     #expect(result.contains("... [15 lines truncated]"))
   }
 
-  @Test("✅ 已包含截斷提示的文字重複調用不會重複截斷")
+  @Test("✅ 已包含截斷提示的短文字未超出行數上限時不截斷")
   func testAlreadyTruncatedNotReTruncated() {
     let already = "Line 1\nLine 2\n  ... [3 lines truncated]"
     let result = TextTruncator.truncateForDisplay(already, maxLines: 10)
     #expect(result == already)
+  }
+
+  @Test("✅ 內容包含裁減字樣但行數超標時，純粹以行數為依據嚴格裁減")
+  func testContentWithTruncatedMarkerStillTruncatedByLineCount() {
+    // 模擬原始碼中恰好包含截斷字樣與 ToolResult 截斷提示
+    var lines = (1...20).map { "code line \($0)" }
+    lines[5] = "  $0.contains(\"... [\") && $0.contains(\"lines truncated]\")"
+    lines.append("... [輸出已自動裁減：目前僅顯示前 300 行（共 540 行）] ...")
+    let rawText = lines.joined(separator: "\n")
+
+    let result = TextTruncator.truncateForDisplay(rawText, maxLines: 5)
+    let outputLines = result.components(separatedBy: "\n")
+    #expect(outputLines.count == 6)  // 5 行內容 + 1 行裁減提示
+    #expect(outputLines[0] == "code line 1")
+    #expect(outputLines[4] == "code line 5")
+    #expect(outputLines[5].contains("... [16 lines truncated]"))
   }
 
   @Test("✅ 空字串不截斷")

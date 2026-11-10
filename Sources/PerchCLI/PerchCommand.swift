@@ -221,8 +221,7 @@ private func handleAgentEvent(
     if let skillName, success {
       print(PerchTheme.skillLoadedString(name: skillName))
     } else if (name == "read" || name == "view_file") && isFullRead && success {
-      let lineCount = output.components(separatedBy: "\n").count
-      print("  [Read complete file (\(lineCount) lines)]".dim)
+      // 完整讀取成功時不顯示冗餘訊息，精簡化版面
     } else {
       let displayOutput = name == "edit" ? PerchTheme.formatEditOutput(output) : output
       let displayedOutput = TextTruncator.truncateForDisplay(

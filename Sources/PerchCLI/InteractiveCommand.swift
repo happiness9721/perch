@@ -370,9 +370,7 @@ struct InteractiveCommand: AsyncParsableCommand {
                 let skillNotice = PerchTheme.skillLoadedString(name: skillName)
                 session.printAbovePrompt(skillNotice)
               } else if (name == "read" || name == "view_file") && isFullRead && success {
-                let lineCount = output.components(separatedBy: "\n").count
-                let summaryNotice = "  [Read complete file (\(lineCount) lines)]".dim
-                session.printAbovePrompt(summaryNotice)
+                // 完整讀取成功時不顯示冗餘訊息，精簡化版面
               } else {
                 let displayOutput = name == "edit" ? PerchTheme.formatEditOutput(output) : output
                 let maxLines = session.settings.maxOutputLines ?? TextTruncator.displayMaxLines

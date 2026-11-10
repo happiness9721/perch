@@ -324,7 +324,11 @@ public actor AgentLoop {
 
           for (callIndex, call) in calls.enumerated() {
             let summary: String
-            if let p = call.arguments["path"] as? String {
+            if call.name == "read" || call.name == "view_file",
+              let p = call.arguments["path"] as? String
+            {
+              summary = ReadTool.formatPathWithLineRange(path: p, arguments: call.arguments)
+            } else if let p = call.arguments["path"] as? String {
               summary = p
             } else if let cmd = call.arguments["command"] as? String {
               summary = cmd
@@ -395,8 +399,7 @@ public actor AgentLoop {
 
             let isFullRead =
               (call.name == "read" || call.name == "view_file")
-              && (call.arguments["start_line"] == nil && call.arguments["end_line"] == nil
-                && call.arguments["startLine"] == nil && call.arguments["endLine"] == nil)
+              && ReadTool.isFullRead(arguments: call.arguments)
 
             let isSkillRead: String? = {
               guard call.name == "read" || call.name == "view_file",

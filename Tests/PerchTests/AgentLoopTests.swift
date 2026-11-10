@@ -50,6 +50,57 @@ struct AgentLoopTests {
     #expect(collector.items.contains { $0.contains("read") })
   }
 
+  @Test("✅ AgentLoop 讀取行範圍時，toolCallStarted 正確帶入 #Lstart-Lend 標示")
+  func testAgentLoopReadToolCallWithLineRangeSummary() async throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    let testFile = context.workspaceURL.appendingPathComponent("sample.txt")
+    try "Line 1\nLine 2\nLine 3\nLine 4\nLine 5".write(
+      to: testFile, atomically: true, encoding: .utf8)
+
+    struct CustomReadModel: LLMClient {
+      let name = "custom-read-model"
+      let contextWindow = 4096
+      var latestUsage: TokenUsage? = nil
+
+      func generateResponse(messages: [ChatMessage], tools: [any AgentTool]) async throws
+        -> ModelResponse
+      {
+        if messages.last?.role == .tool {
+          return .message("done")
+        }
+        return .toolCalls([
+          ToolCall(name: "read", arguments: ["path": "sample.txt", "start_line": 2, "end_line": 4])
+        ])
+      }
+    }
+
+    final class StartedCollector: @unchecked Sendable {
+      var summaries: [String] = []
+      let lock = NSLock()
+      func add(_ item: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        summaries.append(item)
+      }
+    }
+
+    let collector = StartedCollector()
+    let loop = AgentLoop(
+      context: context,
+      registry: ToolRegistry.createDefault(),
+      client: CustomReadModel()
+    )
+    _ = try await loop.runTurn(prompt: "read lines 2 to 4 of sample.txt") { event in
+      if case .toolCallStarted(let name, let summary) = event {
+        collector.add("\(name): \(summary)")
+      }
+    }
+
+    #expect(collector.summaries == ["read: sample.txt#L2-L4"])
+  }
+
   @Test("✅ /new 重置對話：resetConversation 僅保留 system prompt")
   func testResetConversationKeepsSystemPrompt() async throws {
     let (context, tempURL) = try createTestContext()

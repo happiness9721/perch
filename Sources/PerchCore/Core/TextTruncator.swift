@@ -11,7 +11,7 @@ public struct TextTruncator: Sendable {
   public static let toolMaxBytes = ToolResult.defaultMaxOutputBytes
 
   /// 截斷文字至不超過 `maxLines` 行，超過時在末尾附上提示訊息。
-  /// 若文字已包含截斷提示（避免重複截斷），則不再處理。
+  /// 純粹以行數為裁減依據，不因內容包含特定關鍵字而放行例外。
   public static func truncateForDisplay(
     _ text: String,
     maxLines: Int = displayMaxLines
@@ -23,11 +23,6 @@ public struct TextTruncator: Sendable {
 
     let allLines = text.components(separatedBy: "\n")
     guard allLines.count > maxLines else { return text }
-
-    let isAlreadyTruncated = allLines.contains {
-      $0.contains("... [") && $0.contains("lines truncated]")
-    }
-    guard !isAlreadyTruncated else { return text }
 
     let firstLines = allLines.prefix(maxLines).joined(separator: "\n")
     guard !firstLines.isEmpty else { return "" }

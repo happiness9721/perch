@@ -1182,10 +1182,7 @@ final class InteractiveSession: @unchecked Sendable {
           index += 1
         }
 
-        let isAlreadyTruncated = blockLines.contains {
-          $0.contains("... [") && $0.contains("lines truncated]")
-        }
-
+        let isAlreadyTruncated = blockLines.last?.contains("lines truncated]") == true
         if !isAlreadyTruncated && blockLines.count > maxLines {
           result.append(contentsOf: blockLines.prefix(maxLines))
           let remaining = blockLines.count - maxLines

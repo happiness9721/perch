@@ -72,6 +72,64 @@ struct ToolsTests {
     #expect(props?["end_line"] != nil)
   }
 
+  @Test("✅ ReadTool 格式化路徑與行號標示 (formatPathWithLineRange)")
+  func testReadToolFormatPathWithLineRange() {
+    // 1. 完整讀取：無行號參數
+    #expect(
+      ReadTool.formatPathWithLineRange(path: "packages-lock.json", arguments: [:])
+        == "packages-lock.json")
+    #expect(ReadTool.isFullRead(arguments: [:]) == true)
+
+    // 2. 指定起始與結束行 (start_line & end_line)
+    #expect(
+      ReadTool.formatPathWithLineRange(
+        path: "packages-lock.json",
+        arguments: ["start_line": 28, "end_line": 35]
+      ) == "packages-lock.json#L28-L35"
+    )
+    #expect(ReadTool.isFullRead(arguments: ["start_line": 28, "end_line": 35]) == false)
+
+    // 3. 字串型態之行號
+    #expect(
+      ReadTool.formatPathWithLineRange(
+        path: "packages-lock.json",
+        arguments: ["start_line": "28", "end_line": "35"]
+      ) == "packages-lock.json#L28-L35"
+    )
+
+    // 4. 起始與結束相同行
+    #expect(
+      ReadTool.formatPathWithLineRange(
+        path: "packages-lock.json",
+        arguments: ["start_line": 28, "end_line": 28]
+      ) == "packages-lock.json#L28"
+    )
+
+    // 5. 僅指定 start_line
+    #expect(
+      ReadTool.formatPathWithLineRange(
+        path: "packages-lock.json",
+        arguments: ["start_line": 42]
+      ) == "packages-lock.json#L42"
+    )
+
+    // 6. 僅指定 end_line
+    #expect(
+      ReadTool.formatPathWithLineRange(
+        path: "packages-lock.json",
+        arguments: ["end_line": 50]
+      ) == "packages-lock.json#L1-L50"
+    )
+
+    // 7. 使用駝峰命名 startLine 與 limit 參數
+    #expect(
+      ReadTool.formatPathWithLineRange(
+        path: "packages-lock.json",
+        arguments: ["startLine": 28, "limit": 8]
+      ) == "packages-lock.json#L28-L35"
+    )
+  }
+
   @Test("❌ ReadTool 拒絕越界存取")
   func testReadToolRejectsEscape() async throws {
     let (context, tempURL) = try createTestContext()
