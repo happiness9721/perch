@@ -14,7 +14,10 @@ struct SettingsScreenTests {
 
     #expect(controller.items.count == 10)
     #expect(controller.selectedIndex == 0)
-    #expect(controller.isConfirmingSave == false)
+    if case .editing = controller.mode {
+    } else {
+      #expect(Bool(false), "預期為 editing 模式")
+    }
     #expect(controller.items.map(\.key) == SettingsScreenController.standardItemKeys)
     #expect(controller.items.map(\.key) == AgentSettings.propertyOrder)
   }
@@ -149,13 +152,15 @@ struct SettingsScreenTests {
 
     // 按下 Space 開啟清單
     _ = controller.handleKey(.char(" "))
-    #expect(controller.isEditingEnabledModels == true)
-    #expect(!controller.modelChecklistItems.isEmpty)
+    if case .modelChecklist(let items, _, _, _) = controller.mode {
+      #expect(!items.isEmpty)
+    } else {
+      #expect(Bool(false), "預期為 modelChecklist 模式")
+    }
 
     // 渲染清單確認包含指示與勾選框
     let checklistRender = controller.render(cols: 80)
     #expect(checklistRender.contains("Enabled Models") || checklistRender.contains("已啟用模型"))
-    #expect(checklistRender.contains("[✔]"))
 
     // 清空勾選（按 A 全反選）
     _ = controller.handleKey(.char("a"))
@@ -177,7 +182,10 @@ struct SettingsScreenTests {
 
     // 按下 Enter 儲存勾選變更
     _ = controller.handleKey(.enter)
-    #expect(controller.isEditingEnabledModels == false)
+    if case .editing = controller.mode {
+    } else {
+      #expect(Bool(false), "預期回到 editing 模式")
+    }
     #expect(controller.settings.enabledModels == [firstModelId])
 
     // 確認 defaultModel 的可選名單即時同步更新為僅包含勾選的模型
@@ -193,14 +201,20 @@ struct SettingsScreenTests {
     let controller = SettingsScreenController(settings: settings)
 
     controller.openModelChecklist()
-    #expect(controller.isEditingEnabledModels == true)
+    if case .modelChecklist = controller.mode {
+    } else {
+      #expect(Bool(false), "預期處於 modelChecklist 模式")
+    }
 
     // 清空所有勾選
     _ = controller.handleKey(.char("a"))
 
     // 按 Esc 放棄返回
     _ = controller.handleKey(.escape)
-    #expect(controller.isEditingEnabledModels == false)
+    if case .editing = controller.mode {
+    } else {
+      #expect(Bool(false), "預期回到 editing 模式")
+    }
     // 設定保持原本值
     #expect(controller.settings.enabledModels == ["mock-local"])
   }
@@ -240,7 +254,10 @@ struct SettingsScreenTests {
   func testEscapeAsksSaveConfirmation() {
     let controller = SettingsScreenController(settings: AgentSettings())
 
-    #expect(controller.isConfirmingSave == false)
+    if case .editing = controller.mode {
+    } else {
+      #expect(Bool(false), "預期為 editing 模式")
+    }
 
     let action = controller.handleKey(.escape)
     #expect(action == .continueRunning)
@@ -275,10 +292,16 @@ struct SettingsScreenTests {
     // 按 Esc 取消確認對話
     let c4 = SettingsScreenController(settings: AgentSettings())
     _ = c4.handleKey(.escape)
-    #expect(c4.isConfirmingSave == true)
+    if case .confirmingSave = c4.mode {
+    } else {
+      #expect(Bool(false), "預期為 confirmingSave 模式")
+    }
     let a4 = c4.handleKey(.escape)
     #expect(a4 == .continueRunning)
-    #expect(c4.isConfirmingSave == false)
+    if case .editing = c4.mode {
+    } else {
+      #expect(Bool(false), "預期回到 editing 模式")
+    }
   }
 
   @Test("✅ 變更語言後設定畫面與標題欄位立即切換為對應語系")

@@ -85,6 +85,27 @@ public struct SettingsScreenItem: Sendable {
   public var defaultDisplay: String { defaultDisplayZh }
 }
 
+/// 設定畫面的顯示模式：明確區分一般編輯、儲存確認與模型勾選三種互斥狀態。
+public enum SettingsScreenMode: Sendable {
+  /// 一般參數編輯：上下選擇項目，左右切換值。
+  case editing
+
+  /// 儲存確認：詢問使用者是否儲存並退出 (y/N)。
+  case confirmingSave
+
+  /// 模型勾選清單：勾選/取消勾選可用模型。
+  case modelChecklist(
+    /// 所有可用模型項目。
+    items: [(id: String, name: String, contextWindow: Int)],
+    /// 目前選中的模型索引。
+    selectedIndex: Int,
+    /// 已勾選的模型 ID 集合。
+    checkedIds: Set<String>,
+    /// 是否直接開啟（由 /settings models 觸發，Enter 直接儲存退出，Esc 直接放棄退出）。
+    isDirect: Bool
+  )
+}
+
 /// Settings 互動操作控制器
 /// 支援：
 /// - 上下鍵（↑ / ↓）：切換要修改的參數
@@ -96,15 +117,49 @@ public final class SettingsScreenController: @unchecked Sendable {
   public let originalSettings: AgentSettings
   public var items: [SettingsScreenItem]
   public var selectedIndex: Int
-  public var isConfirmingSave: Bool
-  public let workspaceURL: URL?
+  /// 當前畫面顯示模式：取代分散的 `isConfirmingSave` / `isEditingEnabledModels` 布林旗標。
+  public var mode: SettingsScreenMode = .editing
 
-  /// 模型勾選選單相關狀態
-  public var isEditingEnabledModels: Bool = false
-  public var wasOpenedDirectlyForModels: Bool = false
-  public var modelChecklistItems: [(id: String, name: String, contextWindow: Int)] = []
-  public var modelChecklistIndex: Int = 0
-  public var checkedModelIds: Set<String> = []
+  // MARK: - 向後相容計算屬性
+
+  /// 是否正在等待儲存確認 (y/N)。
+  public var isConfirmingSave: Bool {
+    if case .confirmingSave = mode { return true }
+    return false
+  }
+
+  /// 是否正在顯示模型勾選清單。
+  public var isEditingEnabledModels: Bool {
+    if case .modelChecklist = mode { return true }
+    return false
+  }
+
+  /// 處於 `.modelChecklist` 模式時的模型項目清單，否則為空陣列。
+  public var modelChecklistItems: [(id: String, name: String, contextWindow: Int)] {
+    if case .modelChecklist(let items, _, _, _) = mode { return items }
+    return []
+  }
+
+  /// 處於 `.modelChecklist` 模式時選取的模型索引。
+  public var modelChecklistIndex: Int {
+    get {
+      if case .modelChecklist(_, let idx, _, _) = mode { return idx }
+      return 0
+    }
+    set {
+      if case .modelChecklist(let items, _, let checkedIds, let isDirect) = mode {
+        mode = .modelChecklist(
+          items: items, selectedIndex: newValue, checkedIds: checkedIds, isDirect: isDirect)
+      }
+    }
+  }
+
+  /// 處於 `.modelChecklist` 模式時已勾選的模型 ID 集合。
+  public var checkedModelIds: Set<String> {
+    if case .modelChecklist(_, _, let ids, _) = mode { return ids }
+    return []
+  }
+  public let workspaceURL: URL?
 
   public init(
     settings: AgentSettings,
@@ -116,7 +171,6 @@ public final class SettingsScreenController: @unchecked Sendable {
     self.workspaceURL = workspaceURL
     self.items = items ?? Self.standardItems(settings: settings)
     self.selectedIndex = 0
-    self.isConfirmingSave = false
   }
 
   /// 標準 10 個設定項目的 Key 清單
@@ -133,11 +187,10 @@ public final class SettingsScreenController: @unchecked Sendable {
     "maxOutputLines",
   ]
 
-  /// 產生標準 9 個設定項目的清單與預設候選值（含中英文多語系資訊）
+  /// 產生標準 10 個設定項目的清單與預設候選值（含中英文多語系資訊）
   public static func standardItems(settings: AgentSettings? = nil) -> [SettingsScreenItem] {
     // 依據 models.json / models-store.json 載入模型清單
     let loadedModelIds = ModelRegistry.shared.loadedModels.map(\.id)
-    let modelCandidates: [any Sendable]
 
     let availableIds: [String]
     if let enabled = settings?.enabledModels, !enabled.isEmpty {
@@ -167,11 +220,7 @@ public final class SettingsScreenController: @unchecked Sendable {
       availableIds = unique
     }
 
-    if !availableIds.isEmpty {
-      modelCandidates = availableIds
-    } else {
-      modelCandidates = ["mock-local"]
-    }
+    let modelCandidates: [any Sendable] = availableIds.isEmpty ? ["mock-local"] : availableIds
     let defaultModelId = (modelCandidates.first as? String) ?? "mock-local"
 
     return [
@@ -278,11 +327,10 @@ public final class SettingsScreenController: @unchecked Sendable {
     ]
   }
 
+  // MARK: - Model Checklist
+
   /// 開啟模型勾選清單選單
   public func openModelChecklist(isDirect: Bool = false) {
-    self.isEditingEnabledModels = true
-    self.wasOpenedDirectlyForModels = isDirect
-
     // 取得目前所有可用模型
     let allSummaries = ModelRegistry.shared.availableModelSummaries
     var list: [(id: String, name: String, contextWindow: Int)] = allSummaries
@@ -296,10 +344,8 @@ public final class SettingsScreenController: @unchecked Sendable {
       }
     }
 
-    self.modelChecklistItems = list
-    self.modelChecklistIndex = 0
-
     // 初始化已勾選狀態
+    let checkedIds: Set<String>
     if let currentEnabled = settings.enabledModels {
       var set: Set<String> = []
       for m in currentEnabled {
@@ -309,26 +355,34 @@ public final class SettingsScreenController: @unchecked Sendable {
           set.insert(m)
         }
       }
-      self.checkedModelIds = set
+      checkedIds = set
     } else {
       // 未設定 enabledModels 時，預設全選
-      self.checkedModelIds = Set(list.map(\.id))
+      checkedIds = Set(list.map(\.id))
     }
+
+    self.mode = .modelChecklist(
+      items: list, selectedIndex: 0, checkedIds: checkedIds, isDirect: isDirect)
   }
 
   /// 套用模型勾選結果並更新設定
   public func applyModelChecklistSelection() {
-    if checkedModelIds.count == modelChecklistItems.count || checkedModelIds.isEmpty {
+    guard case .modelChecklist(let items, _, let checkedIds, _) = mode else { return }
+
+    if checkedIds.count == items.count || checkedIds.isEmpty {
       // 全部勾選或全未勾選時，設為 nil（表示無限制，所有模型皆可用）
       settings.enabledModels = nil
     } else {
       // 依照清單順序保留勾選的模型
-      let ordered = modelChecklistItems.map(\.id).filter { checkedModelIds.contains($0) }
+      let ordered = items.map(\.id).filter { checkedIds.contains($0) }
       settings.enabledModels = ordered
     }
 
     // 更新 defaultModel 的候選名單
     updateDefaultModelCandidates()
+
+    // 回到一般編輯模式
+    self.mode = .editing
   }
 
   /// 依據當前 settings.enabledModels 更新 defaultModel 候選清單
@@ -388,133 +442,147 @@ public final class SettingsScreenController: @unchecked Sendable {
     }
   }
 
+  // MARK: - Key Handling
+
   /// 處理按鍵輸入
   public func handleKey(_ key: TerminalKey) -> SettingsScreenAction {
-    if isConfirmingSave {
+    switch mode {
+    case .confirmingSave:
       switch key {
       case .char("y"), .char("Y"):
         return .saveAndExit(settings)
       case .char("n"), .char("N"), .enter:
         return .discardAndExit
       case .escape, .char("c"), .char("C"):
-        isConfirmingSave = false
+        mode = .editing
         return .continueRunning
       case .ctrlC, .ctrlD:
         return .discardAndExit
       default:
         return .continueRunning
       }
-    }
 
-    // 模型勾選清單操作狀態
-    if isEditingEnabledModels {
+    case .modelChecklist(let items, var selectedIndex, var checkedIds, let isDirect):
       switch key {
       case .up:
-        if !modelChecklistItems.isEmpty {
-          modelChecklistIndex =
-            (modelChecklistIndex - 1 + modelChecklistItems.count) % modelChecklistItems.count
+        if !items.isEmpty {
+          selectedIndex = (selectedIndex - 1 + items.count) % items.count
         }
+        mode = .modelChecklist(
+          items: items, selectedIndex: selectedIndex, checkedIds: checkedIds, isDirect: isDirect)
         return .continueRunning
 
       case .down:
-        if !modelChecklistItems.isEmpty {
-          modelChecklistIndex =
-            (modelChecklistIndex + 1) % modelChecklistItems.count
+        if !items.isEmpty {
+          selectedIndex = (selectedIndex + 1) % items.count
         }
+        mode = .modelChecklist(
+          items: items, selectedIndex: selectedIndex, checkedIds: checkedIds, isDirect: isDirect)
         return .continueRunning
 
       case .char(" "):
-        if !modelChecklistItems.isEmpty, modelChecklistIndex < modelChecklistItems.count {
-          let targetId = modelChecklistItems[modelChecklistIndex].id
-          if checkedModelIds.contains(targetId) {
-            checkedModelIds.remove(targetId)
+        if !items.isEmpty, selectedIndex < items.count {
+          let targetId = items[selectedIndex].id
+          if checkedIds.contains(targetId) {
+            checkedIds.remove(targetId)
           } else {
-            checkedModelIds.insert(targetId)
+            checkedIds.insert(targetId)
           }
         }
+        mode = .modelChecklist(
+          items: items, selectedIndex: selectedIndex, checkedIds: checkedIds, isDirect: isDirect)
         return .continueRunning
 
       case .char("a"), .char("A"):
-        if checkedModelIds.count == modelChecklistItems.count {
-          checkedModelIds.removeAll()
+        if checkedIds.count == items.count {
+          checkedIds.removeAll()
         } else {
-          checkedModelIds = Set(modelChecklistItems.map(\.id))
+          checkedIds = Set(items.map(\.id))
         }
+        mode = .modelChecklist(
+          items: items, selectedIndex: selectedIndex, checkedIds: checkedIds, isDirect: isDirect)
         return .continueRunning
 
       case .enter:
-        applyModelChecklistSelection()
-        isEditingEnabledModels = false
-        if wasOpenedDirectlyForModels {
+        let allIds = Set(items.map(\.id))
+        if checkedIds.count == allIds.count || checkedIds.isEmpty {
+          settings.enabledModels = nil
+        } else {
+          let ordered = items.map(\.id).filter { checkedIds.contains($0) }
+          settings.enabledModels = ordered
+        }
+        updateDefaultModelCandidates()
+        mode = .editing
+        if isDirect {
           return .saveAndExit(settings)
         }
         return .continueRunning
 
       case .escape:
-        isEditingEnabledModels = false
-        if wasOpenedDirectlyForModels {
+        mode = .editing
+        if isDirect {
           return .discardAndExit
         }
         return .continueRunning
 
       case .ctrlC, .ctrlD:
-        isEditingEnabledModels = false
         return .discardAndExit
 
       default:
         return .continueRunning
       }
-    }
 
-    switch key {
-    case .up:
-      if !items.isEmpty {
-        selectedIndex = (selectedIndex - 1 + items.count) % items.count
-      }
-      return .continueRunning
+    case .editing:
+      switch key {
+      case .up:
+        if !items.isEmpty {
+          selectedIndex = (selectedIndex - 1 + items.count) % items.count
+        }
+        return .continueRunning
 
-    case .down:
-      if !items.isEmpty {
-        selectedIndex = (selectedIndex + 1) % items.count
-      }
-      return .continueRunning
+      case .down:
+        if !items.isEmpty {
+          selectedIndex = (selectedIndex + 1) % items.count
+        }
+        return .continueRunning
 
-    case .enter, .char(" "):
-      if !items.isEmpty, items[selectedIndex].key == "enabledModels" {
-        openModelChecklist()
+      case .enter, .char(" "):
+        if !items.isEmpty, items[selectedIndex].key == "enabledModels" {
+          openModelChecklist()
+          return .continueRunning
+        }
+        return .continueRunning
+
+      case .left:
+        if !items.isEmpty, items[selectedIndex].key == "enabledModels" {
+          openModelChecklist()
+          return .continueRunning
+        }
+        cycleValue(delta: -1)
+        return .continueRunning
+
+      case .right:
+        if !items.isEmpty, items[selectedIndex].key == "enabledModels" {
+          openModelChecklist()
+          return .continueRunning
+        }
+        cycleValue(delta: 1)
+        return .continueRunning
+
+      case .backspace:
+        resetCurrentToDefault()
+        return .continueRunning
+
+      case .escape:
+        mode = .confirmingSave
+        return .continueRunning
+
+      case .ctrlC, .ctrlD:
+        return .discardAndExit
+
+      default:
         return .continueRunning
       }
-      return .continueRunning
-
-    case .left:
-      if !items.isEmpty, items[selectedIndex].key == "enabledModels" {
-        openModelChecklist()
-        return .continueRunning
-      }
-      cycleValue(delta: -1)
-      return .continueRunning
-
-    case .right:
-      if !items.isEmpty, items[selectedIndex].key == "enabledModels" {
-        openModelChecklist()
-        return .continueRunning
-      }
-      cycleValue(delta: 1)
-      return .continueRunning
-
-    case .backspace:
-      resetCurrentToDefault()
-      return .continueRunning
-
-    case .escape:
-      isConfirmingSave = true
-      return .continueRunning
-
-    case .ctrlC, .ctrlD:
-      return .discardAndExit
-
-    default:
-      return .continueRunning
     }
   }
 
@@ -577,27 +645,30 @@ public final class SettingsScreenController: @unchecked Sendable {
     settings.setValue(nextValue, forKey: item.key)
   }
 
+  // MARK: - Rendering
+
   /// 渲染完整 TUI 畫面（依據當前 settings.language 即時呈現中/英介面）
   public func render(cols: Int = 80) -> String {
-    if isEditingEnabledModels {
+    if case .modelChecklist = mode {
       return renderModelChecklist(cols: cols)
     }
 
     let effectiveCols = max(80, cols)
+    let lang = settings.language
 
     // 標題外框
     let headerBox = PerchTheme.formatTraceBox(
-      title: LocalizedString.localized("settings.screen.title", language: settings.language),
-      content: LocalizedString.localized("settings.screen.help", language: settings.language),
+      title: LocalizedString.localized("settings.screen.title", language: lang),
+      content: LocalizedString.localized("settings.screen.help", language: lang),
       maxCols: min(effectiveCols, 80)
     )
 
     // 表頭
     let numHeader = padDisplay("#", to: 4)
     let itemHeader = padDisplay(
-      LocalizedString.localized("settings.screen.headerItem", language: settings.language), to: 50)
+      LocalizedString.localized("settings.screen.headerItem", language: lang), to: 50)
     let valHeader = padDisplay(
-      LocalizedString.localized("settings.screen.headerValue", language: settings.language), to: 30)
+      LocalizedString.localized("settings.screen.headerValue", language: lang), to: 30)
     let tableHeader = "     \(numHeader)\(itemHeader)\(valHeader)".bold
     let divider = "  " + String(repeating: "─", count: min(effectiveCols - 4, 86)).gray
 
@@ -607,23 +678,23 @@ public final class SettingsScreenController: @unchecked Sendable {
       let cursor = isSelected ? "> ".cyan.bold : "  "
 
       let numCol = padDisplay("\(i + 1).", to: 4)
-      let nameCol = padDisplay(item.displayName(for: settings.language), to: 50)
+      let nameCol = padDisplay(item.displayName(for: lang), to: 50)
 
       let rawVal = settings.value(forKey: item.key)
       let valDisplay: String
       if item.key == "enabledModels" {
         if isSelected {
           let editHint = LocalizedString.localized(
-            "settings.models.editHint", language: settings.language)
+            "settings.models.editHint", language: lang)
           valDisplay = "◄ \(editHint) ►".yellow.bold
         } else if let arr = rawVal as? [String], !arr.isEmpty {
           let countText = LocalizedString.format(
-            "settings.models.count", language: settings.language, arr.count
+            "settings.models.count", language: lang, arr.count
           ).cyan.bold
           valDisplay = "  \(countText)"
         } else {
           let allText =
-            "(\(LocalizedString.localized("settings.models.allEnabled", language: settings.language)))"
+            "(\(LocalizedString.localized("settings.models.allEnabled", language: lang)))"
             .gray
           valDisplay = "  \(allText)"
         }
@@ -639,8 +710,8 @@ public final class SettingsScreenController: @unchecked Sendable {
       } else {
         // 未設定：以灰色字顯示預設值內容，標籤依當前語系切換
         let defaultTag = LocalizedString.localized(
-          "settings.screen.defaultTag", language: settings.language)
-        let defText = "\(item.defaultDisplay(for: settings.language)) (\(defaultTag))".gray
+          "settings.screen.defaultTag", language: lang)
+        let defText = "\(item.defaultDisplay(for: lang)) (\(defaultTag))".gray
         valDisplay = isSelected ? "◄ \(defText) ►" : "  \(defText)"
       }
       let valCol = padDisplay(valDisplay, to: 30)
@@ -655,22 +726,22 @@ public final class SettingsScreenController: @unchecked Sendable {
     let descLine: String
     if let item = currentItem {
       let descLabel = LocalizedString.localized(
-        "settings.screen.descLabel", language: settings.language)
-      descLine = "  \(descLabel): \(item.key): \(item.description(for: settings.language))".dim
+        "settings.screen.descLabel", language: lang)
+      descLine = "  \(descLabel): \(item.key): \(item.description(for: lang))".dim
     } else {
       descLine = ""
     }
 
     let statusLine: String
-    if isConfirmingSave {
+    if case .confirmingSave = mode {
       statusLine =
         LocalizedString.localized(
-          "settings.screen.saveConfirm", language: settings.language
+          "settings.screen.saveConfirm", language: lang
         ).yellow.bold
     } else {
       statusLine =
         LocalizedString.localized(
-          "settings.screen.status", language: settings.language
+          "settings.screen.status", language: lang
         ).dim
     }
 
@@ -692,6 +763,10 @@ public final class SettingsScreenController: @unchecked Sendable {
     let effectiveCols = max(110, cols)
     let lang = settings.language
 
+    guard case .modelChecklist(let items, let selectedIndex, let checkedIds, _) = mode else {
+      return ""
+    }
+
     let title = LocalizedString.localized("settings.models.title", language: lang)
     let help = LocalizedString.localized("settings.models.help", language: lang)
 
@@ -712,17 +787,17 @@ public final class SettingsScreenController: @unchecked Sendable {
 
     var rows: [String] = []
 
-    if modelChecklistItems.isEmpty {
+    if items.isEmpty {
       let emptyMsg =
         "  (\(LocalizedString.localized("settings.models.empty", language: lang)))"
       rows.append(emptyMsg.dim)
     } else {
-      let windowSize = min(12, modelChecklistItems.count)
-      var startIndex = max(0, modelChecklistIndex - windowSize / 2)
-      if startIndex + windowSize > modelChecklistItems.count {
-        startIndex = max(0, modelChecklistItems.count - windowSize)
+      let windowSize = min(12, items.count)
+      var startIndex = max(0, selectedIndex - windowSize / 2)
+      if startIndex + windowSize > items.count {
+        startIndex = max(0, items.count - windowSize)
       }
-      let endIndex = min(modelChecklistItems.count, startIndex + windowSize)
+      let endIndex = min(items.count, startIndex + windowSize)
 
       if startIndex > 0 {
         let moreUp =
@@ -731,9 +806,9 @@ public final class SettingsScreenController: @unchecked Sendable {
       }
 
       for i in startIndex..<endIndex {
-        let item = modelChecklistItems[i]
-        let isHovered = (i == modelChecklistIndex)
-        let isChecked = checkedModelIds.contains(item.id)
+        let item = items[i]
+        let isHovered = (i == selectedIndex)
+        let isChecked = checkedIds.contains(item.id)
 
         let cursor = isHovered ? "> ".cyan.bold : "  "
         let checkMark = isChecked ? "[✔]".green.bold : "[ ]".dim
@@ -752,16 +827,16 @@ public final class SettingsScreenController: @unchecked Sendable {
         rows.append(lineText)
       }
 
-      if endIndex < modelChecklistItems.count {
-        let remaining = modelChecklistItems.count - endIndex
+      if endIndex < items.count {
+        let remaining = items.count - endIndex
         let moreDown =
           "  ▼ " + LocalizedString.format("settings.models.moreBelow", language: lang, remaining)
         rows.append(moreDown.dim)
       }
     }
 
-    let checkedCount = checkedModelIds.count
-    let totalCount = modelChecklistItems.count
+    let checkedCount = checkedIds.count
+    let totalCount = items.count
     let footerSummary =
       "  "
       + LocalizedString.format(
