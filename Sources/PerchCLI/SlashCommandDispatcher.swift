@@ -16,6 +16,8 @@ enum SlashCommandResult: Equatable, Sendable {
     isReadOnly: Bool = false,
     attachments: [Attachment] = []
   )
+  /// 執行 Todo 任務：開啟全新 Session（清螢幕、歡迎 banner、重設對話）後執行指定 prompt
+  case runTodoTask(taskName: String, prompt: String)
 }
 
 /// 封裝斜線指令派發所需的執行環境與外部狀態上下文。
@@ -1137,16 +1139,9 @@ struct TodoCommandHandler: SlashCommandHandler {
         return .handled
       }
 
-      // 開啟全新 Session 執行任務（同 /new 般清空舊歷程並重設 Session）
-      await runner.loop.resetConversation()
-      session.resetSessionState()
-
-      let startedMsg = LocalizedString.format(
-        "todo.run.started", language: session.language, matchedTodo.name)
-      session.printAbovePrompt(startedMsg.trimmingCharacters(in: .newlines).green)
-      return .executePrompt(
-        prompt: matchedTodo.prompt, displayPrompt: "/todo run \(matchedTodo.name)",
-        isReadOnly: false)
+      // 交由 InteractiveCommand 統一處理：清螢幕、歡迎 banner、重設 Session、執行 Prompt
+      return .runTodoTask(
+        taskName: matchedTodo.name, prompt: matchedTodo.prompt)
     }
 
     // 啟動 /todo 拷問規劃模式

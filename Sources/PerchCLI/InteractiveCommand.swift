@@ -268,6 +268,37 @@ struct InteractiveCommand: AsyncParsableCommand {
       onTick: onTickHandler
     )
 
+    // 開啟全新 Session 執行 Todo 任務（同 /new：清螢幕、歡迎 banner、重設對話）
+    // 由 /todo run 指令與 Todo List TUI 共用，確保行為完全一致
+    func runTodoTask(taskName: String, prompt: String) async {
+      session.closeTodoListScreen()
+
+      // 開啟全新 Session 執行任務（同 /new 般清空舊歷程並重設 Session）
+      await runner.loop.resetConversation()
+      session.resetSessionState()
+
+      // 清空螢幕並顯示歡迎橫幅，與 /new 體驗一致
+      print("\u{001B}[2J\u{001B}[H", terminator: "")
+      session.promptState = PromptRenderState()
+      InteractiveSession.printWelcomeBanner(
+        workspacePath: session.context.workspaceURL.path,
+        sandboxName: session.context.sandboxProvider.name,
+        agentsContext: agentsContext,
+        skillCount: skillRegistry.skillIndices.count,
+        mcpStatuses: mcpStatuses,
+        untrustedWorkspaceCount: mcpResolution.untrustedWorkspaceConfigs.count,
+        language: session.settings.language,
+        padForInteractive: session.isInteractive,
+        promptState: &session.promptState
+      )
+      session.renderPrompt()
+
+      let startedMsg = LocalizedString.format(
+        "todo.run.started", language: session.settings.language, taskName)
+      session.printAbovePrompt(startedMsg.trimmingCharacters(in: .newlines).green)
+      executeTurn(prompt: prompt, displayPrompt: "/todo run \(taskName)", isReadOnly: false)
+    }
+
     @Sendable func executeTurn(
       prompt: String,
       displayPrompt: String? = nil,
@@ -592,14 +623,7 @@ struct InteractiveCommand: AsyncParsableCommand {
             session.printAbovePrompt("\(header)\n\(prompt)".white)
             session.renderTodoListScreen()
           case .runTask(let name, let prompt):
-            session.closeTodoListScreen()
-            // 開啟全新 Session 執行任務（同 /new 般清空舊歷程並重設 Session）
-            await runner.loop.resetConversation()
-            session.resetSessionState()
-            let startedMsg = LocalizedString.format(
-              "todo.run.started", language: session.language, name)
-            session.printAbovePrompt(startedMsg.trimmingCharacters(in: .newlines).green)
-            executeTurn(prompt: prompt, displayPrompt: "/todo run \(name)", isReadOnly: false)
+            await runTodoTask(taskName: name, prompt: prompt)
           case .dismiss:
             session.closeTodoListScreen()
           }
@@ -901,6 +925,9 @@ struct InteractiveCommand: AsyncParsableCommand {
               prompt: prompt, displayPrompt: displayPrompt, attachments: attachments,
               isReadOnly: isReadOnly)
             continue
+          case .runTodoTask(let taskName, let prompt):
+            await runTodoTask(taskName: taskName, prompt: prompt)
+            continue
           }
 
           // 檢查模型視覺能力：若有圖片附件但模型不支援視覺，提示圖片被略過
@@ -954,6 +981,9 @@ struct InteractiveCommand: AsyncParsableCommand {
             prompt: prompt, displayPrompt: displayPrompt, attachments: attachments,
             isReadOnly: isReadOnly)
           await runner.currentTurnTask?.value
+          continue
+        case .runTodoTask(let taskName, let prompt):
+          await runTodoTask(taskName: taskName, prompt: prompt)
           continue
         }
 
