@@ -150,7 +150,6 @@ public actor AgentLoop {
   ) async throws -> String {
     let previousTurnWasReadOnly = lastTurnWasReadOnly
     lastTurnWasReadOnly = isReadOnly
-
     let snapshotMessages = messages
 
     debugLogger?.log(
@@ -158,147 +157,36 @@ public actor AgentLoop {
     debugLogger?.logStepStart(step: 0)
 
     do {
-      // 永久對話歷史儲存乾淨的使用者原始輸入，不被唯讀模式標記污染上下文
-      let userMsgIndex = messages.count
-      messages.append(ChatMessage(role: .user, content: prompt, attachments: attachments))
+      let turnContext = prepareTurnContext(
+        prompt: prompt,
+        isReadOnly: isReadOnly,
+        previousTurnWasReadOnly: previousTurnWasReadOnly,
+        attachments: attachments
+      )
 
       var step = 0
       let clock = ContinuousClock()
 
-      // 提取當前輪次的使用者提示詞與注入模式指引，以供提示詞文字比對與構建發送訊息
-      let currentTurnBanner: String? = {
-        if isReadOnly {
-          let isTodoPlanning = prompt.contains("【TODO PLANNING")
-          return isTodoPlanning
-            ? "【TODO PLANNING MODE: This turn is strictly for requirements gathering and architecture design. Tools are restricted to read, ask_question, and save_todo. DO NOT attempt to write or edit files. You MUST call save_todo once planning is complete.】\n"
-            : "【READ-ONLY ASK MODE: You cannot modify or create files in this turn. Use only read to answer.】\n"
-        } else if previousTurnWasReadOnly {
-          return
-            "【STANDARD MODE: Full read and write tools (read, write, edit, bash) are now active. You may modify files as requested.】\n"
-        }
-        return nil
-      }()
-
-      let currentTurnContent = (currentTurnBanner ?? "") + prompt
-
-      // 提取當前輪次的提示詞文字（含系統提示詞、模式導引、使用者提示詞與已註冊的外部工具說明）
-      let systemPromptText = LLMRequestHelper.buildSystemPrompt(from: messages)
-
-      let extraTools = registry.tools.filter {
-        !ToolRegistry.coreToolNames.contains($0.name)
-          && !ToolRegistry.defaultInteractiveToolNames.contains($0.name)
-      }
-      let extraToolsSection =
-        extraTools.isEmpty
-        ? ""
-        : "\n" + extraTools.map { "\($0.name): \($0.description)" }.joined(separator: "\n")
-
-      let fullPromptText = systemPromptText + extraToolsSection + "\n" + currentTurnContent
-
-      // 僅篩選已載入至提示詞中且符合安全限制的可用工具
-      let availableTools = registry.tools.filter { tool in
-        if isReadOnly {
-          if tool.name == "write" || tool.name == "edit" || tool.name == "bash"
-            || tool.name == "write_file"
-          {
-            return false
-          }
-          guard tool.isReadOnlySafe || tool.name == "read" || tool.name == "view_file" else {
-            return false
-          }
-        }
-        return Self.isToolLoadedInPrompt(toolName: tool.name, in: fullPromptText)
-      }
-
-      var consecutiveTimeouts = 0
-
       while step < maxSteps {
-        // 取消檢查點：若任務被使用者中斷（例如切換視窗、按 ESC），立即結束並拋出 CancellationError
-        if Task.isCancelled {
-          debugLogger?.log("Task cancelled before step \(step + 1)", category: "cancel")
-          onEvent(.modelThinkingFinished)
-          throw CancellationError()
-        }
+        try checkCancellation(onEvent: onEvent)
 
         step += 1
         debugLogger?.log("Step \(step) starting")
         debugLogger?.logStepStart(step: step)
         onEvent(.modelThinkingStarted)
 
-        // 取消檢查點：模型請求前確認任務仍有效
-        if Task.isCancelled {
-          onEvent(.modelThinkingFinished)
-          throw CancellationError()
-        }
+        try checkCancellation(onEvent: onEvent)
 
-        var response: ModelResponse?
+        let messagesToSend = buildMessagesToSend(turnContext: turnContext)
+        let (response, durationMs) = try await fetchModelResponseWithRetry(
+          messagesToSend: messagesToSend,
+          tools: turnContext.availableTools,
+          clock: clock,
+          onEvent: onEvent
+        )
 
-        // 構建僅於當前輪次發送給模型的訊息陣列（動態注入模式指引，不污染永久歷程）
-        var messagesToSend = messages
-        if currentTurnBanner != nil {
-          messagesToSend[userMsgIndex] = ChatMessage(
-            role: .user,
-            content: currentTurnContent,
-            attachments: messages[userMsgIndex].attachments
-          )
-        }
-
-        let modelRequestStart = clock.now
-        while true {
-          do {
-            debugLogger?.logModelRequestStarted(model: client.name)
-            response = try await client.generateResponse(
-              messages: messagesToSend, tools: availableTools)
-            consecutiveTimeouts = 0
-            break
-          } catch {
-            if error.isTimeout {
-              consecutiveTimeouts += 1
-              debugLogger?.logTimeout(
-                url: client.endpointDescription,
-                attempts: consecutiveTimeouts)
-              if consecutiveTimeouts < maxConsecutiveTimeouts {
-                onEvent(
-                  .modelRetry(
-                    attempt: consecutiveTimeouts,
-                    maxRetries: maxConsecutiveTimeouts,
-                    reason: "連線請求逾時"
-                  ))
-                debugLogger?.logRetry(
-                  attempt: consecutiveTimeouts,
-                  maxRetries: maxConsecutiveTimeouts,
-                  reason: "連線請求逾時"
-                )
-                if retryDelayNanoseconds > 0 {
-                  try? await Task.sleep(nanoseconds: retryDelayNanoseconds)
-                }
-                continue
-              } else {
-                onEvent(.modelThinkingFinished)
-                let target = client.endpointDescription
-                debugLogger?.logError(
-                  "Request timeout after \(consecutiveTimeouts) attempts: \(target)")
-                throw PerchAPIError.requestTimeout(url: target, attempts: consecutiveTimeouts)
-              }
-            } else {
-              onEvent(.modelThinkingFinished)
-              debugLogger?.logError("Model request failed: \(error.localizedDescription)")
-              throw error
-            }
-          }
-        }
-
-        // 取消檢查點：模型請求期間若任務被中斷，立即結束
-        if Task.isCancelled {
-          debugLogger?.logCancelled()
-          onEvent(.modelThinkingFinished)
-          throw CancellationError()
-        }
-
-        onEvent(.modelThinkingFinished)
-        let modelDurationMs = (clock.now - modelRequestStart).milliseconds
-        debugLogger?.logModelResponseFinished(model: client.name, durationMs: modelDurationMs)
-        guard let response else { break }
+        try checkCancellation(onEvent: onEvent)
+        debugLogger?.logModelResponseFinished(model: client.name, durationMs: durationMs)
 
         // 1. 先看 message.content 有沒有內容，有的話就輸出至畫面上
         if let content = response.content, !content.isEmpty {
@@ -308,153 +196,372 @@ public actor AgentLoop {
 
         // 2. 再看 message.tool_calls 有沒有內容，有的話就開始處理
         if let calls = response.toolCalls, !calls.isEmpty {
-          messages.append(
-            ChatMessage(
-              role: .assistant,
-              content: response.content ?? "",
-              toolCalls: calls
-            )
+          try await executeToolCalls(
+            calls,
+            assistantContent: response.content ?? "",
+            turnContext: turnContext,
+            clock: clock,
+            onEvent: onEvent
           )
-
-          for (callIndex, call) in calls.enumerated() {
-            let summary: String
-            if call.name == "read" || call.name == "view_file",
-              let p = call.arguments["path"] as? String
-            {
-              summary = ReadTool.formatPathWithLineRange(path: p, arguments: call.arguments)
-            } else if let p = call.arguments["path"] as? String {
-              summary = p
-            } else if let cmd = call.arguments["command"] as? String {
-              summary = cmd
-            } else {
-              summary = call.arguments.values.map { "\($0)" }.joined(separator: " ")
-            }
-            onEvent(.toolCallStarted(toolName: call.name, summary: summary))
-            debugLogger?.logToolCallStarted(toolName: call.name, summary: summary)
-
-            // 取消檢查點：工具執行前確認任務仍有效
-            if Task.isCancelled {
-              debugLogger?.logCancelled()
-              onEvent(.modelThinkingFinished)
-              throw CancellationError()
-            }
-
-            let start = clock.now
-            let result: ToolResult
-            let isProhibitedInReadOnly: Bool = {
-              guard isReadOnly else { return false }
-              if call.name == "write" || call.name == "edit" || call.name == "bash"
-                || call.name == "write_file"
-              {
-                return true
-              }
-              if let target = registry.tool(named: call.name) {
-                return
-                  !(target.isReadOnlySafe || target.name == "read"
-                  || target.name == "view_file")
-              }
-              return false
-            }()
-            let isLoadedInPrompt = Self.isToolLoadedInPrompt(
-              toolName: call.name, in: fullPromptText)
-
-            if isProhibitedInReadOnly {
-              result = .failure("Tool '\(call.name)' is prohibited in /ask read-only mode.")
-            } else if !isLoadedInPrompt {
-              debugLogger?.logError(
-                "Tool '\(call.name)' is prohibited because it was not loaded in prompt.")
-              result = .failure(
-                "Tool '\(call.name)' cannot be called because it was not loaded in the prompt.")
-            } else {
-              do {
-                result = try await registry.execute(
-                  toolName: call.name,
-                  arguments: call.arguments,
-                  context: context
-                )
-              } catch {
-                result = .failure("\(error)")
-              }
-            }
-
-            // 取消檢查點：工具執行期間若任務被中斷，立即結束
-            if Task.isCancelled {
-              debugLogger?.logCancelled()
-              onEvent(.modelThinkingFinished)
-              throw CancellationError()
-            }
-
-            let ms = (clock.now - start).milliseconds
-
-            debugLogger?.logToolCallFinished(
-              toolName: call.name,
-              success: result.success,
-              durationMs: ms)
-
-            let isFullRead =
-              (call.name == "read" || call.name == "view_file")
-              && ReadTool.isFullRead(arguments: call.arguments)
-
-            let isSkillRead: String? = {
-              guard call.name == "read" || call.name == "view_file",
-                let rawPath = call.arguments["path"] as? String
-              else { return nil }
-              return SkillRegistry.parseSkillName(from: rawPath)
-            }()
-
-            // 若這是該 step 的最後一個 tool call，先發送 token 使用量，
-            // 讓 CLI 端可於 tool call 結束時立即輸出 token 使用量
-            let isLastCall = callIndex == calls.indices.last
-            if isLastCall, let usage = client.latestUsage {
-              latestTurnUsage = usage
-              cumulativeUsage = cumulativeUsage + usage
-              onEvent(.usageRecorded(usage))
-            }
-
-            onEvent(
-              .toolCallFinished(
-                toolName: call.name,
-                success: result.success,
-                output: result.output,
-                durationMs: ms,
-                isFullRead: isFullRead,
-                skillName: isSkillRead
-              ))
-
-            messages.append(
-              ChatMessage(
-                role: .tool,
-                content: result.output,
-                toolCallId: call.id
-              ))
-          }
         } else {
-          let finalContent = response.content ?? ""
-          messages.append(ChatMessage(role: .assistant, content: finalContent))
-
-          // 將 token 使用資訊放在模型回覆文字下方
-          if let usage = client.latestUsage {
-            latestTurnUsage = usage
-            cumulativeUsage = cumulativeUsage + usage
-            onEvent(.usageRecorded(usage))
-          }
-
-          previousTurnMessagesCount = snapshotMessages.count
-          debugLogger?.logTaskCompleted()
-          onEvent(.taskCompleted)
-          return finalContent
+          return completeTurn(
+            content: response.content ?? "",
+            snapshotCount: snapshotMessages.count,
+            onEvent: onEvent
+          )
         }
       }
 
-      previousTurnMessagesCount = snapshotMessages.count
-      debugLogger?.logStepEnd(step: step, reason: "max steps exceeded")
-      return "Max turn steps exceeded."
+      return completeTurnWithStepLimit(snapshotCount: snapshotMessages.count, step: step)
     } catch {
-      debugLogger?.logError("\(error.localizedDescription)")
-      messages = snapshotMessages
-      lastTurnWasReadOnly = previousTurnWasReadOnly
-      previousTurnMessagesCount = nil
+      rollbackOnError(
+        snapshotMessages: snapshotMessages,
+        previousTurnWasReadOnly: previousTurnWasReadOnly,
+        error: error
+      )
       throw error
+    }
+  }
+
+  // MARK: - Turn Execution Helpers
+
+  private struct TurnContext: Sendable {
+    let prompt: String
+    let isReadOnly: Bool
+    let userMsgIndex: Int
+    let banner: String?
+    let turnContent: String
+    let fullPromptText: String
+    let availableTools: [any AgentTool]
+  }
+
+  private static func resolveTurnBanner(
+    isReadOnly: Bool,
+    previousTurnWasReadOnly: Bool,
+    prompt: String
+  ) -> String? {
+    if isReadOnly {
+      let isTodoPlanning = prompt.contains("【TODO PLANNING")
+      return isTodoPlanning
+        ? "【TODO PLANNING MODE: This turn is strictly for requirements gathering and architecture design. Tools are restricted to read, ask_question, and save_todo. DO NOT attempt to write or edit files. You MUST call save_todo once planning is complete.】\n"
+        : "【READ-ONLY ASK MODE: You cannot modify or create files in this turn. Use only read to answer.】\n"
+    } else if previousTurnWasReadOnly {
+      return
+        "【STANDARD MODE: Full read and write tools (read, write, edit, bash) are now active. You may modify files as requested.】\n"
+    }
+    return nil
+  }
+
+  private func prepareTurnContext(
+    prompt: String,
+    isReadOnly: Bool,
+    previousTurnWasReadOnly: Bool,
+    attachments: [Attachment]
+  ) -> TurnContext {
+    let userMsgIndex = messages.count
+    messages.append(ChatMessage(role: .user, content: prompt, attachments: attachments))
+
+    let banner = Self.resolveTurnBanner(
+      isReadOnly: isReadOnly,
+      previousTurnWasReadOnly: previousTurnWasReadOnly,
+      prompt: prompt
+    )
+    let turnContent = (banner ?? "") + prompt
+
+    let systemPromptText = LLMRequestHelper.buildSystemPrompt(from: messages)
+    let extraTools = registry.tools.filter {
+      !ToolRegistry.coreToolNames.contains($0.name)
+        && !ToolRegistry.defaultInteractiveToolNames.contains($0.name)
+    }
+    let extraToolsSection =
+      extraTools.isEmpty
+      ? ""
+      : "\n" + extraTools.map { "\($0.name): \($0.description)" }.joined(separator: "\n")
+
+    let fullPromptText = systemPromptText + extraToolsSection + "\n" + turnContent
+
+    let availableTools = registry.tools.filter { tool in
+      if isReadOnly {
+        if tool.name == "write" || tool.name == "edit" || tool.name == "bash"
+          || tool.name == "write_file"
+        {
+          return false
+        }
+        guard tool.isReadOnlySafe || tool.name == "read" || tool.name == "view_file" else {
+          return false
+        }
+      }
+      return Self.isToolLoadedInPrompt(toolName: tool.name, in: fullPromptText)
+    }
+
+    return TurnContext(
+      prompt: prompt,
+      isReadOnly: isReadOnly,
+      userMsgIndex: userMsgIndex,
+      banner: banner,
+      turnContent: turnContent,
+      fullPromptText: fullPromptText,
+      availableTools: availableTools
+    )
+  }
+
+  private func buildMessagesToSend(turnContext: TurnContext) -> [ChatMessage] {
+    var messagesToSend = messages
+    if turnContext.banner != nil {
+      messagesToSend[turnContext.userMsgIndex] = ChatMessage(
+        role: .user,
+        content: turnContext.turnContent,
+        attachments: messages[turnContext.userMsgIndex].attachments
+      )
+    }
+    return messagesToSend
+  }
+
+  private func fetchModelResponseWithRetry(
+    messagesToSend: [ChatMessage],
+    tools: [any AgentTool],
+    clock: ContinuousClock,
+    onEvent: @Sendable (AgentEvent) -> Void
+  ) async throws -> (response: ModelResponse, durationMs: Int) {
+    var consecutiveTimeouts = 0
+    let modelRequestStart = clock.now
+
+    while true {
+      do {
+        debugLogger?.logModelRequestStarted(model: client.name)
+        let response = try await client.generateResponse(
+          messages: messagesToSend,
+          tools: tools
+        )
+        onEvent(.modelThinkingFinished)
+        let durationMs = (clock.now - modelRequestStart).milliseconds
+        return (response, durationMs)
+      } catch {
+        if error.isTimeout {
+          consecutiveTimeouts += 1
+          debugLogger?.logTimeout(
+            url: client.endpointDescription,
+            attempts: consecutiveTimeouts
+          )
+          if consecutiveTimeouts < maxConsecutiveTimeouts {
+            onEvent(
+              .modelRetry(
+                attempt: consecutiveTimeouts,
+                maxRetries: maxConsecutiveTimeouts,
+                reason: "連線請求逾時"
+              )
+            )
+            debugLogger?.logRetry(
+              attempt: consecutiveTimeouts,
+              maxRetries: maxConsecutiveTimeouts,
+              reason: "連線請求逾時"
+            )
+            if retryDelayNanoseconds > 0 {
+              try? await Task.sleep(nanoseconds: retryDelayNanoseconds)
+            }
+            continue
+          } else {
+            onEvent(.modelThinkingFinished)
+            let target = client.endpointDescription
+            debugLogger?.logError(
+              "Request timeout after \(consecutiveTimeouts) attempts: \(target)")
+            throw PerchAPIError.requestTimeout(url: target, attempts: consecutiveTimeouts)
+          }
+        } else {
+          onEvent(.modelThinkingFinished)
+          debugLogger?.logError("Model request failed: \(error.localizedDescription)")
+          throw error
+        }
+      }
+    }
+  }
+
+  private func executeToolCalls(
+    _ calls: [ToolCall],
+    assistantContent: String,
+    turnContext: TurnContext,
+    clock: ContinuousClock,
+    onEvent: @Sendable (AgentEvent) -> Void
+  ) async throws {
+    messages.append(
+      ChatMessage(
+        role: .assistant,
+        content: assistantContent,
+        toolCalls: calls
+      )
+    )
+
+    for (index, call) in calls.enumerated() {
+      let isLastCall = (index == calls.indices.last)
+      try await executeSingleToolCall(
+        call,
+        isLastCall: isLastCall,
+        turnContext: turnContext,
+        clock: clock,
+        onEvent: onEvent
+      )
+    }
+  }
+
+  private func executeSingleToolCall(
+    _ call: ToolCall,
+    isLastCall: Bool,
+    turnContext: TurnContext,
+    clock: ContinuousClock,
+    onEvent: @Sendable (AgentEvent) -> Void
+  ) async throws {
+    let summary = formatToolSummary(for: call)
+    onEvent(.toolCallStarted(toolName: call.name, summary: summary))
+    debugLogger?.logToolCallStarted(toolName: call.name, summary: summary)
+
+    try checkCancellation(onEvent: onEvent)
+
+    let start = clock.now
+    let result: ToolResult
+    if let failureResult = validateToolCall(call, in: turnContext) {
+      result = failureResult
+    } else {
+      do {
+        result = try await registry.execute(
+          toolName: call.name,
+          arguments: call.arguments,
+          context: context
+        )
+      } catch {
+        result = .failure("\(error)")
+      }
+    }
+
+    try checkCancellation(onEvent: onEvent)
+
+    let ms = (clock.now - start).milliseconds
+    debugLogger?.logToolCallFinished(
+      toolName: call.name,
+      success: result.success,
+      durationMs: ms
+    )
+
+    let isFullRead =
+      (call.name == "read" || call.name == "view_file")
+      && ReadTool.isFullRead(arguments: call.arguments)
+
+    let isSkillRead: String? = {
+      guard call.name == "read" || call.name == "view_file",
+        let rawPath = call.arguments["path"] as? String
+      else { return nil }
+      return SkillRegistry.parseSkillName(from: rawPath)
+    }()
+
+    if isLastCall, let usage = client.latestUsage {
+      latestTurnUsage = usage
+      cumulativeUsage = cumulativeUsage + usage
+      onEvent(.usageRecorded(usage))
+    }
+
+    onEvent(
+      .toolCallFinished(
+        toolName: call.name,
+        success: result.success,
+        output: result.output,
+        durationMs: ms,
+        isFullRead: isFullRead,
+        skillName: isSkillRead
+      )
+    )
+
+    messages.append(
+      ChatMessage(
+        role: .tool,
+        content: result.output,
+        toolCallId: call.id
+      )
+    )
+  }
+
+  private func formatToolSummary(for call: ToolCall) -> String {
+    if call.name == "read" || call.name == "view_file",
+      let p = call.arguments["path"] as? String
+    {
+      return ReadTool.formatPathWithLineRange(path: p, arguments: call.arguments)
+    } else if let p = call.arguments["path"] as? String {
+      return p
+    } else if let cmd = call.arguments["command"] as? String {
+      return cmd
+    } else {
+      return call.arguments.values.map { "\($0)" }.joined(separator: " ")
+    }
+  }
+
+  private func validateToolCall(_ call: ToolCall, in turnContext: TurnContext) -> ToolResult? {
+    if turnContext.isReadOnly {
+      if call.name == "write" || call.name == "edit" || call.name == "bash"
+        || call.name == "write_file"
+      {
+        return .failure("Tool '\(call.name)' is prohibited in /ask read-only mode.")
+      }
+      if let target = registry.tool(named: call.name),
+        !(target.isReadOnlySafe || target.name == "read" || target.name == "view_file")
+      {
+        return .failure("Tool '\(call.name)' is prohibited in /ask read-only mode.")
+      }
+    }
+
+    let isLoadedInPrompt = Self.isToolLoadedInPrompt(
+      toolName: call.name, in: turnContext.fullPromptText)
+    if !isLoadedInPrompt {
+      debugLogger?.logError(
+        "Tool '\(call.name)' is prohibited because it was not loaded in prompt.")
+      return .failure(
+        "Tool '\(call.name)' cannot be called because it was not loaded in the prompt.")
+    }
+
+    return nil
+  }
+
+  private func completeTurn(
+    content: String,
+    snapshotCount: Int,
+    onEvent: @Sendable (AgentEvent) -> Void
+  ) -> String {
+    messages.append(ChatMessage(role: .assistant, content: content))
+
+    if let usage = client.latestUsage {
+      latestTurnUsage = usage
+      cumulativeUsage = cumulativeUsage + usage
+      onEvent(.usageRecorded(usage))
+    }
+
+    previousTurnMessagesCount = snapshotCount
+    debugLogger?.logTaskCompleted()
+    onEvent(.taskCompleted)
+    return content
+  }
+
+  private func completeTurnWithStepLimit(
+    snapshotCount: Int,
+    step: Int
+  ) -> String {
+    previousTurnMessagesCount = snapshotCount
+    debugLogger?.logStepEnd(step: step, reason: "max steps exceeded")
+    return "Max turn steps exceeded."
+  }
+
+  private func rollbackOnError(
+    snapshotMessages: [ChatMessage],
+    previousTurnWasReadOnly: Bool,
+    error: any Error
+  ) {
+    debugLogger?.logError("\(error.localizedDescription)")
+    messages = snapshotMessages
+    lastTurnWasReadOnly = previousTurnWasReadOnly
+    previousTurnMessagesCount = nil
+  }
+
+  private func checkCancellation(onEvent: @Sendable (AgentEvent) -> Void) throws {
+    if Task.isCancelled {
+      debugLogger?.logCancelled()
+      onEvent(.modelThinkingFinished)
+      throw CancellationError()
     }
   }
 
