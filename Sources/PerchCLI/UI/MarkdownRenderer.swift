@@ -25,12 +25,12 @@ public struct MarkdownRenderer {
       // 3. Headings
       if trimmed.hasPrefix("# ") {
         let content = String(trimmed.dropFirst(2))
-        output.append("\n" + "■ ".cyan.bold + content.bold.cyan)
+        output.append("■ ".cyan.bold + content.bold.cyan)
         continue
       }
       if trimmed.hasPrefix("## ") {
         let content = String(trimmed.dropFirst(3))
-        output.append("\n" + "◆ ".cyan + content.bold.cyan)
+        output.append("◆ ".cyan + content.bold.cyan)
         continue
       }
       if trimmed.hasPrefix("### ") {
