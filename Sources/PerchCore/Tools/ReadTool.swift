@@ -139,11 +139,7 @@ public struct ReadTool: AgentTool {
     }
 
     guard FileManager.default.fileExists(atPath: fileURL.path) else {
-      // 檔案不存在時，提供模糊比對建議
-      let matcher = FuzzyPathMatcher(workspaceURL: context.workspaceURL)
-      let suggestions = matcher.findSuggestions(for: path)
-      let suggestionMsg = matcher.formatSuggestions(suggestions, for: path)
-      return .failure(suggestionMsg)
+      return FuzzyPathMatcher.notFoundResult(for: path, workspaceURL: context.workspaceURL)
     }
 
     let fileData = try context.pathResolver.readRegularFileSafely(

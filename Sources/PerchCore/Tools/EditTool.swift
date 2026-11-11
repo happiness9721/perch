@@ -60,14 +60,12 @@ public struct EditTool: AgentTool {
     } catch let err as SecurityError {
       throw err
     } catch {
-      // 路徑解析失敗時，提供模糊比對建議
-      let matcher = FuzzyPathMatcher(workspaceURL: context.workspaceURL)
-      let suggestions = matcher.findSuggestions(for: path)
-      if !suggestions.isEmpty {
-        let suggestionMsg = matcher.formatSuggestions(suggestions, for: path)
-        return .failure("Path resolution failed: \(error.localizedDescription)\n\n\(suggestionMsg)")
-      }
-      return .failure("Path resolution failed: \(error.localizedDescription)")
+      return FuzzyPathMatcher.failureResult(
+        prefix: "Path resolution failed",
+        error: error,
+        targetPath: path,
+        workspaceURL: context.workspaceURL
+      )
     }
 
     let fileData: Data
@@ -77,11 +75,7 @@ public struct EditTool: AgentTool {
         maxBytes: maxFileBytes
       )
     } catch {
-      // 檔案不存在時，提供模糊比對建議
-      let matcher = FuzzyPathMatcher(workspaceURL: context.workspaceURL)
-      let suggestions = matcher.findSuggestions(for: path)
-      let suggestionMsg = matcher.formatSuggestions(suggestions, for: path)
-      return .failure(suggestionMsg)
+      return FuzzyPathMatcher.notFoundResult(for: path, workspaceURL: context.workspaceURL)
     }
 
     guard let text = String(data: fileData, encoding: .utf8) else {

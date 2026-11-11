@@ -1,7 +1,6 @@
 import Foundation
+import PerchCore
 import SQLite3
-
-private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
 /// 全程式共用的持久化命令歷史管理，使用 SQLite 資料庫儲存。
 /// 歷史紀錄儲存在 `~/.perch/history.sqlite3`，支援完整換行、特殊字元與跨行程並行存取。
@@ -9,18 +8,19 @@ public struct PersistentHistoryManager: Sendable {
   public static let shared = PersistentHistoryManager()
 
   public let historyURL: URL
-  private let lock = NSLock()
+  private let storage: SQLiteStorage
 
   private init() {
-    let home = FileManager.default.homeDirectoryForCurrentUser
-    let perchDir = home.appendingPathComponent(".perch")
+    let perchDir = SQLiteStorage.defaultPerchDirectory()
     self.historyURL = perchDir.appendingPathComponent("history.sqlite3")
+    self.storage = SQLiteStorage(databaseURL: self.historyURL)
     ensureTableCreated()
   }
 
   /// 僅供測試或自訂路徑使用：以指定 SQLite 檔案路徑初始化。
   public init(historyURL: URL) {
     self.historyURL = historyURL
+    self.storage = SQLiteStorage(databaseURL: historyURL)
     ensureTableCreated()
   }
 
@@ -30,21 +30,7 @@ public struct PersistentHistoryManager: Sendable {
   }
 
   private func withDatabase<T>(_ body: (OpaquePointer) throws -> T) rethrows -> T? {
-    try lock.withLock {
-      let dirPath = historyURL.deletingLastPathComponent().path
-      try? FileManager.default.createDirectory(
-        atPath: dirPath, withIntermediateDirectories: true, attributes: nil)
-
-      var db: OpaquePointer?
-      guard sqlite3_open(historyURL.path, &db) == SQLITE_OK, let db else {
-        if let db { sqlite3_close(db) }
-        return nil
-      }
-      defer { sqlite3_close(db) }
-
-      sqlite3_busy_timeout(db, 3000)
-      return try body(db)
-    }
+    try storage.withDatabase(busyTimeoutMs: 3000, body)
   }
 
   private func ensureTableCreated() {

@@ -48,21 +48,7 @@ struct InteractiveCommand: AsyncParsableCommand {
     let isDebugLog = common.tracing || (settings.enableDebugLog == true)
     let showTokens = common.tokens || (settings.showTokenUsage == true)
     let useSandboxedBash = settings.enableSandboxedBash != false
-    let defaultCandidate: String?
-    if let defaultModel = settings.defaultModel {
-      if let enabled = settings.enabledModels, !enabled.isEmpty {
-        if enabled.contains(where: { $0.caseInsensitiveCompare(defaultModel) == .orderedSame }) {
-          defaultCandidate = defaultModel
-        } else {
-          defaultCandidate = enabled.first
-        }
-      } else {
-        defaultCandidate = defaultModel
-      }
-    } else {
-      defaultCandidate = settings.enabledModels?.first
-    }
-    let activeModel = common.model ?? defaultCandidate ?? "mock-local"
+    let activeModel = settings.resolveModel(override: common.model)
     let activeReasoning = common.reasoning ?? settings.reasoningTier ?? "standard"
 
     let debugLogger = DebugLogger(workspaceURL: workspaceURL, isEnabled: isDebugLog)
@@ -163,11 +149,10 @@ struct InteractiveCommand: AsyncParsableCommand {
       mcpTools: mcpTools
     )
 
-    var systemPrompts: [String] = basePrompts
-    if let langPrompt = settings.languageInstruction {
-      systemPrompts.append(langPrompt)
-    }
-    let combinedSystemPrompt = systemPrompts.isEmpty ? nil : systemPrompts.joined(separator: "\n\n")
+    let combinedSystemPrompt = InteractiveSession.buildFullSystemPrompt(
+      basePrompts: basePrompts,
+      languageInstruction: settings.languageInstruction
+    )
 
     let skillItems = skillRegistry.skillIndices.map { index in
       PerchCommandItem(
@@ -274,26 +259,16 @@ struct InteractiveCommand: AsyncParsableCommand {
       attachments: [Attachment] = [],
       isReadOnly: Bool = false
     ) {
-      var readOnlyMode = isReadOnly
-      var turnPrompt = prompt
-      if turnPrompt.hasPrefix("/ask ") {
-        readOnlyMode = true
-        turnPrompt = String(turnPrompt.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-      } else if turnPrompt.contains("\nUser Prompt:\n/ask ") {
-        readOnlyMode = true
-        turnPrompt = turnPrompt.replacingOccurrences(
-          of: "\nUser Prompt:\n/ask ", with: "\nUser Prompt:\n")
-      } else if turnPrompt.contains("\n使用者提示：\n/ask ") {
-        readOnlyMode = true
-        turnPrompt = turnPrompt.replacingOccurrences(
-          of: "\n使用者提示：\n/ask ", with: "\n使用者提示：\n")
-      } else if turnPrompt == "/ask" {
+      let parsed = InteractiveSession.parseAskMode(prompt: prompt, isReadOnly: isReadOnly)
+      if parsed.isUsagePrompt {
         session.printSubmittedPrompt(displayPrompt ?? prompt, attachments: attachments)
         session.printAbovePrompt(
           "  Usage: /ask <question> - Ask a question about the workspace without modifying any files (read-only mode)."
         )
         return
       }
+      let readOnlyMode = parsed.isReadOnly
+      let turnPrompt = parsed.prompt
 
       session.printSubmittedPrompt(displayPrompt ?? prompt, attachments: attachments)
 

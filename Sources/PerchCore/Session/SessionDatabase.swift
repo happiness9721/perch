@@ -1,8 +1,6 @@
 import Foundation
 import SQLite3
 
-private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-
 /// 管理對話 Session 與訊息歷史紀錄的持久化 SQLite 資料庫。
 /// 儲存於 `~/.perch/sessions.sqlite3`，支援跨行程鎖定安全、依 Workspace 隔離、
 /// 訊息階層級聯刪除 (CASCADE) 以及各 Workspace 上限 50 筆的自動修剪機制。
@@ -10,42 +8,29 @@ public final class SessionDatabase: @unchecked Sendable {
   public static let shared = SessionDatabase()
 
   public let databaseURL: URL
-  private let lock = NSLock()
+  private let storage: SQLiteStorage
 
   private init() {
-    let home = FileManager.default.homeDirectoryForCurrentUser
-    let perchDir = home.appendingPathComponent(".perch")
+    let perchDir = SQLiteStorage.defaultPerchDirectory()
     self.databaseURL = perchDir.appendingPathComponent("sessions.sqlite3")
+    self.storage = SQLiteStorage(databaseURL: self.databaseURL)
     ensureTablesCreated()
   }
 
   /// 僅供測試或自訂路徑使用：以指定 SQLite 檔案路徑初始化。
   public init(databaseURL: URL) {
     self.databaseURL = databaseURL
+    self.storage = SQLiteStorage(databaseURL: databaseURL)
     ensureTablesCreated()
   }
 
   /// 正規化工作區路徑，確保符號連結或相對路徑能夠精確比對
   public static func normalizeWorkspacePath(_ path: String) -> String {
-    URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+    SQLiteStorage.normalizeWorkspacePath(path)
   }
 
   private func withDatabase<T>(_ body: (OpaquePointer) throws -> T) rethrows -> T? {
-    try lock.withLock {
-      let dirPath = databaseURL.deletingLastPathComponent().path
-      try? FileManager.default.createDirectory(
-        atPath: dirPath, withIntermediateDirectories: true, attributes: nil)
-
-      var db: OpaquePointer?
-      guard sqlite3_open(databaseURL.path, &db) == SQLITE_OK, let db else {
-        if let db { sqlite3_close(db) }
-        return nil
-      }
-      defer { sqlite3_close(db) }
-
-      sqlite3_busy_timeout(db, 5000)
-      return try body(db)
-    }
+    try storage.withDatabase(busyTimeoutMs: 5000, body)
   }
 
   private func ensureTablesCreated() {

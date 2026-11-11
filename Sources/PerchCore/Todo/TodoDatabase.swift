@@ -1,50 +1,35 @@
 import Foundation
 import SQLite3
 
-private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-
 /// 管理待辦任務 (Todo) 的持久化 SQLite 資料庫。
 /// 儲存於 `~/.perch/todos.sqlite3`，支援跨行程鎖定安全、依 Workspace 隔離。
 public final class TodoDatabase: @unchecked Sendable {
   public static let shared = TodoDatabase()
 
   public let databaseURL: URL
-  private let lock = NSLock()
+  private let storage: SQLiteStorage
 
   private init() {
-    let home = FileManager.default.homeDirectoryForCurrentUser
-    let perchDir = home.appendingPathComponent(".perch")
+    let perchDir = SQLiteStorage.defaultPerchDirectory()
     self.databaseURL = perchDir.appendingPathComponent("todos.sqlite3")
+    self.storage = SQLiteStorage(databaseURL: self.databaseURL)
     ensureTablesCreated()
   }
 
   /// 僅供測試或自訂路徑使用：以指定 SQLite 檔案路徑初始化。
   public init(databaseURL: URL) {
     self.databaseURL = databaseURL
+    self.storage = SQLiteStorage(databaseURL: databaseURL)
     ensureTablesCreated()
   }
 
   /// 正規化工作區路徑，確保符號連結或相對路徑能夠精確比對
   public static func normalizeWorkspacePath(_ path: String) -> String {
-    URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
+    SQLiteStorage.normalizeWorkspacePath(path)
   }
 
   private func withDatabase<T>(_ body: (OpaquePointer) throws -> T) rethrows -> T? {
-    try lock.withLock {
-      let dirPath = databaseURL.deletingLastPathComponent().path
-      try? FileManager.default.createDirectory(
-        atPath: dirPath, withIntermediateDirectories: true, attributes: nil)
-
-      var db: OpaquePointer?
-      guard sqlite3_open(databaseURL.path, &db) == SQLITE_OK, let db else {
-        if let db { sqlite3_close(db) }
-        return nil
-      }
-      defer { sqlite3_close(db) }
-
-      sqlite3_busy_timeout(db, 5000)
-      return try body(db)
-    }
+    try storage.withDatabase(busyTimeoutMs: 5000, body)
   }
 
   private func ensureTablesCreated() {
@@ -92,23 +77,7 @@ public final class TodoDatabase: @unchecked Sendable {
     let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
     let now = Date().timeIntervalSince1970
 
-    return try lock.withLock {
-      let dirPath = databaseURL.deletingLastPathComponent().path
-      try FileManager.default.createDirectory(
-        atPath: dirPath, withIntermediateDirectories: true, attributes: nil)
-
-      var db: OpaquePointer?
-      guard sqlite3_open(databaseURL.path, &db) == SQLITE_OK, let db else {
-        let errCode = db != nil ? sqlite3_errcode(db) : -1
-        let errMsg = db != nil ? String(cString: sqlite3_errmsg(db)) : "unknown"
-        if let db { sqlite3_close(db) }
-        throw NSError(
-          domain: "TodoDatabase", code: Int(errCode),
-          userInfo: [NSLocalizedDescriptionKey: "Failed to open sqlite database: \(errMsg)"])
-      }
-      defer { sqlite3_close(db) }
-      sqlite3_busy_timeout(db, 5000)
-
+    let saved = try withDatabase { db -> TodoRecord in
       // 先檢查是否已存在相同名稱的任務
       var existingId: String?
       var existingCreatedAt: Double = now
@@ -174,6 +143,13 @@ public final class TodoDatabase: @unchecked Sendable {
         updatedAt: now
       )
     }
+
+    guard let saved else {
+      throw NSError(
+        domain: "TodoDatabase", code: -1,
+        userInfo: [NSLocalizedDescriptionKey: "Failed to open sqlite database"])
+    }
+    return saved
   }
 
   // MARK: - Query Todo
@@ -250,12 +226,7 @@ public final class TodoDatabase: @unchecked Sendable {
     let normalized = Self.normalizeWorkspacePath(workspacePath)
     let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
 
-    return lock.withLock {
-      var db: OpaquePointer?
-      guard sqlite3_open(databaseURL.path, &db) == SQLITE_OK, let db else { return false }
-      defer { sqlite3_close(db) }
-      sqlite3_busy_timeout(db, 5000)
-
+    return withDatabase { db in
       let sql = "DELETE FROM todos WHERE workspace_path = ? AND name = ?;"
       var stmt: OpaquePointer?
       guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
@@ -266,7 +237,7 @@ public final class TodoDatabase: @unchecked Sendable {
 
       guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
       return sqlite3_changes(db) > 0
-    }
+    } ?? false
   }
 
   // MARK: - Update Todo Status
@@ -281,12 +252,7 @@ public final class TodoDatabase: @unchecked Sendable {
     let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
     let now = Date().timeIntervalSince1970
 
-    return lock.withLock {
-      var db: OpaquePointer?
-      guard sqlite3_open(databaseURL.path, &db) == SQLITE_OK, let db else { return false }
-      defer { sqlite3_close(db) }
-      sqlite3_busy_timeout(db, 5000)
-
+    return withDatabase { db in
       let sql = """
         UPDATE todos 
         SET status = ?, updated_at = ?
@@ -303,7 +269,7 @@ public final class TodoDatabase: @unchecked Sendable {
 
       guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
       return sqlite3_changes(db) > 0
-    }
+    } ?? false
   }
 
   // MARK: - Helper

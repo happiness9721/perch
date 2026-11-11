@@ -54,14 +54,12 @@ public struct WriteTool: AgentTool {
     } catch let err as SecurityError {
       throw err
     } catch {
-      // 寫入失敗時（如父目錄拼錯），提供模糊比對建議
-      let matcher = FuzzyPathMatcher(workspaceURL: context.workspaceURL)
-      let suggestions = matcher.findSuggestions(for: path)
-      if !suggestions.isEmpty {
-        let suggestionMsg = matcher.formatSuggestions(suggestions, for: path)
-        return .failure("Write failed: \(error.localizedDescription)\n\n\(suggestionMsg)")
-      }
-      return .failure("Write failed: \(error.localizedDescription)")
+      return FuzzyPathMatcher.failureResult(
+        prefix: "Write failed",
+        error: error,
+        targetPath: path,
+        workspaceURL: context.workspaceURL
+      )
     }
 
     if append {

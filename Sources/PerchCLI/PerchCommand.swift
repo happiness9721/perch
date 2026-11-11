@@ -101,21 +101,7 @@ struct RunCommand: AsyncParsableCommand {
     let showTokens = common.tokens || (settings.showTokenUsage == true)
     let showCompletionSound = settings.enableTaskCompletionSound == true
     let useSandboxedBash = settings.enableSandboxedBash != false
-    let defaultCandidate: String?
-    if let defaultModel = settings.defaultModel {
-      if let enabled = settings.enabledModels, !enabled.isEmpty {
-        if enabled.contains(where: { $0.caseInsensitiveCompare(defaultModel) == .orderedSame }) {
-          defaultCandidate = defaultModel
-        } else {
-          defaultCandidate = enabled.first
-        }
-      } else {
-        defaultCandidate = defaultModel
-      }
-    } else {
-      defaultCandidate = settings.enabledModels?.first
-    }
-    let activeModel = common.model ?? defaultCandidate ?? "mock-local"
+    let activeModel = settings.resolveModel(override: common.model)
 
     let traceLogger = TraceLogger(workspaceURL: workspaceURL, isEnabled: isTracing)
     let debugLogger = DebugLogger(workspaceURL: workspaceURL, isEnabled: isDebugLog)
@@ -153,15 +139,15 @@ struct RunCommand: AsyncParsableCommand {
     let agentsLoader = AgentsContextLoader(workspaceURL: workspaceURL)
     let agentsContext = agentsLoader.loadContext()
 
-    var systemPrompts = InteractiveSession.buildBaseSystemPrompts(
+    let basePrompts = InteractiveSession.buildBaseSystemPrompts(
       agentsContext: agentsContext,
       skillRegistry: skillRegistry,
       mcpTools: mcpTools
     )
-    if let langPrompt = settings.languageInstruction {
-      systemPrompts.append(langPrompt)
-    }
-    let combinedSystemPrompt = systemPrompts.isEmpty ? nil : systemPrompts.joined(separator: "\n\n")
+    let combinedSystemPrompt = InteractiveSession.buildFullSystemPrompt(
+      basePrompts: basePrompts,
+      languageInstruction: settings.languageInstruction
+    )
 
     let loop = AgentLoop(
       context: context,
@@ -171,12 +157,15 @@ struct RunCommand: AsyncParsableCommand {
       systemPrompt: combinedSystemPrompt
     )
 
-    var isReadOnly = false
-    var actualPrompt = promptString
-    if actualPrompt.hasPrefix("/ask ") {
-      isReadOnly = true
-      actualPrompt = String(actualPrompt.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+    let parsed = InteractiveSession.parseAskMode(prompt: promptString)
+    if parsed.isUsagePrompt {
+      print(
+        "Usage: /ask <question> - Ask a question about the workspace without modifying any files (read-only mode)."
+      )
+      return
     }
+    let isReadOnly = parsed.isReadOnly
+    let actualPrompt = parsed.prompt
 
     let maxOutputLines = settings.maxOutputLines ?? TextTruncator.displayMaxLines
 

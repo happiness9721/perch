@@ -107,6 +107,39 @@ public struct FuzzyPathMatcher {
     return msg
   }
 
+  /// 尋找相符路徑並直接格式化為找不到檔案的建議訊息
+  public func findAndFormatSuggestions(for targetPath: String) -> String {
+    let suggestions = findSuggestions(for: targetPath)
+    return formatSuggestions(suggestions, for: targetPath)
+  }
+
+  /// 建立「找不到檔案並附帶模糊建議」的 ToolResult.failure，消除工具間重複邏輯
+  public static func notFoundResult(for targetPath: String, workspaceURL: URL) -> ToolResult {
+    let matcher = FuzzyPathMatcher(workspaceURL: workspaceURL)
+    return .failure(matcher.findAndFormatSuggestions(for: targetPath))
+  }
+
+  /// 格式化包含錯誤訊息與路徑建議的完整 failure 字串
+  public func formatFailureMessage(prefix: String, error: Error, for targetPath: String) -> String {
+    let suggestions = findSuggestions(for: targetPath)
+    if !suggestions.isEmpty {
+      let suggestionMsg = formatSuggestions(suggestions, for: targetPath)
+      return "\(prefix): \(error.localizedDescription)\n\n\(suggestionMsg)"
+    }
+    return "\(prefix): \(error.localizedDescription)"
+  }
+
+  /// 建立包含模糊路徑建議的 ToolResult.failure，消除各工具間重複之建議組裝邏輯
+  public static func failureResult(
+    prefix: String,
+    error: Error,
+    targetPath: String,
+    workspaceURL: URL
+  ) -> ToolResult {
+    let matcher = FuzzyPathMatcher(workspaceURL: workspaceURL)
+    return .failure(matcher.formatFailureMessage(prefix: prefix, error: error, for: targetPath))
+  }
+
   // MARK: - Private Helpers
 
   private func collectRegularFiles(in url: URL, currentDepth: Int) -> [URL] {

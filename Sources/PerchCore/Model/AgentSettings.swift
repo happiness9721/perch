@@ -98,6 +98,25 @@ public struct AgentSettings: Sendable, Equatable {
     }
   }
 
+  /// 解析目前應啟用的模型名稱，優先順序為：命令列指定值 > defaultModel（若符合 enabledModels）> enabledModels 首項 > 預設 "mock-local"
+  public func resolveModel(override: String? = nil, fallback: String = "mock-local") -> String {
+    if let override, !override.isEmpty {
+      return override
+    }
+    if let defaultModel {
+      if let enabled = enabledModels, !enabled.isEmpty {
+        if enabled.contains(where: { $0.caseInsensitiveCompare(defaultModel) == .orderedSame }) {
+          return defaultModel
+        } else if let first = enabled.first {
+          return first
+        }
+      } else {
+        return defaultModel
+      }
+    }
+    return enabledModels?.first ?? fallback
+  }
+
   /// 依據屬性名稱或編號設定值，傳入 nil、空字串、"unset"、"none" 或 "null" 表示不設定該欄位
   public mutating func setValue(_ value: Any?, forKey key: String) {
     let lower = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

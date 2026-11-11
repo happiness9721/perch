@@ -175,6 +175,42 @@ final class InteractiveSession: @unchecked Sendable {
     return basePrompts
   }
 
+  /// 組裝包含 AGENTS.md 專案脈絡、可用技能清單、MCP 工具宣告與使用者偏好語言指示的完整系統提示詞字串。
+  static func buildFullSystemPrompt(
+    basePrompts: [String],
+    languageInstruction: String?
+  ) -> String? {
+    var systemPrompts = basePrompts
+    if let langPrompt = languageInstruction {
+      systemPrompts.append(langPrompt)
+    }
+    return systemPrompts.isEmpty ? nil : systemPrompts.joined(separator: "\n\n")
+  }
+
+  /// 解析提示詞是否包含 `/ask` 前綴或指示，回傳去除了前綴的乾淨提示詞、是否為唯讀模式，以及是否為純 `/ask` 說明請求。
+  static func parseAskMode(
+    prompt: String,
+    isReadOnly: Bool = false
+  ) -> (prompt: String, isReadOnly: Bool, isUsagePrompt: Bool) {
+    var readOnlyMode = isReadOnly
+    var turnPrompt = prompt
+    if turnPrompt.hasPrefix("/ask ") {
+      readOnlyMode = true
+      turnPrompt = String(turnPrompt.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+    } else if turnPrompt.contains("\nUser Prompt:\n/ask ") {
+      readOnlyMode = true
+      turnPrompt = turnPrompt.replacingOccurrences(
+        of: "\nUser Prompt:\n/ask ", with: "\nUser Prompt:\n")
+    } else if turnPrompt.contains("\n使用者提示：\n/ask ") {
+      readOnlyMode = true
+      turnPrompt = turnPrompt.replacingOccurrences(
+        of: "\n使用者提示：\n/ask ", with: "\n使用者提示：\n")
+    } else if turnPrompt == "/ask" {
+      return (prompt: "", isReadOnly: true, isUsagePrompt: true)
+    }
+    return (prompt: turnPrompt, isReadOnly: readOnlyMode, isUsagePrompt: false)
+  }
+
   static func printWelcomeBanner(
     workspacePath: String,
     sandboxName: String,

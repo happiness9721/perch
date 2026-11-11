@@ -29,6 +29,25 @@ struct SlashCommandContext {
   let mcpManager: MCPManager
   var mcpResolution: MCPConfigurationResolution
   var mcpStatuses: [MCPServerStatus]
+
+  /// 清除終端機畫面並重印包含工作區狀態與 MCP 資訊的歡迎橫幅（消除 /clear 與 /new 重複代碼）
+  func clearScreenAndShowWelcomeBanner() {
+    print("\u{001B}[2J\u{001B}[H", terminator: "")
+    // 重設渲染狀態，避免清除畫面後 renderPrompt 根據舊的 previousHeight 錯誤移動游標
+    session.promptState = PromptRenderState()
+    InteractiveSession.printWelcomeBanner(
+      workspacePath: session.context.workspaceURL.path,
+      sandboxName: session.context.sandboxProvider.name,
+      agentsContext: agentsContext,
+      skillCount: skillRegistry.skillIndices.count,
+      mcpStatuses: mcpStatuses,
+      untrustedWorkspaceCount: mcpResolution.untrustedWorkspaceConfigs.count,
+      language: session.settings.language,
+      padForInteractive: session.isInteractive,
+      promptState: &session.promptState
+    )
+    session.renderPrompt()
+  }
 }
 
 /// 斜線指令處理器協定 (Command Pattern / Chain of Responsibility)。
@@ -49,44 +68,12 @@ struct BangCommandHandler: SlashCommandHandler {
     input.hasPrefix("!")
   }
 
-  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
-    let session = context.session
-    let runner = context.runner
-
-    if input.hasPrefix("!!") {
-      let command = String(input.dropFirst(2)).trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !command.isEmpty else {
-        session.printAbovePrompt("  ⚠ 請在 !! 後輸入要執行的 shell 指令".yellow)
-        return .handled
-      }
-      session.printAbovePrompt("  [!! 執行指令（不帶入對話）：\(command)]".dim)
-      do {
-        let result = try await runner.registry.execute(
-          toolName: "bash",
-          arguments: ["command": command],
-          context: session.context
-        )
-        if result.success {
-          session.printAbovePrompt("  ✔ 結束代碼 0".green)
-          if !result.output.isEmpty {
-            session.printAbovePrompt(result.output)
-          }
-        } else {
-          session.printAbovePrompt("  ⚠ 執行失敗：\(result.output)".red)
-        }
-      } catch {
-        session.printAbovePrompt("  ⚠ 執行錯誤：\(error.localizedDescription)".red)
-      }
-      return .handled
-    }
-
-    // 單個 !
-    let command = String(input.dropFirst(1)).trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !command.isEmpty else {
-      session.printAbovePrompt("  ⚠ 請在 ! 後輸入要執行的 shell 指令".yellow)
-      return .handled
-    }
-    session.printAbovePrompt("  [! 執行指令並帶入對話：\(command)]".dim)
+  @discardableResult
+  private func executeBash(
+    command: String,
+    session: InteractiveSession,
+    runner: AgentRunner
+  ) async -> ToolResult? {
     do {
       let result = try await runner.registry.execute(
         toolName: "bash",
@@ -98,24 +85,48 @@ struct BangCommandHandler: SlashCommandHandler {
         if !result.output.isEmpty {
           session.printAbovePrompt(result.output)
         }
-        session.addPendingBashOutput(
-          command: command,
-          output: result.output,
-          exitCode: 0
-        )
       } else {
         session.printAbovePrompt("  ⚠ 執行失敗：\(result.output)".red)
-        session.addPendingBashOutput(
-          command: command,
-          output: result.output,
-          exitCode: 1
-        )
       }
+      return result
     } catch {
       session.printAbovePrompt("  ⚠ 執行錯誤：\(error.localizedDescription)".red)
+      return nil
+    }
+  }
+
+  func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
+    let session = context.session
+    let runner = context.runner
+
+    if input.hasPrefix("!!") {
+      let command = String(input.dropFirst(2)).trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !command.isEmpty else {
+        session.printAbovePrompt("  ⚠ 請在 !! 後輸入要執行的 shell 指令".yellow)
+        return .handled
+      }
+      session.printAbovePrompt("  [!! 執行指令（不帶入對話）：\(command)]".dim)
+      await executeBash(command: command, session: session, runner: runner)
+      return .handled
+    }
+
+    // 單個 !
+    let command = String(input.dropFirst(1)).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !command.isEmpty else {
+      session.printAbovePrompt("  ⚠ 請在 ! 後輸入要執行的 shell 指令".yellow)
+      return .handled
+    }
+    session.printAbovePrompt("  [! 執行指令並帶入對話：\(command)]".dim)
+    if let result = await executeBash(command: command, session: session, runner: runner) {
       session.addPendingBashOutput(
         command: command,
-        output: error.localizedDescription,
+        output: result.output,
+        exitCode: result.success ? 0 : 1
+      )
+    } else {
+      session.addPendingBashOutput(
+        command: command,
+        output: "Execution failed",
         exitCode: 1
       )
     }
@@ -161,22 +172,7 @@ struct ClearCommandHandler: SlashCommandHandler {
   }
 
   func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
-    let session = context.session
-    print("\u{001B}[2J\u{001B}[H", terminator: "")
-    // 重設渲染狀態，避免清除畫面後 renderPrompt 根據舊的 previousHeight 錯誤移動游標
-    session.promptState = PromptRenderState()
-    InteractiveSession.printWelcomeBanner(
-      workspacePath: session.context.workspaceURL.path,
-      sandboxName: session.context.sandboxProvider.name,
-      agentsContext: context.agentsContext,
-      skillCount: context.skillRegistry.skillIndices.count,
-      mcpStatuses: context.mcpStatuses,
-      untrustedWorkspaceCount: context.mcpResolution.untrustedWorkspaceConfigs.count,
-      language: session.settings.language,
-      padForInteractive: session.isInteractive,
-      promptState: &session.promptState
-    )
-    session.renderPrompt()
+    context.clearScreenAndShowWelcomeBanner()
     return .handled
   }
 }
@@ -188,25 +184,10 @@ struct NewSessionCommandHandler: SlashCommandHandler {
   }
 
   func handle(_ input: String, context: inout SlashCommandContext) async -> SlashCommandResult {
-    let session = context.session
-    print("\u{001B}[2J\u{001B}[H", terminator: "")
-    // 重設渲染狀態，避免清除畫面後 renderPrompt 根據舊的 previousHeight 錯誤移動游標
-    session.promptState = PromptRenderState()
     await context.runner.loop.resetConversation()
-    session.resetSessionState()
-    InteractiveSession.printWelcomeBanner(
-      workspacePath: session.context.workspaceURL.path,
-      sandboxName: session.context.sandboxProvider.name,
-      agentsContext: context.agentsContext,
-      skillCount: context.skillRegistry.skillIndices.count,
-      mcpStatuses: context.mcpStatuses,
-      untrustedWorkspaceCount: context.mcpResolution.untrustedWorkspaceConfigs.count,
-      language: session.settings.language,
-      padForInteractive: session.isInteractive,
-      promptState: &session.promptState
-    )
-    session.renderPrompt()
-    session.printAbovePrompt("  [✔ 已開啟全新對話，對話歷史已重置]".green)
+    context.session.resetSessionState()
+    context.clearScreenAndShowWelcomeBanner()
+    context.session.printAbovePrompt("  [✔ 已開啟全新對話，對話歷史已重置]".green)
     return .handled
   }
 }
@@ -379,13 +360,9 @@ struct LoginCommandHandler: SlashCommandHandler {
       let targetProvider = parsedProvider ?? "nvidia"
       do {
         let count = try await Self.performLogin(provider: targetProvider, apiKey: apiKey)
-        let successMsg = "  ✔ " + LocalizedString.format("login.success", language: lang, count)
-        session.printAbovePrompt(successMsg.green)
-        Self.updateModelMenu(session: session)
-      } catch let error as LoginError {
-        session.printAbovePrompt("  ✖ \(error.userMessage(language: lang))".red)
+        Self.handleLoginSuccess(count: count, session: session, language: lang)
       } catch {
-        session.printAbovePrompt("  ✖ \(error.localizedDescription)".red)
+        Self.handleLoginError(error, session: session, language: lang)
       }
       return .handled
     }
@@ -443,15 +420,10 @@ struct LoginCommandHandler: SlashCommandHandler {
           }
 
           let count = try await Self.performLogin(provider: provider, apiKey: trimmedKey)
-          let successMsg = "  ✔ " + LocalizedString.format("login.success", language: lang, count)
-          session.printAbovePrompt(successMsg.green)
-          Self.updateModelMenu(session: session)
-          session.renderPrompt()
-        } catch let error as LoginError {
-          session.printAbovePrompt("  ✖ \(error.userMessage(language: lang))".red)
+          Self.handleLoginSuccess(count: count, session: session, language: lang)
           session.renderPrompt()
         } catch {
-          session.printAbovePrompt("  ✖ \(error.localizedDescription)".red)
+          Self.handleLoginError(error, session: session, language: lang)
           session.renderPrompt()
         }
       }
@@ -462,6 +434,28 @@ struct LoginCommandHandler: SlashCommandHandler {
     let usageMsg = "  " + LocalizedString.localized("login.usage", language: lang)
     session.printAbovePrompt(usageMsg.yellow)
     return .handled
+  }
+
+  private static func handleLoginSuccess(
+    count: Int,
+    session: InteractiveSession,
+    language: String?
+  ) {
+    let successMsg = "  ✔ " + LocalizedString.format("login.success", language: language, count)
+    session.printAbovePrompt(successMsg.green)
+    Self.updateModelMenu(session: session)
+  }
+
+  private static func handleLoginError(
+    _ error: Error,
+    session: InteractiveSession,
+    language: String?
+  ) {
+    if let loginError = error as? LoginError {
+      session.printAbovePrompt("  ✖ \(loginError.userMessage(language: language))".red)
+    } else {
+      session.printAbovePrompt("  ✖ \(error.localizedDescription)".red)
+    }
   }
 
   // MARK: - Login Business Logic
