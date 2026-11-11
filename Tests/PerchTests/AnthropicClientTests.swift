@@ -137,12 +137,8 @@ struct AnthropicClientTests {
     let messages = [ChatMessage(role: .user, content: "Hello!")]
     let resp = try await client.generateResponse(messages: messages, tools: [])
 
-    switch resp {
-    case .message(let text):
-      #expect(text == "Hello from Claude!")
-    case .toolCalls:
-      Issue.record("Expected message, got toolCalls")
-    }
+    #expect(resp.content == "Hello from Claude!")
+    #expect(resp.toolCalls == nil)
 
     #expect(client.latestUsage?.promptTokens == 25)
     #expect(client.latestUsage?.completionTokens == 10)
@@ -239,15 +235,11 @@ struct AnthropicClientTests {
       tools: [DummyTool()]
     )
 
-    switch resp {
-    case .toolCalls(let calls):
-      #expect(calls.count == 1)
-      #expect(calls[0].id == "toolu_01ABC")
-      #expect(calls[0].name == "read")
-      #expect(calls[0].arguments["path"] as? String == "Package.swift")
-    case .message:
-      Issue.record("Expected toolCalls, got message")
-    }
+    let calls = try #require(resp.toolCalls)
+    #expect(calls.count == 1)
+    #expect(calls[0].id == "toolu_01ABC")
+    #expect(calls[0].name == "read")
+    #expect(calls[0].arguments["path"] as? String == "Package.swift")
   }
 
   @Test("✅ 正確將連續 Tool 回傳合併至單一 user role 訊息，確保角色嚴格交替")
@@ -328,12 +320,7 @@ struct AnthropicClientTests {
     ]
 
     let resp = try await client.generateResponse(messages: messages, tools: [])
-    switch resp {
-    case .message(let text):
-      #expect(text == "Both files processed.")
-    default:
-      Issue.record("Expected text message")
-    }
+    #expect(resp.content == "Both files processed.")
   }
 
   @Test("✅ 支援視覺圖片附件 (image content block)")
@@ -396,12 +383,7 @@ struct AnthropicClientTests {
     )
     let messages = [ChatMessage(role: .user, content: "Describe this image", attachments: [att])]
     let resp = try await client.generateResponse(messages: messages, tools: [])
-    switch resp {
-    case .message(let text):
-      #expect(text == "Image saw a blue button.")
-    default:
-      Issue.record("Expected text message")
-    }
+    #expect(resp.content == "Image saw a blue button.")
   }
 
   @Test("✅ HTTP 錯誤狀態碼時拋出 PerchAPIError.httpError")
@@ -445,5 +427,62 @@ struct AnthropicClientTests {
       #expect(status == 401)
       #expect(body.contains("invalid x-api-key"))
     }
+  }
+
+  @Test("✅ 正確同時解析 text 區塊與 tool_use 工具呼叫區塊")
+  func testSimultaneousTextAndToolUseResponse() async throws {
+    let testId = UUID().uuidString
+    let mockSession = createMockSession()
+
+    MockAnthropicURLProtocol.register(testId: testId) { request in
+      let respJson = """
+        {
+          "id": "msg_both",
+          "type": "message",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "讓我先為您檢查專案結構。"
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_read_1",
+              "name": "read",
+              "input": {
+                "path": "Package.swift"
+              }
+            }
+          ]
+        }
+        """
+      let response = HTTPURLResponse(
+        url: request.url!,
+        statusCode: 200,
+        httpVersion: nil,
+        headerFields: nil
+      )!
+      return (response, Data(respJson.utf8))
+    }
+    defer { MockAnthropicURLProtocol.unregister(testId: testId) }
+
+    let client = AnthropicClient(
+      modelId: "claude-3-5-sonnet-20241022",
+      baseUrl: "https://api.anthropic.com",
+      apiKey: "sk-ant-test",
+      customHeaders: ["X-Test-Id": testId],
+      session: mockSession
+    )
+
+    let resp = try await client.generateResponse(
+      messages: [ChatMessage(role: .user, content: "請檢查 Package.swift")],
+      tools: [ViewFileTool()]
+    )
+
+    #expect(resp.content == "讓我先為您檢查專案結構。")
+    let calls = try #require(resp.toolCalls)
+    #expect(calls.count == 1)
+    #expect(calls[0].name == "read")
+    #expect(calls[0].id == "toolu_read_1")
   }
 }

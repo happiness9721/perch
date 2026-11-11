@@ -166,17 +166,13 @@ struct OpenAIClientTests {
       tools: [ViewFileTool()]
     )
 
-    switch response {
-    case .toolCalls(let calls):
-      #expect(calls.count == 1)
-      let call = calls[0]
-      #expect(call.id == "call-12345")
-      #expect(call.name == "view_file")
-      #expect((call.arguments["path"] as? String) == "main.swift")
-      #expect((call.arguments["start_line"] as? Int) == 10)
-    case .message(let text):
-      Issue.record("Expected tool calls but got message: \(text)")
-    }
+    let calls = try #require(response.toolCalls)
+    #expect(calls.count == 1)
+    let call = calls[0]
+    #expect(call.id == "call-12345")
+    #expect(call.name == "view_file")
+    #expect((call.arguments["path"] as? String) == "main.swift")
+    #expect((call.arguments["start_line"] as? Int) == 10)
   }
 
   @Test("✅ 將核心身分與所有 .system 訊息合併為單一一段 role: system")
@@ -358,5 +354,66 @@ struct OpenAIClientTests {
     #expect(urlString == "data:image/png;base64,\(attachment.data.base64EncodedString())")
     let textBlock = contentArray?.first { ($0["type"] as? String) == "text" }
     #expect((textBlock?["text"] as? String) == "Describe this image")
+  }
+
+  @Test("✅ 正確同時解析 message.content 與 tool_calls 工具呼叫")
+  func testSimultaneousContentAndToolCallsResponse() async throws {
+    let testId = UUID().uuidString
+    let mockSession = createMockSession()
+
+    MockOpenAIURLProtocol.register(testId: testId) { request in
+      let respJson = """
+        {
+          "id": "chatcmpl-both-123",
+          "object": "chat.completion",
+          "created": 1677652288,
+          "choices": [{
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "正在為您查詢檔案內容...",
+              "tool_calls": [
+                {
+                  "id": "call-both-1",
+                  "type": "function",
+                  "function": {
+                    "name": "view_file",
+                    "arguments": "{\\"path\\": \\"main.swift\\", \\"start_line\\": 1}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": "tool_calls"
+          }]
+        }
+        """
+      let response = HTTPURLResponse(
+        url: request.url!,
+        statusCode: 200,
+        httpVersion: nil,
+        headerFields: nil
+      )!
+      return (response, Data(respJson.utf8))
+    }
+    defer { MockOpenAIURLProtocol.unregister(testId: testId) }
+
+    let client = OpenAIClient(
+      modelId: "gpt-4o",
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: "test-api-key",
+      customHeaders: ["X-Test-Id": testId],
+      session: mockSession
+    )
+
+    let response = try await client.generateResponse(
+      messages: [ChatMessage(role: .user, content: "Please read main.swift")],
+      tools: [ViewFileTool()]
+    )
+
+    #expect(response.content == "正在為您查詢檔案內容...")
+    let calls = try #require(response.toolCalls)
+    #expect(calls.count == 1)
+    #expect(calls[0].name == "view_file")
+    #expect(calls[0].id == "call-both-1")
   }
 }

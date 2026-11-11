@@ -16,68 +16,53 @@ struct MockLocalModelTests {
       messages: [ChatMessage(role: .user, content: "請幫我列出專案目錄")],
       tools: tools
     )
-    if case .toolCalls(let calls) = res1 {
-      #expect(calls.count == 1)
-      #expect(calls[0].name == "bash")
-      #expect(calls[0].arguments["command"] as? String == "ls -la")
-    } else {
-      Issue.record("Expected toolCalls response")
-    }
+    let calls1 = try #require(res1.toolCalls)
+    #expect(calls1.count == 1)
+    #expect(calls1[0].name == "bash")
+    #expect(calls1[0].arguments["command"] as? String == "ls -la")
 
     // 測試 view / read 意圖
     let res2 = try await model.generateResponse(
       messages: [ChatMessage(role: .user, content: "read Package.swift")],
       tools: tools
     )
-    if case .toolCalls(let calls) = res2 {
-      #expect(calls.count == 1)
-      #expect(calls[0].name == "read")
-      #expect(calls[0].arguments["path"] as? String == "Package.swift")
-    } else {
-      Issue.record("Expected toolCalls response")
-    }
+    let calls2 = try #require(res2.toolCalls)
+    #expect(calls2.count == 1)
+    #expect(calls2[0].name == "read")
+    #expect(calls2[0].arguments["path"] as? String == "Package.swift")
 
     // 測試 write 意圖
     let res3 = try await model.generateResponse(
       messages: [ChatMessage(role: .user, content: "write test.txt Hello World")],
       tools: tools
     )
-    if case .toolCalls(let calls) = res3 {
-      #expect(calls.count == 1)
-      #expect(calls[0].name == "write")
-      #expect(calls[0].arguments["path"] as? String == "test.txt")
-      #expect(calls[0].arguments["content"] as? String == "Hello World")
-    } else {
-      Issue.record("Expected toolCalls response for write")
-    }
+    let calls3 = try #require(res3.toolCalls)
+    #expect(calls3.count == 1)
+    #expect(calls3[0].name == "write")
+    #expect(calls3[0].arguments["path"] as? String == "test.txt")
+    #expect(calls3[0].arguments["content"] as? String == "Hello World")
 
     // 測試 edit 意圖
     let res4 = try await model.generateResponse(
       messages: [ChatMessage(role: .user, content: "edit test.txt old new")],
       tools: tools
     )
-    if case .toolCalls(let calls) = res4 {
-      #expect(calls.count == 1)
-      #expect(calls[0].name == "edit")
-      #expect(calls[0].arguments["path"] as? String == "test.txt")
-      #expect(calls[0].arguments["target"] as? String == "old")
-      #expect(calls[0].arguments["replacement"] as? String == "new")
-    } else {
-      Issue.record("Expected toolCalls response for edit")
-    }
+    let calls4 = try #require(res4.toolCalls)
+    #expect(calls4.count == 1)
+    #expect(calls4[0].name == "edit")
+    #expect(calls4[0].arguments["path"] as? String == "test.txt")
+    #expect(calls4[0].arguments["target"] as? String == "old")
+    #expect(calls4[0].arguments["replacement"] as? String == "new")
 
     // 測試自訂 bash 意圖
     let res5 = try await model.generateResponse(
       messages: [ChatMessage(role: .user, content: "bash git status")],
       tools: tools
     )
-    if case .toolCalls(let calls) = res5 {
-      #expect(calls.count == 1)
-      #expect(calls[0].name == "bash")
-      #expect(calls[0].arguments["command"] as? String == "git status")
-    } else {
-      Issue.record("Expected toolCalls response for bash")
-    }
+    let calls5 = try #require(res5.toolCalls)
+    #expect(calls5.count == 1)
+    #expect(calls5[0].name == "bash")
+    #expect(calls5[0].arguments["command"] as? String == "git status")
   }
 
   @Test("✅ 模擬較長時間之 Thinking 思考延遲")
@@ -94,12 +79,9 @@ struct MockLocalModelTests {
     let elapsed = clock.now - start
 
     #expect(elapsed.milliseconds >= 30)
-    if case .message(let text) = res {
-      #expect(text.contains("思考完成"))
-      #expect(text.contains("0.1") || text.contains("0.05") || text.contains("秒"))
-    } else {
-      Issue.record("Expected message response for thinking")
-    }
+    let text = try #require(res.content)
+    #expect(text.contains("思考完成"))
+    #expect(text.contains("0.1") || text.contains("0.05") || text.contains("秒"))
   }
 
   @Test("✅ 模擬透過 bash tool 執行較久之單一指令")
@@ -112,16 +94,13 @@ struct MockLocalModelTests {
       tools: tools
     )
 
-    if case .toolCalls(let calls) = res {
-      #expect(calls.count == 1)
-      let first = calls[0]
-      #expect(first.name == "bash")
-      let cmd = first.arguments["command"] as? String ?? ""
-      #expect(cmd.contains("sleep 3"))
-      #expect(cmd.contains("長時間任務"))
-    } else {
-      Issue.record("Expected toolCalls response for slow bash")
-    }
+    let calls = try #require(res.toolCalls)
+    #expect(calls.count == 1)
+    let first = calls[0]
+    #expect(first.name == "bash")
+    let cmd = first.arguments["command"] as? String ?? ""
+    #expect(cmd.contains("sleep 3"))
+    #expect(cmd.contains("長時間任務"))
   }
 
   @Test("✅ 模擬一次回傳多個 tools call 且亦執行較久")
@@ -134,16 +113,13 @@ struct MockLocalModelTests {
       tools: tools
     )
 
-    if case .toolCalls(let calls) = res {
-      #expect(calls.count == 3)
-      for (idx, call) in calls.enumerated() {
-        #expect(call.name == "bash")
-        let cmd = call.arguments["command"] as? String ?? ""
-        #expect(cmd.contains("sleep 2"))
-        #expect(cmd.contains("步驟 \(idx + 1)/3"))
-      }
-    } else {
-      Issue.record("Expected toolCalls response for multi slow")
+    let calls = try #require(res.toolCalls)
+    #expect(calls.count == 3)
+    for (idx, call) in calls.enumerated() {
+      #expect(call.name == "bash")
+      let cmd = call.arguments["command"] as? String ?? ""
+      #expect(cmd.contains("sleep 2"))
+      #expect(cmd.contains("步驟 \(idx + 1)/3"))
     }
   }
 
@@ -169,35 +145,26 @@ struct MockLocalModelTests {
       messages: [ChatMessage(role: .user, content: "help")],
       tools: tools
     )
-    if case .message(let text) = resHelp {
-      #expect(text.contains("MockLocalModel 本地測試模型功能指南"))
-      #expect(text.contains("multi slow"))
-      #expect(text.contains("slow bash"))
-    } else {
-      Issue.record("Expected help message")
-    }
+    let textHelp = try #require(resHelp.content)
+    #expect(textHelp.contains("MockLocalModel 本地測試模型功能指南"))
+    #expect(textHelp.contains("multi slow"))
+    #expect(textHelp.contains("slow bash"))
 
     // 測試空對話回傳歡迎詞與幫助字串
     let resEmpty = try await model.generateResponse(messages: [], tools: tools)
-    if case .message(let text) = resEmpty {
-      #expect(text.contains("MockLocalModel"))
-      #expect(text.contains("功能指南"))
-    } else {
-      Issue.record("Expected welcome with help")
-    }
+    let textEmpty = try #require(resEmpty.content)
+    #expect(textEmpty.contains("MockLocalModel"))
+    #expect(textEmpty.contains("功能指南"))
 
     // 測試未匹配指令回傳確認與幫助字串
     let resUnknown = try await model.generateResponse(
       messages: [ChatMessage(role: .user, content: "Hello Antigravity")],
       tools: tools
     )
-    if case .message(let text) = resUnknown {
-      #expect(text.contains("收到指令：「Hello Antigravity」"))
-      #expect(text.contains("功能指南"))
-      #expect(text.contains("think"))
-    } else {
-      Issue.record("Expected unknown command to return helpText")
-    }
+    let textUnknown = try #require(resUnknown.content)
+    #expect(textUnknown.contains("收到指令：「Hello Antigravity」"))
+    #expect(textUnknown.contains("功能指南"))
+    #expect(textUnknown.contains("think"))
   }
 
   @Test("✅ 收到 Tool 執行結果後能輸出總結文字回答")
@@ -216,12 +183,9 @@ struct MockLocalModelTests {
     ]
 
     let response = try await model.generateResponse(messages: history, tools: tools)
-    if case .message(let text) = response {
-      #expect(!text.isEmpty)
-      #expect(text.contains("Package.swift") || text.contains("已完成"))
-    } else {
-      Issue.record("Expected message response")
-    }
+    let text = try #require(response.content)
+    #expect(!text.isEmpty)
+    #expect(text.contains("Package.swift") || text.contains("已完成"))
   }
 
   // MARK: - Tracing Simulation Tests
@@ -249,12 +213,9 @@ struct MockLocalModelTests {
       tools: tools
     )
 
-    if case .toolCalls(let calls) = response {
-      #expect(calls.count == 1)
-      #expect(calls[0].name == "bash")
-    } else {
-      Issue.record("Expected bash tool call")
-    }
+    let calls = try #require(response.toolCalls)
+    #expect(calls.count == 1)
+    #expect(calls[0].name == "bash")
 
     let recorded = recorder.traces
     #expect(recorded.count == 2)
@@ -349,20 +310,15 @@ struct MockLocalModelTests {
     ]
 
     let res1 = try await model.generateResponse(messages: step1Messages, tools: tools)
-    let call1Id: String
-    if case .toolCalls(let calls) = res1 {
-      #expect(calls.count == 1)
-      let call = calls[0]
-      #expect(call.name == "ask_question")
-      #expect(call.arguments["is_multi_select"] as? Bool == false)
-      let options = call.arguments["options"] as? [String] ?? []
-      #expect(options.count >= 2)
-      #expect(options.contains { $0.contains("(Recommended)") })
-      call1Id = call.id
-    } else {
-      Issue.record("Expected ask_question tool call in step 1")
-      return
-    }
+    let calls1 = try #require(res1.toolCalls)
+    #expect(calls1.count == 1)
+    let call1 = calls1[0]
+    #expect(call1.name == "ask_question")
+    #expect(call1.arguments["is_multi_select"] as? Bool == false)
+    let options = call1.arguments["options"] as? [String] ?? []
+    #expect(options.count >= 2)
+    #expect(options.contains { $0.contains("(Recommended)") })
+    let call1Id = call1.id
 
     // Step 2: 回傳使用者單選回答
     var step2Messages = step1Messages
@@ -380,20 +336,15 @@ struct MockLocalModelTests {
       ))
 
     let res2 = try await model.generateResponse(messages: step2Messages, tools: tools)
-    let call2Id: String
-    if case .toolCalls(let calls) = res2 {
-      #expect(calls.count == 1)
-      let call = calls[0]
-      #expect(call.name == "save_todo")
-      let name = call.arguments["name"] as? String ?? ""
-      #expect(name.contains("SafePathResolver"))
-      let prompt = call.arguments["prompt"] as? String ?? ""
-      #expect(prompt.contains("方案 A"))
-      call2Id = call.id
-    } else {
-      Issue.record("Expected save_todo tool call in step 2")
-      return
-    }
+    let calls2 = try #require(res2.toolCalls)
+    #expect(calls2.count == 1)
+    let call2 = calls2[0]
+    #expect(call2.name == "save_todo")
+    let name = call2.arguments["name"] as? String ?? ""
+    #expect(name.contains("SafePathResolver"))
+    let prompt = call2.arguments["prompt"] as? String ?? ""
+    #expect(prompt.contains("方案 A"))
+    let call2Id = call2.id
 
     // Step 3: save_todo 存檔成功，模型給出總結完成回覆
     var step3Messages = step2Messages
@@ -412,12 +363,9 @@ struct MockLocalModelTests {
       ))
 
     let res3 = try await model.generateResponse(messages: step3Messages, tools: tools)
-    if case .message(let text) = res3 {
-      #expect(text.contains("SafePathResolver"))
-      #expect(text.contains("/todo run"))
-    } else {
-      Issue.record("Expected completion message in step 3")
-    }
+    let text3 = try #require(res3.content)
+    #expect(text3.contains("SafePathResolver"))
+    #expect(text3.contains("/todo run"))
   }
 
   @Test("✅ MockLocalModel 在複選情境下觸發 ask_question (is_multi_select: true) 並呼叫 save_todo 存檔")
@@ -434,19 +382,14 @@ struct MockLocalModelTests {
     ]
 
     let res1 = try await model.generateResponse(messages: step1Messages, tools: tools)
-    let call1Id: String
-    if case .toolCalls(let calls) = res1 {
-      #expect(calls.count == 1)
-      let call = calls[0]
-      #expect(call.name == "ask_question")
-      #expect(call.arguments["is_multi_select"] as? Bool == true)
-      let options = call.arguments["options"] as? [String] ?? []
-      #expect(options.count >= 2)
-      call1Id = call.id
-    } else {
-      Issue.record("Expected ask_question tool call with is_multi_select: true")
-      return
-    }
+    let calls1 = try #require(res1.toolCalls)
+    #expect(calls1.count == 1)
+    let call1 = calls1[0]
+    #expect(call1.name == "ask_question")
+    #expect(call1.arguments["is_multi_select"] as? Bool == true)
+    let options = call1.arguments["options"] as? [String] ?? []
+    #expect(options.count >= 2)
+    let call1Id = call1.id
 
     // Step 2: 回傳使用者多選勾選結果
     var step2Messages = step1Messages
@@ -464,18 +407,13 @@ struct MockLocalModelTests {
       ))
 
     let res2 = try await model.generateResponse(messages: step2Messages, tools: tools)
-    let call2Id: String
-    if case .toolCalls(let calls) = res2 {
-      #expect(calls.count == 1)
-      let call = calls[0]
-      #expect(call.name == "save_todo")
-      let name = call.arguments["name"] as? String ?? ""
-      #expect(name.contains("測試複選"))
-      call2Id = call.id
-    } else {
-      Issue.record("Expected save_todo tool call")
-      return
-    }
+    let calls2 = try #require(res2.toolCalls)
+    #expect(calls2.count == 1)
+    let call2 = calls2[0]
+    #expect(call2.name == "save_todo")
+    let name = call2.arguments["name"] as? String ?? ""
+    #expect(name.contains("測試複選"))
+    let call2Id = call2.id
 
     // Step 3: 回傳存檔結果
     var step3Messages = step2Messages
@@ -493,12 +431,9 @@ struct MockLocalModelTests {
       ))
 
     let res3 = try await model.generateResponse(messages: step3Messages, tools: tools)
-    if case .message(let text) = res3 {
-      #expect(text.contains("測試複選"))
-      #expect(text.contains("/todo run"))
-    } else {
-      Issue.record("Expected completion message")
-    }
+    let text3 = try #require(res3.content)
+    #expect(text3.contains("測試複選"))
+    #expect(text3.contains("/todo run"))
   }
 
   @Test("✅ MockLocalModel 支援單選與複選組合情境（先單選決策後複選模組）")
@@ -511,10 +446,8 @@ struct MockLocalModelTests {
       ChatMessage(role: .user, content: "/todo 測試單選與複選完整架構規劃")
     ]
     let res1 = try await model.generateResponse(messages: step1Messages, tools: tools)
-    guard case .toolCalls(let calls1) = res1, let c1 = calls1.first else {
-      Issue.record("Expected first call")
-      return
-    }
+    let calls1 = try #require(res1.toolCalls)
+    let c1 = try #require(calls1.first)
     #expect(c1.arguments["is_multi_select"] as? Bool == false)
 
     // Round 2: 複選題
@@ -524,10 +457,8 @@ struct MockLocalModelTests {
       ChatMessage(role: .tool, content: "User selected: 方案 A", toolCallId: c1.id))
 
     let res2 = try await model.generateResponse(messages: step2Messages, tools: tools)
-    guard case .toolCalls(let calls2) = res2, let c2 = calls2.first else {
-      Issue.record("Expected second call")
-      return
-    }
+    let calls2 = try #require(res2.toolCalls)
+    let c2 = try #require(calls2.first)
     #expect(c2.arguments["is_multi_select"] as? Bool == true)
 
     // Round 3: save_todo 存檔
@@ -537,10 +468,8 @@ struct MockLocalModelTests {
       ChatMessage(role: .tool, content: "User selected: 模組 1, 模組 2", toolCallId: c2.id))
 
     let res3 = try await model.generateResponse(messages: step3Messages, tools: tools)
-    guard case .toolCalls(let calls3) = res3, let c3 = calls3.first else {
-      Issue.record("Expected save_todo call")
-      return
-    }
+    let calls3 = try #require(res3.toolCalls)
+    let c3 = try #require(calls3.first)
     #expect(c3.name == "save_todo")
   }
 

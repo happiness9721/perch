@@ -70,7 +70,7 @@ public struct AgentEventRenderer: Sendable {
 
     case .assistantMessage(let message):
       let rendered = MarkdownRenderer.render(message)
-      output("\n" + rendered)
+      output("\n" + rendered + "\n")
 
     case .modelRetry(let attempt, let maxRetries, let reason):
       output("  [Perch] \(reason), retrying (\(attempt)/\(maxRetries))...".yellow)

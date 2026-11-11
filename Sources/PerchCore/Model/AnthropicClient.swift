@@ -227,11 +227,11 @@ public struct AnthropicClient: LLMClient {
       }
     }
 
-    if !toolCalls.isEmpty {
-      return .toolCalls(toolCalls)
-    }
-
-    return .message(textPieces.joined())
+    let textContent = textPieces.isEmpty ? nil : textPieces.joined()
+    return ModelResponse(
+      content: textContent,
+      toolCalls: toolCalls.isEmpty ? nil : toolCalls
+    )
   }
 
   /// 將使用者訊息或工具結果加入序列化訊息列表，若前一條亦為 user 訊息則將內容合併，

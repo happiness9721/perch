@@ -140,12 +140,8 @@ struct GeminiClientTests {
     let messages = [ChatMessage(role: .user, content: "Hello!")]
     let resp = try await client.generateResponse(messages: messages, tools: [])
 
-    switch resp {
-    case .message(let text):
-      #expect(text == "Hello from Gemini!")
-    case .toolCalls:
-      Issue.record("Expected message, got toolCalls")
-    }
+    #expect(resp.content == "Hello from Gemini!")
+    #expect(resp.toolCalls == nil)
 
     #expect(client.latestUsage?.promptTokens == 15)
     #expect(client.latestUsage?.completionTokens == 8)
@@ -239,14 +235,10 @@ struct GeminiClientTests {
       tools: [DummyTool()]
     )
 
-    switch resp {
-    case .toolCalls(let calls):
-      #expect(calls.count == 1)
-      #expect(calls[0].name == "read")
-      #expect(calls[0].arguments["path"] as? String == "Package.swift")
-    case .message:
-      Issue.record("Expected toolCalls, got message")
-    }
+    let calls = try #require(resp.toolCalls)
+    #expect(calls.count == 1)
+    #expect(calls[0].name == "read")
+    #expect(calls[0].arguments["path"] as? String == "Package.swift")
   }
 
   @Test("✅ 正確將 Tool 執行結果格式化為 functionResponse 且角色交替合規")
@@ -325,12 +317,7 @@ struct GeminiClientTests {
     ]
 
     let resp = try await client.generateResponse(messages: messages, tools: [])
-    switch resp {
-    case .message(let text):
-      #expect(text == "File read successfully.")
-    default:
-      Issue.record("Expected text message")
-    }
+    #expect(resp.content == "File read successfully.")
   }
 
   @Test("✅ 支援視覺圖片附件 (inlineData part)")
@@ -395,12 +382,7 @@ struct GeminiClientTests {
     )
     let messages = [ChatMessage(role: .user, content: "Analyze diagram", attachments: [att])]
     let resp = try await client.generateResponse(messages: messages, tools: [])
-    switch resp {
-    case .message(let text):
-      #expect(text == "The image shows a diagram.")
-    default:
-      Issue.record("Expected text message")
-    }
+    #expect(resp.content == "The image shows a diagram.")
   }
 
   @Test("✅ HTTP 錯誤狀態碼時拋出 PerchAPIError.httpError")
@@ -444,5 +426,65 @@ struct GeminiClientTests {
       #expect(status == 403)
       #expect(body.contains("PERMISSION_DENIED"))
     }
+  }
+
+  @Test("✅ 正確同時解析 text 零件與 functionCall 工具呼叫零件")
+  func testSimultaneousTextAndFunctionCallResponse() async throws {
+    let testId = UUID().uuidString
+    let mockSession = createMockSession()
+
+    MockGeminiURLProtocol.register(testId: testId) { request in
+      let respJson = """
+        {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "text": "即將讀取檔案設定。"
+                  },
+                  {
+                    "functionCall": {
+                      "name": "read",
+                      "args": {
+                        "path": "Package.swift"
+                      }
+                    }
+                  }
+                ],
+                "role": "model"
+              }
+            }
+          ]
+        }
+        """
+      let response = HTTPURLResponse(
+        url: request.url!,
+        statusCode: 200,
+        httpVersion: nil,
+        headerFields: nil
+      )!
+      return (response, Data(respJson.utf8))
+    }
+    defer { MockGeminiURLProtocol.unregister(testId: testId) }
+
+    let client = GeminiClient(
+      modelId: "gemini-2.0-flash",
+      baseUrl: "https://generativelanguage.googleapis.com",
+      apiKey: "AIza-test-key",
+      customHeaders: ["X-Test-Id": testId],
+      session: mockSession
+    )
+
+    let resp = try await client.generateResponse(
+      messages: [ChatMessage(role: .user, content: "請檢查 Package.swift")],
+      tools: [ViewFileTool()]
+    )
+
+    #expect(resp.content == "即將讀取檔案設定。")
+    let calls = try #require(resp.toolCalls)
+    #expect(calls.count == 1)
+    #expect(calls[0].name == "read")
+    #expect(calls[0].arguments["path"] as? String == "Package.swift")
   }
 }

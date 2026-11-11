@@ -154,11 +154,13 @@ public struct MockLocalModel: LLMClient {
       "role": "assistant"
     ]
     let finishReason: String
-    switch response {
-    case .message(let text):
+    if let text = response.content {
       messageDict["content"] = text
-      finishReason = "stop"
-    case .toolCalls(let calls):
+    } else {
+      messageDict["content"] = NSNull()
+    }
+
+    if let calls = response.toolCalls, !calls.isEmpty {
       var callsPayload: [[String: Any]] = []
       for call in calls {
         let argsData =
@@ -175,8 +177,9 @@ public struct MockLocalModel: LLMClient {
         ])
       }
       messageDict["tool_calls"] = callsPayload
-      messageDict["content"] = NSNull()
       finishReason = "tool_calls"
+    } else {
+      finishReason = "stop"
     }
 
     let responseBody: [String: Any] = [

@@ -300,27 +300,21 @@ public actor AgentLoop {
         debugLogger?.logModelResponseFinished(model: client.name, durationMs: modelDurationMs)
         guard let response else { break }
 
-        switch response {
-        case .message(let text):
-          messages.append(ChatMessage(role: .assistant, content: text))
-          // 標記接下來的 token 訊息應緊接在模型回覆文字下方
+        // 1. 先看 message.content 有沒有內容，有的話就輸出至畫面上
+        if let content = response.content, !content.isEmpty {
           onEvent(.assistantMessagePendingTokens)
-          onEvent(.assistantMessage(text))
+          onEvent(.assistantMessage(content))
+        }
 
-          // 將 token 使用資訊放在模型回覆文字下方
-          if let usage = client.latestUsage {
-            latestTurnUsage = usage
-            cumulativeUsage = cumulativeUsage + usage
-            onEvent(.usageRecorded(usage))
-          }
-
-          previousTurnMessagesCount = snapshotMessages.count
-          debugLogger?.logTaskCompleted()
-          onEvent(.taskCompleted)
-          return text
-
-        case .toolCalls(let calls):
-          messages.append(ChatMessage(role: .assistant, content: "", toolCalls: calls))
+        // 2. 再看 message.tool_calls 有沒有內容，有的話就開始處理
+        if let calls = response.toolCalls, !calls.isEmpty {
+          messages.append(
+            ChatMessage(
+              role: .assistant,
+              content: response.content ?? "",
+              toolCalls: calls
+            )
+          )
 
           for (callIndex, call) in calls.enumerated() {
             let summary: String
@@ -434,6 +428,21 @@ public actor AgentLoop {
                 toolCallId: call.id
               ))
           }
+        } else {
+          let finalContent = response.content ?? ""
+          messages.append(ChatMessage(role: .assistant, content: finalContent))
+
+          // 將 token 使用資訊放在模型回覆文字下方
+          if let usage = client.latestUsage {
+            latestTurnUsage = usage
+            cumulativeUsage = cumulativeUsage + usage
+            onEvent(.usageRecorded(usage))
+          }
+
+          previousTurnMessagesCount = snapshotMessages.count
+          debugLogger?.logTaskCompleted()
+          onEvent(.taskCompleted)
+          return finalContent
         }
       }
 
@@ -536,14 +545,12 @@ public actor AgentLoop {
         messages: [ChatMessage(role: .user, content: summaryPrompt)],
         tools: []
       )
-      switch response {
-      case .message(let text):
+      if let text = response.content {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         debugLogger?.log("summarizeConversation completed, length: \(trimmed.count)")
         return trimmed.isEmpty ? nil : trimmed
-      case .toolCalls:
-        return nil
       }
+      return nil
     } catch {
       debugLogger?.log(
         "summarizeConversation failed with error: \(error.localizedDescription)",

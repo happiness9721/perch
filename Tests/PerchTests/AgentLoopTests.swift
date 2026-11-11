@@ -292,4 +292,75 @@ struct AgentLoopTests {
     #expect(box.skillName == "git-commit")
     #expect(box.success == true)
   }
+
+  @Test("✅ 當模型同時回傳 message.content 與 tool_calls 時：先輸出 content 再處理 tool_calls")
+  func testSimultaneousContentAndToolCallsExecutionOrder() async throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    let testFile = context.workspaceURL.appendingPathComponent("sample.txt")
+    try "sample content".write(to: testFile, atomically: true, encoding: .utf8)
+
+    struct DualResponseModel: LLMClient {
+      let name = "dual-response-model"
+      let contextWindow = 4096
+      var latestUsage: TokenUsage? = nil
+
+      func generateResponse(messages: [ChatMessage], tools: [any AgentTool]) async throws
+        -> ModelResponse
+      {
+        if messages.last?.role == .tool {
+          return .message("全部處理完畢！")
+        }
+        return ModelResponse(
+          content: "正在為您讀取檔案 sample.txt...",
+          toolCalls: [
+            ToolCall(name: "read", arguments: ["path": "sample.txt"])
+          ]
+        )
+      }
+    }
+
+    let registry = ToolRegistry.createDefault()
+    let loop = AgentLoop(context: context, registry: registry, client: DualResponseModel())
+
+    final class OrderCollector: @unchecked Sendable {
+      var eventOrder: [String] = []
+      let lock = NSLock()
+      func add(_ item: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        eventOrder.append(item)
+      }
+    }
+
+    let collector = OrderCollector()
+    let finalAnswer = try await loop.runTurn(prompt: "read sample.txt") { event in
+      switch event {
+      case .assistantMessage(let msg):
+        collector.add("msg: \(msg)")
+      case .toolCallStarted(let name, _):
+        collector.add("toolStart: \(name)")
+      case .toolCallFinished(let name, _, _, _, _, _):
+        collector.add("toolFinish: \(name)")
+      default:
+        break
+      }
+    }
+
+    #expect(finalAnswer == "全部處理完畢！")
+
+    // 驗證步驟 1 先輸出 content，步驟 2 再開始處理 tool_calls
+    #expect(collector.eventOrder.count >= 4)
+    #expect(collector.eventOrder[0] == "msg: 正在為您讀取檔案 sample.txt...")
+    #expect(collector.eventOrder[1] == "toolStart: read")
+    #expect(collector.eventOrder[2] == "toolFinish: read")
+    #expect(collector.eventOrder[3] == "msg: 全部處理完畢！")
+
+    // 驗證存入 messages 中的 assistant 訊息包含正確的 content 與 toolCalls
+    let assistantMsg = await loop.messages.first { $0.role == .assistant && $0.toolCalls != nil }
+    let foundMsg = try #require(assistantMsg)
+    #expect(foundMsg.content == "正在為您讀取檔案 sample.txt...")
+    #expect(foundMsg.toolCalls?.count == 1)
+  }
 }

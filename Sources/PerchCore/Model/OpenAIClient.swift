@@ -202,8 +202,8 @@ public struct OpenAIClient: LLMClient {
       usageBox.usage = tokenUsage
     }
 
+    var parsedCalls: [ToolCall] = []
     if let toolCalls = message["tool_calls"] as? [[String: Any]], !toolCalls.isEmpty {
-      var parsedCalls: [ToolCall] = []
       for call in toolCalls {
         guard let id = call["id"] as? String,
           let function = call["function"] as? [String: Any],
@@ -216,13 +216,13 @@ public struct OpenAIClient: LLMClient {
           (try? JSONSerialization.jsonObject(with: Data(argsStr.utf8))) as? [String: Any] ?? [:]
         parsedCalls.append(ToolCall(id: id, name: name, arguments: argsObj))
       }
-      if !parsedCalls.isEmpty {
-        return .toolCalls(parsedCalls)
-      }
     }
 
-    let content = (message["content"] as? String) ?? ""
-    return .message(content)
+    let content = message["content"] as? String
+    return ModelResponse(
+      content: content,
+      toolCalls: parsedCalls.isEmpty ? nil : parsedCalls
+    )
   }
 }
 

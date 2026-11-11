@@ -233,11 +233,11 @@ public struct GeminiClient: LLMClient {
       }
     }
 
-    if !toolCalls.isEmpty {
-      return .toolCalls(toolCalls)
-    }
-
-    return .message(textPieces.joined())
+    let textContent = textPieces.isEmpty ? nil : textPieces.joined()
+    return ModelResponse(
+      content: textContent,
+      toolCalls: toolCalls.isEmpty ? nil : toolCalls
+    )
   }
 
   /// 將零件追加或合併至相同角色的訊息中，確保符合 Gemini 嚴格要求角色 (user / model) 交替出現之規範。
