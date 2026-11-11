@@ -180,71 +180,21 @@ struct RunCommand: AsyncParsableCommand {
 
     let maxOutputLines = settings.maxOutputLines ?? TextTruncator.displayMaxLines
 
+    let renderer = AgentEventRenderer(
+      output: { print($0) },
+      isTokensEnabled: showTokens,
+      maxOutputLines: maxOutputLines,
+      playCompletionSound: showCompletionSound
+    )
+
     do {
       _ = try await loop.runTurn(prompt: actualPrompt, isReadOnly: isReadOnly) { event in
-        handleAgentEvent(
-          event,
-          isTokensEnabled: showTokens,
-          playCompletionSound: showCompletionSound,
-          maxOutputLines: maxOutputLines
-        )
+        renderer.render(event)
       }
     } catch {
       let friendly = FriendlyErrorFormatter.format(error)
       PerchTheme.printError(friendly)
     }
     await mcpManager.shutdownAll()
-  }
-}
-
-private func handleAgentEvent(
-  _ event: AgentEvent,
-  isTokensEnabled: Bool = false,
-  playCompletionSound: Bool = false,
-  maxOutputLines: Int = TextTruncator.displayMaxLines
-) {
-  switch event {
-  case .modelThinkingStarted, .modelThinkingFinished, .assistantMessagePendingTokens:
-    break
-
-  case .usageRecorded(let usage):
-    if isTokensEnabled {
-      let cols = TerminalWindow.size().cols
-      print(PerchTheme.tokenSummaryString(usage, maxCols: cols))
-    }
-
-  case .toolCallStarted(let name, let summary):
-    PerchTheme.printToolInvocation(name: name, argumentSummary: summary)
-
-  case .toolCallFinished(
-    let name, let success, let output, _, let isFullRead, let skillName):
-    if let skillName, success {
-      print(PerchTheme.skillLoadedString(name: skillName))
-    } else if (name == "read" || name == "view_file") && isFullRead && success {
-      // 完整讀取成功時不顯示冗餘訊息，精簡化版面
-    } else {
-      let displayOutput = name == "edit" ? PerchTheme.formatEditOutput(output) : output
-      let displayedOutput = TextTruncator.truncateForDisplay(
-        displayOutput, maxLines: maxOutputLines)
-      if !displayedOutput.isEmpty {
-        print(displayedOutput)
-      }
-    }
-
-    if !success {
-      PerchTheme.printError("Blocked or failed")
-    }
-
-  case .assistantMessage(let message):
-    let rendered = MarkdownRenderer.render(message)
-    print("\n" + rendered)
-
-  case .modelRetry(let attempt, let maxRetries, let reason):
-    print("  [Perch] \(reason), retrying (\(attempt)/\(maxRetries))...".yellow)
-
-  case .taskCompleted:
-    if playCompletionSound {
-      SoundPlayer.play()
-    }
   }
 }

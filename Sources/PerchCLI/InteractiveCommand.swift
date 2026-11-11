@@ -268,37 +268,6 @@ struct InteractiveCommand: AsyncParsableCommand {
       onTick: onTickHandler
     )
 
-    // 開啟全新 Session 執行 Todo 任務（同 /new：清螢幕、歡迎 banner、重設對話）
-    // 由 /todo run 指令與 Todo List TUI 共用，確保行為完全一致
-    func runTodoTask(taskName: String, prompt: String) async {
-      session.closeTodoListScreen()
-
-      // 開啟全新 Session 執行任務（同 /new 般清空舊歷程並重設 Session）
-      await runner.loop.resetConversation()
-      session.resetSessionState()
-
-      // 清空螢幕並顯示歡迎橫幅，與 /new 體驗一致
-      print("\u{001B}[2J\u{001B}[H", terminator: "")
-      session.promptState = PromptRenderState()
-      InteractiveSession.printWelcomeBanner(
-        workspacePath: session.context.workspaceURL.path,
-        sandboxName: session.context.sandboxProvider.name,
-        agentsContext: agentsContext,
-        skillCount: skillRegistry.skillIndices.count,
-        mcpStatuses: mcpStatuses,
-        untrustedWorkspaceCount: mcpResolution.untrustedWorkspaceConfigs.count,
-        language: session.settings.language,
-        padForInteractive: session.isInteractive,
-        promptState: &session.promptState
-      )
-      session.renderPrompt()
-
-      let startedMsg = LocalizedString.format(
-        "todo.run.started", language: session.settings.language, taskName)
-      session.printAbovePrompt(startedMsg.trimmingCharacters(in: .newlines).green)
-      executeTurn(prompt: prompt, displayPrompt: "/todo run \(taskName)", isReadOnly: false)
-    }
-
     @Sendable func executeTurn(
       prompt: String,
       displayPrompt: String? = nil,
@@ -352,6 +321,14 @@ struct InteractiveCommand: AsyncParsableCommand {
       )
       runner.currentTurnTask = Task {
         do {
+          let maxOutputLines = session.settings.maxOutputLines ?? TextTruncator.displayMaxLines
+          let renderer = AgentEventRenderer(
+            output: { session.printAbovePrompt($0) },
+            isTokensEnabled: session.isTokensEnabled,
+            maxOutputLines: maxOutputLines,
+            playCompletionSound: session.settings.enableTaskCompletionSound == true
+          )
+
           _ = try await runner.loop.runTurn(
             prompt: activePrompt, isReadOnly: activeReadOnlyMode,
             attachments: attachments
@@ -380,14 +357,12 @@ struct InteractiveCommand: AsyncParsableCommand {
                 }
               }
 
-            case .toolCallStarted(let name, let summary):
+            case .toolCallStarted(let name, _):
               spinner.updateMessage("Running \(name)...")
-              let s = PerchTheme.toolInvocationString(name: name, argumentSummary: summary)
-              session.printAbovePrompt(s)
+              renderer.render(event)
 
-            case .toolCallFinished(
-              let name, let success, let output, let durationMs, let isFullRead, let skillName):
-              session.recordToolOutput(name: name, fullOutput: output, durationMs: durationMs)
+            case .toolCallFinished(let name, _, let toolOutput, let durationMs, _, _):
+              session.recordToolOutput(name: name, fullOutput: toolOutput, durationMs: durationMs)
 
               // 若此前有暫存的 token 使用量（非 assistant 訊息後的即時 token），輸出 token 使用量
               if session.isTokensEnabled, let pending = session.pendingTokenUsage {
@@ -397,34 +372,16 @@ struct InteractiveCommand: AsyncParsableCommand {
                   PerchTheme.tokenSummaryString(pending, maxCols: cols))
               }
 
-              if let skillName, success {
-                let skillNotice = PerchTheme.skillLoadedString(name: skillName)
-                session.printAbovePrompt(skillNotice)
-              } else if (name == "read" || name == "view_file") && isFullRead && success {
-                // 完整讀取成功時不顯示冗餘訊息，精簡化版面
-              } else {
-                let displayOutput = name == "edit" ? PerchTheme.formatEditOutput(output) : output
-                let maxLines = session.settings.maxOutputLines ?? TextTruncator.displayMaxLines
-                let displayedOutput = TextTruncator.truncateForDisplay(
-                  displayOutput, maxLines: maxLines)
-                if !displayedOutput.isEmpty {
-                  session.printAbovePrompt(displayedOutput)
-                }
-              }
-
-              if !success {
-                session.printAbovePrompt(PerchTheme.errorString("Blocked or failed"))
-              }
+              renderer.render(event)
               spinner.updateMessage("Thinking...")
 
             case .assistantMessagePendingTokens:
               session.pendingAssistantMessage = true
 
-            case .assistantMessage(let message):
+            case .assistantMessage:
               spinner.stop()
               session.executionStatus = nil
-              let rendered = MarkdownRenderer.render(message)
-              session.printAbovePrompt("\n" + rendered)
+              renderer.render(event)
 
             case .modelRetry(let attempt, let maxRetries, let reason):
               session.traceLogger.logRetry(
@@ -433,12 +390,11 @@ struct InteractiveCommand: AsyncParsableCommand {
                 maxRetries: maxRetries,
                 reason: reason
               )
+              // 互動模式原僅記錄 trace 與更新 spinner，不印出重試訊息，維持原有行為
               spinner.updateMessage("\(reason), retrying (\(attempt)/\(maxRetries))...")
 
             case .taskCompleted:
-              if session.settings.enableTaskCompletionSound == true {
-                SoundPlayer.play()
-              }
+              renderer.render(event)
             }
           }
           session.clearFailedRequest()
@@ -622,8 +578,28 @@ struct InteractiveCommand: AsyncParsableCommand {
               "todo.viewPrompt.header", language: session.language, name)
             session.printAbovePrompt("\(header)\n\(prompt)".white)
             session.renderTodoListScreen()
-          case .runTask(let name, let prompt):
-            await runTodoTask(taskName: name, prompt: prompt)
+          case .runTask(let name, _):
+            session.closeTodoListScreen()
+            let dispatchResult = await SlashCommandDispatcher.dispatch(
+              "/todo run \(name)",
+              session: session,
+              runner: runner,
+              workspaceURL: workspaceURL,
+              skillRegistry: skillRegistry,
+              agentsContext: agentsContext,
+              basePrompts: basePrompts,
+              mcpManager: mcpManager,
+              mcpResolution: &mcpResolution,
+              mcpStatuses: &mcpStatuses
+            )
+            if case .executePrompt(let prompt, let displayPrompt, let isReadOnly, let attachments) =
+              dispatchResult
+            {
+              session.clearPendingBashOutputs()
+              executeTurn(
+                prompt: prompt, displayPrompt: displayPrompt, attachments: attachments,
+                isReadOnly: isReadOnly)
+            }
           case .dismiss:
             session.closeTodoListScreen()
           }
@@ -925,9 +901,6 @@ struct InteractiveCommand: AsyncParsableCommand {
               prompt: prompt, displayPrompt: displayPrompt, attachments: attachments,
               isReadOnly: isReadOnly)
             continue
-          case .runTodoTask(let taskName, let prompt):
-            await runTodoTask(taskName: taskName, prompt: prompt)
-            continue
           }
 
           // 檢查模型視覺能力：若有圖片附件但模型不支援視覺，提示圖片被略過
@@ -981,9 +954,6 @@ struct InteractiveCommand: AsyncParsableCommand {
             prompt: prompt, displayPrompt: displayPrompt, attachments: attachments,
             isReadOnly: isReadOnly)
           await runner.currentTurnTask?.value
-          continue
-        case .runTodoTask(let taskName, let prompt):
-          await runTodoTask(taskName: taskName, prompt: prompt)
           continue
         }
 

@@ -95,20 +95,21 @@ Granting unrestricted local machine permissions to autonomous agents is a critic
 ```
 Sources/
 ├── PerchCLI/                 # CLI Executable Target (binary: perch)
+│   ├── Core/                 # Shared CLI rendering & orchestration helpers (AgentEventRenderer)
 │   ├── UI/                   # Terminal styling, ANSI formatting, and interactive TUI screens
 │   └── *.swift               # CLI entrypoint, REPL session state, and slash command dispatcher
 └── PerchCore/                # Core domain logic and tool library
-    ├── Core/                 # AgentTool protocol, ToolRegistry, ToolContext, SoundPlayer
-    ├── Model/                # LLM clients (OpenAI, Anthropic, Gemini, Mock), settings, attachments
     ├── Agent/                # AgentLoop (turn execution, timeout retry, read-only enforcement)
+    ├── Core/                 # AgentTool protocol, ToolRegistry, ToolContext, SoundPlayer
     ├── MCP/                  # JSON-RPC 2.0 MCP client, stdio transport, trust store
-    ├── Skills/               # Skill index scanner, YAML parser, AGENTS.md context loader
-    ├── Session/              # SQLite-backed conversation session database & persistence
-    ├── Todo/                 # SQLite-backed task planning & clarification todo database
-    ├── Tracing/              # Structured JSONL trace logger, debug logger, HTML trace viewer
+    ├── Model/                # LLM clients (OpenAI, Anthropic, Gemini, Mock), settings, attachments
+    ├── Resources/            # Localized .lproj/Localizable.strings resources
     ├── Safety/               # OS sandbox providers (Seatbelt, Bubblewrap), SafePathResolver
+    ├── Session/              # SQLite-backed conversation session database & persistence
+    ├── Skills/               # Skill index scanner, YAML parser, AGENTS.md context loader
+    ├── Todo/                 # SQLite-backed task planning & clarification todo database
     ├── Tools/                # Core tool implementations (ReadTool, WriteTool, EditTool, BashTool)
-    └── Resources/            # Localized .lproj/Localizable.strings resources
+    └── Tracing/              # Structured JSONL trace logger, debug logger, HTML trace viewer
 ```
 
 ### Core Tool Interface
