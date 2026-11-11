@@ -778,7 +778,7 @@ struct TracingCommandHandler: SlashCommandHandler {
       do {
         let renderer = TraceViewRenderer(workspaceURL: session.context.workspaceURL)
         let htmlURL = try renderer.renderHTML()
-        session.printAbovePrompt("✔ 已產生追蹤 HTML 檢視：\(htmlURL.path.bold.cyan)".green)
+        session.printAbovePrompt("✔ 已產生追蹤 HTML 檢視：\(htmlURL.path.bold.blue)".green)
       } catch TraceViewRendererError.logsDirectoryMissing {
         session.printAbovePrompt(
           "✖ 找不到追蹤日誌目錄（\(session.traceLogger.logsDirectoryURL.path)）。請先開啟 tracing 並執行至少一輪對話。"
@@ -798,8 +798,8 @@ struct TracingCommandHandler: SlashCommandHandler {
       let traceText = """
           Tracing:        \(tracingStatus)
           Debug Log:      \(debugStatus)
-          Trace Log:      \(session.traceLogger.relativeLatestLogPath.bold.cyan)
-          Debug Log File: \(session.debugLogger.relativeLatestLogPath.bold.cyan)
+          Trace Log:      \(session.traceLogger.relativeLatestLogPath.bold.blue)
+          Debug Log File: \(session.debugLogger.relativeLatestLogPath.bold.blue)
           Session Log:    \(session.traceLogger.sessionLogURL.lastPathComponent.dim)
           Logged Events:  \(session.traceLogger.entryCount)
           Use '/tracing on' or '/tracing off' to toggle tracing and debug log.
@@ -1059,7 +1059,7 @@ struct TodoCommandHandler: SlashCommandHandler {
             ? String(todo.prompt.prefix(57)).replacingOccurrences(of: "\n", with: " ") + "..."
             : todo.prompt.replacingOccurrences(of: "\n", with: " ")
           text += "    \(promptLabel): \(promptSnippet.dim)\n"
-          text += "    \(runLabel): \("/todo run \(todo.name)".cyan)\n"
+          text += "    \(runLabel): \("/todo run \(todo.name)".blue)\n"
         }
         session.printAbovePrompt(text.trimmingCharacters(in: .newlines))
       }
@@ -1161,7 +1161,7 @@ struct TodoCommandHandler: SlashCommandHandler {
       if hasPriorConversation {
         let summarizingMsg = LocalizedString.localized(
           "todo.plan.summarizing", language: session.language)
-        session.printAbovePrompt(summarizingMsg.dim.cyan)
+        session.printAbovePrompt(summarizingMsg.dim.blue)
 
         do {
           if let summary = try await runner.loop.summarizeConversation(),
@@ -1245,7 +1245,7 @@ struct RetryCommandHandler: SlashCommandHandler {
     }
 
     let retryingMsg = LocalizedString.localized("retry.retrying", language: session.language)
-    session.printAbovePrompt(retryingMsg.dim.cyan)
+    session.printAbovePrompt(retryingMsg.dim.blue)
 
     return .executePrompt(
       prompt: retryRequest.prompt,
@@ -1478,7 +1478,7 @@ enum SlashCommandDispatcher {
     for msg in replayMessages {
       switch msg.role {
       case .user:
-        outputLines.append("❯ \(msg.content)".cyan)
+        outputLines.append("❯ \(msg.content)".blue)
       case .assistant:
         let rendered = MarkdownRenderer.render(msg.content)
         outputLines.append(rendered)

@@ -231,7 +231,7 @@ final class InteractiveSession: @unchecked Sendable {
       bannerLines.append("  [Loaded AGENTS.md project instructions]".bold.green)
     }
     if skillCount > 0 {
-      bannerLines.append("  [Loaded \(skillCount) skills]".bold.cyan)
+      bannerLines.append("  [Loaded \(skillCount) skills]".bold.blue)
     }
     let mcpHeaderLine = MCPManager.formatHeaderSummary(
       statuses: mcpStatuses,
@@ -241,7 +241,7 @@ final class InteractiveSession: @unchecked Sendable {
       let hasIssue =
         mcpStatuses.contains(where: { !$0.isConnected })
         || untrustedWorkspaceCount > 0
-      bannerLines.append(hasIssue ? mcpHeaderLine.bold.yellow : mcpHeaderLine.bold.cyan)
+      bannerLines.append(hasIssue ? mcpHeaderLine.bold.yellow : mcpHeaderLine.bold.blue)
     }
     if let lang = language {
       bannerLines.append("  [Preferred language: \(lang)]".bold.magenta)
@@ -1562,7 +1562,7 @@ final class InteractiveSession: @unchecked Sendable {
       let inputLines = displayPrompt.components(separatedBy: "\n")
       for (idx, inLine) in inputLines.enumerated() {
         let prefix = idx == 0 ? PerchTheme.prompt : "  "
-        let line = "\n" + prefix + inLine.cyan.bold + "\n"
+        let line = "\n" + prefix + inLine.blue.bold + "\n"
         print(line)
         promptState.recordOutput(line, cols: cols)
       }
@@ -1627,7 +1627,7 @@ final class InteractiveSession: @unchecked Sendable {
     var result: [String] = []
     let title = " [Tool: \(name) - Full Output] (Ctrl+O to collapse) "
     let barLen = max(0, maxCols - title.count - 4)
-    result.append("┌──" + title.bold.cyan + String(repeating: "─", count: barLen).cyan)
+    result.append("┌──" + title.bold.blue + String(repeating: "─", count: barLen).blue)
 
     for l in allLines.prefix(maxLines) {
       let trimmed = String(l.prefix(max(0, maxCols - 4)))
@@ -1635,13 +1635,13 @@ final class InteractiveSession: @unchecked Sendable {
         trimmed.contains("\u{001B}[") && !trimmed.hasSuffix("\u{001B}[0m")
         ? trimmed + "\u{001B}[0m"
         : trimmed
-      result.append("│ ".cyan + safeTrimmed)
+      result.append("│ ".blue + safeTrimmed)
     }
     if allLines.count > maxLines {
       let remaining = allLines.count - maxLines
-      result.append("│ ".cyan + "... (\(remaining) more lines truncated)".dim)
+      result.append("│ ".blue + "... (\(remaining) more lines truncated)".dim)
     }
-    result.append("└──" + String(repeating: "─", count: max(0, maxCols - 4)).cyan)
+    result.append("└──" + String(repeating: "─", count: max(0, maxCols - 4)).blue)
     return result
   }
 

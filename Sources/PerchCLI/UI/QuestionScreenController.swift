@@ -259,7 +259,7 @@ public final class QuestionScreenController: @unchecked Sendable {
     let fillDashes = max(3, (maxCols - titlePrefix.visibleDisplayWidth) / dashWidth)
     let titleLine = titlePrefix + String(repeating: "─", count: fillDashes)
     finalRows.append(
-      contentsOf: PromptRenderState.splitIntoTerminalRows(titleLine.bold.cyan, maxCols: maxCols))
+      contentsOf: PromptRenderState.splitIntoTerminalRows(titleLine.bold.blue, maxCols: maxCols))
 
     // 2. 問題文字（縮排呈現）
     let questionLines = question.components(separatedBy: "\n")
@@ -276,7 +276,7 @@ public final class QuestionScreenController: @unchecked Sendable {
     // 3. 模型提供的選項清單
     for (idx, opt) in options.enumerated() {
       let isSelected = (idx == selectedIndex)
-      let prefix = isSelected ? "❯ ".cyan.bold : "  "
+      let prefix = isSelected ? "❯ ".blue.bold : "  "
 
       let checkPrefix: String
       if isMultiSelect {
@@ -289,7 +289,7 @@ public final class QuestionScreenController: @unchecked Sendable {
       let numPrefix = "\(idx + 1). "
       let optText: String
       if isSelected {
-        optText = "\(prefix)\(checkPrefix)\(numPrefix)\(opt.bold.cyan)"
+        optText = "\(prefix)\(checkPrefix)\(numPrefix)\(opt.bold.blue)"
       } else {
         optText = "\(prefix)\(checkPrefix)\(numPrefix)\(opt)"
       }
@@ -300,19 +300,19 @@ public final class QuestionScreenController: @unchecked Sendable {
     // 4. 自行輸入答案選項（固定置於最末項，若允許）
     if effectiveAllowCustomInput {
       let isCustomSelected = (selectedIndex == customOptionIndex)
-      let customPrefix = isCustomSelected ? "❯ ".cyan.bold : "  "
+      let customPrefix = isCustomSelected ? "❯ ".blue.bold : "  "
       let customNum = "\(options.count + 1). "
 
       if isCustomInputMode {
         let prefixStyled: String
         let prefixPlainWidth: Int
         if options.isEmpty {
-          prefixStyled = "❯ ".cyan.bold
+          prefixStyled = "❯ ".blue.bold
           prefixPlainWidth = "❯ ".visibleDisplayWidth
         } else {
           let label = LocalizedString.localized(
             "question.customAnswerPrefix", language: language)
-          prefixStyled = "\(customPrefix)\(customNum)\(label.bold.cyan)"
+          prefixStyled = "\(customPrefix)\(customNum)\(label.bold.blue)"
           prefixPlainWidth = "\(customPrefix)\(customNum)\(label)".visibleDisplayWidth
         }
 
@@ -350,7 +350,7 @@ public final class QuestionScreenController: @unchecked Sendable {
             "question.customAnswerFilled", language: language, customInputBuffer)
         let lineText: String
         if isCustomSelected {
-          lineText = "\(customPrefix)\(customNum)\(customLabel.bold.cyan)"
+          lineText = "\(customPrefix)\(customNum)\(customLabel.bold.blue)"
         } else {
           lineText = "\(customPrefix)\(customNum)\(customLabel.dim)"
         }

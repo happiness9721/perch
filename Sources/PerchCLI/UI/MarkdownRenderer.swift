@@ -25,12 +25,12 @@ public struct MarkdownRenderer {
       // 3. Headings
       if trimmed.hasPrefix("# ") {
         let content = String(trimmed.dropFirst(2))
-        output.append("■ ".cyan.bold + content.bold.cyan)
+        output.append("■ ".blue.bold + content.bold.blue)
         continue
       }
       if trimmed.hasPrefix("## ") {
         let content = String(trimmed.dropFirst(3))
-        output.append("◆ ".cyan + content.bold.cyan)
+        output.append("◆ ".blue + content.bold.blue)
         continue
       }
       if trimmed.hasPrefix("### ") {
@@ -58,20 +58,23 @@ public struct MarkdownRenderer {
       }
 
       // 6. Bullet lists
-      if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
-        let content = String(trimmed.dropFirst(2))
-        output.append("  • ".cyan + renderInline(content))
+      if let bulletIndex = line.firstIndex(where: { $0 == "-" || $0 == "*" }),
+        line.index(after: bulletIndex) < line.endIndex,
+        line[line.index(after: bulletIndex)] == " "
+      {
+        let content = String(line[line.index(bulletIndex, offsetBy: 2)...])
+        output.append(String(repeating: " ", count: line.distance(from: line.startIndex, to: bulletIndex)) + "• ".blue + renderInline(content))
         continue
       }
 
       // 7. Numbered lists
-      if let dotIndex = trimmed.firstIndex(of: "."),
-        let num = Int(trimmed[..<dotIndex]),
-        trimmed.index(after: dotIndex) < trimmed.endIndex,
-        trimmed[trimmed.index(after: dotIndex)] == " "
+      if let dotIndex = line.firstIndex(of: "."),
+        let num = Int(line[..<dotIndex]),
+        line.index(after: dotIndex) < line.endIndex,
+        line[line.index(after: dotIndex)] == " "
       {
-        let content = String(trimmed[trimmed.index(dotIndex, offsetBy: 2)...])
-        output.append("  \(num).".cyan.bold + " " + renderInline(content))
+        let content = String(line[line.index(dotIndex, offsetBy: 2)...])
+        output.append(String(repeating: " ", count: line.distance(from: line.startIndex, to: dotIndex)) + "\(num).".blue.bold + " " + renderInline(content))
         continue
       }
 

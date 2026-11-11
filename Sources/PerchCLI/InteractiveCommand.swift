@@ -833,13 +833,13 @@ struct InteractiveCommand: AsyncParsableCommand {
           submitted = processedPrompt
           if !newlyAttached.isEmpty {
             session.printAbovePrompt(
-              "  [附加檔案：\(newlyAttached.joined(separator: ", "))]".cyan)
+              "  [附加檔案：\(newlyAttached.joined(separator: ", "))]".blue)
             session.renderPrompt()
           }
 
           if session.isExecuting {
             session.queuedPrompt = submitted
-            session.printAbovePrompt("  [Queued next prompt: \(submitted)]".dim.cyan)
+            session.printAbovePrompt("  [Queued next prompt: \(submitted)]".dim.blue)
             session.renderPrompt()
             continue
           }

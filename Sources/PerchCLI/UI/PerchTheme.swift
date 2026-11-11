@@ -212,7 +212,7 @@ public struct PromptRenderState: Sendable {
 }
 
 public enum PerchTheme {
-  public static let prompt: String = "> ".cyan.bold
+  public static let prompt: String = "> ".blue.bold
 
   public static let nestLogo: [String] = [
     " ╭─────╮ ".bgSwiftOrange,
@@ -229,10 +229,10 @@ public enum PerchTheme {
       : workspacePath
 
     return [
-      nestLogo[0] + "  " + "perch".bold.cyan + " " + "0.1.0".gray + "  " + displayPath.dim + "  "
+      nestLogo[0] + "  " + "perch".bold.blue + " " + "0.1.0".gray + "  " + displayPath.dim + "  "
         + "[\(sandboxName)]".gray,
       nestLogo[1] + "  " + "Minimalist Sandboxed AI Coding Agent Harness".dim,
-      nestLogo[2] + "  " + "Type ".dim + "/".cyan + " for commands, ".dim + "Tab".cyan
+      nestLogo[2] + "  " + "Type ".dim + "/".blue + " for commands, ".dim + "Tab".blue
         + " to complete, ".dim + "exit".gray + " to quit.".dim,
       nestLogo[3] + "  " + "Workspace locked in sandbox • Zero-trust boundary".dim,
       "",
@@ -283,7 +283,7 @@ public enum PerchTheme {
     for (relativeIndex, item) in visibleItems.enumerated() {
       let absoluteIndex = startIndex + relativeIndex
       let isSelected = absoluteIndex == menu.selectedIndex
-      let pointer = isSelected ? "❯".cyan.bold : " "
+      let pointer = isSelected ? "❯".blue.bold : " "
 
       // 檔案選單（@ 觸發）的檔名較長，採用 60 字元寬度對齊；
       // 指令選單（/ 觸發）維持 20 字元寬度。
@@ -295,7 +295,7 @@ public enum PerchTheme {
         namePadding = 20
       }
       let paddedName = item.name.padding(toLength: namePadding, withPad: " ", startingAt: 0)
-      let nameStyled = isSelected ? paddedName.bold.cyan : paddedName.bold
+      let nameStyled = isSelected ? paddedName.bold.blue : paddedName.bold
 
       // 計算可用於描述的剩餘寬度：扣除前綴、指標、名稱欄位與分隔空格
       let prefixLen = 5  // "   ❯ " 的固定長度（不計 ANSI 轉義）
@@ -563,12 +563,12 @@ public enum PerchTheme {
       contextWindow > 0 ? (Double(contextUsedTokens) / Double(contextWindow) * 100.0) : 0.0
     let pctStr = String(format: "%.1f", ctxPct)
     let ctxStatus =
-      "ctx: ".dim + "\(contextUsedTokens.formatTokenCount)/\(contextWindow.formatTokenCount)".cyan
+      "ctx: ".dim + "\(contextUsedTokens.formatTokenCount)/\(contextWindow.formatTokenCount)".blue
       + " (\(pctStr)%)".yellow
     let tracingStatus = isTracing ? "  •  tracing: ".dim + "ON".bold.magenta : ""
     let ctrlOStatus =
       hasLastToolOutput
-      ? (isLastOutputExpanded ? "  •  Ctrl+O: Collapse".cyan : "  •  Ctrl+O: Output".dim)
+      ? (isLastOutputExpanded ? "  •  Ctrl+O: Collapse".blue : "  •  Ctrl+O: Output".dim)
       : ""
 
     let leftStatus =
@@ -576,7 +576,7 @@ public enum PerchTheme {
       ? " [Running] Pre-type your next prompt".dim.yellow
       : " /model to switch  •  /skills for skills  •  /help for guide".dim
     let rightStatus =
-      ctxStatus + "  •  " + "model: ".dim + modelName.bold.cyan + "  •  " + "reasoning: ".dim
+      ctxStatus + "  •  " + "model: ".dim + modelName.bold.blue + "  •  " + "reasoning: ".dim
       + reasoningTier.bold.yellow
       + tracingStatus + ctrlOStatus + " "
 
@@ -790,11 +790,11 @@ public enum PerchTheme {
     TerminalWindow.clearAndHome()
 
     let line1 =
-      nestLogo[0] + "  " + "perch".bold.cyan + " " + "0.1.0".gray + "  " + displayPath.dim + "  "
+      nestLogo[0] + "  " + "perch".bold.blue + " " + "0.1.0".gray + "  " + displayPath.dim + "  "
       + "[\(sandboxName)]".gray
     let line2 = nestLogo[1] + "  " + "Minimalist Sandboxed AI Coding Agent Harness".dim
     let line3 =
-      nestLogo[2] + "  " + "Type ".dim + "/".cyan + " for commands, ".dim + "Tab".cyan
+      nestLogo[2] + "  " + "Type ".dim + "/".blue + " for commands, ".dim + "Tab".blue
       + " to complete, ".dim + "exit".gray + " to quit.".dim
     let line4 = nestLogo[3] + "  " + "Workspace locked in sandbox • Zero-trust boundary".dim
 
@@ -846,7 +846,7 @@ public enum PerchTheme {
 
     let leftStatus = " /model to switch  •  /help for guide".dim
     let rightStatus =
-      "model: ".dim + modelName.bold.cyan + "  •  " + "reasoning: ".dim + reasoningTier.bold.yellow
+      "model: ".dim + modelName.bold.blue + "  •  " + "reasoning: ".dim + reasoningTier.bold.yellow
       + " "
 
     let plainLeft = " /model to switch  •  /help for guide"
@@ -914,7 +914,7 @@ public enum PerchTheme {
       if line.hasPrefix("[DIR]") {
         let name = line.replacingOccurrences(of: "[DIR]", with: "").trimmingCharacters(
           in: .whitespaces)
-        formatted.append("  " + branch.gray + "\(name)/".bold.cyan)
+        formatted.append("  " + branch.gray + "\(name)/".bold.blue)
       } else if line.hasPrefix("[FILE]") {
         let name = line.replacingOccurrences(of: "[FILE]", with: "").trimmingCharacters(
           in: .whitespaces)

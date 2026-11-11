@@ -117,7 +117,7 @@ extension String {
   var green: String { TerminalColor.green(self) }
   var yellow: String { TerminalColor.yellow(self) }
   var magenta: String { TerminalColor.magenta(self) }
-  var cyan: String { TerminalColor.cyan(self) }
+  var blue: String { TerminalColor.blue(self) }
   var gray: String { TerminalColor.gray(self) }
   var white: String { TerminalColor.white(self) }
   var black: String { TerminalColor.black(self) }

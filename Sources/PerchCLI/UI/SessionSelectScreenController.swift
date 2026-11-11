@@ -112,7 +112,7 @@ public final class SessionSelectScreenController: @unchecked Sendable {
 
     let title = LocalizedString.localized(
       "sessionSelect.title", language: language)
-    lines.append(title.bold.cyan)
+    lines.append(title.bold.blue)
 
     if sessions.isEmpty {
       let emptyNotice = LocalizedString.localized(
@@ -132,7 +132,7 @@ public final class SessionSelectScreenController: @unchecked Sendable {
 
     for (idx, sess) in sessions.enumerated() {
       let isSelected = (idx == selectedIndex)
-      let prefix = isSelected ? "❯ ".cyan.bold : "  "
+      let prefix = isSelected ? "❯ ".blue.bold : "  "
       let dateStr = dateFormatter.string(from: sess.updatedAt)
 
       let tokenStr = "\(sess.cumulativeUsage.totalTokens) tokens"

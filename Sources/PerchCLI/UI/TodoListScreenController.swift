@@ -126,7 +126,7 @@ public final class TodoListScreenController: @unchecked Sendable {
     let fillDashes = max(3, (maxCols - titlePrefix.visibleDisplayWidth) / dashWidth)
     let titleLine = titlePrefix + String(repeating: "─", count: fillDashes)
     finalRows.append(
-      contentsOf: PromptRenderState.splitIntoTerminalRows(titleLine.bold.cyan, maxCols: maxCols))
+      contentsOf: PromptRenderState.splitIntoTerminalRows(titleLine.bold.blue, maxCols: maxCols))
 
     if todos.isEmpty {
       let emptyNotice = LocalizedString.localized(
@@ -151,12 +151,12 @@ public final class TodoListScreenController: @unchecked Sendable {
 
     for (idx, todo) in todos.enumerated() {
       let isSelected = (idx == selectedIndex)
-      let prefix = isSelected ? "❯ ".cyan.bold : "  "
+      let prefix = isSelected ? "❯ ".blue.bold : "  "
 
       let statusMarker = todo.isCompleted ? doneStr.green : pendingStr.yellow
 
       let dateStr = dateFormatter.string(from: Date(timeIntervalSince1970: todo.createdAt))
-      let nameStyled = isSelected ? todo.name.bold.cyan : todo.name.bold
+      let nameStyled = isSelected ? todo.name.bold.blue : todo.name.bold
 
       let promptSnippet =
         todo.prompt.count > 45

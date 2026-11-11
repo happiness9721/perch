@@ -675,7 +675,7 @@ public final class SettingsScreenController: @unchecked Sendable {
     var rows: [String] = []
     for (i, item) in items.enumerated() {
       let isSelected = (i == selectedIndex)
-      let cursor = isSelected ? "> ".cyan.bold : "  "
+      let cursor = isSelected ? "> ".blue.bold : "  "
 
       let numCol = padDisplay("\(i + 1).", to: 4)
       let nameCol = padDisplay(item.displayName(for: lang), to: 50)
@@ -690,7 +690,7 @@ public final class SettingsScreenController: @unchecked Sendable {
         } else if let arr = rawVal as? [String], !arr.isEmpty {
           let countText = LocalizedString.format(
             "settings.models.count", language: lang, arr.count
-          ).cyan.bold
+          ).blue.bold
           valDisplay = "  \(countText)"
         } else {
           let allText =
@@ -702,10 +702,10 @@ public final class SettingsScreenController: @unchecked Sendable {
         let bText = b ? "true".green.bold : "false".red.bold
         valDisplay = isSelected ? "◄ \(bText) ►" : "  \(bText)"
       } else if let s = rawVal as? String {
-        let sText = s.cyan.bold
+        let sText = s.blue.bold
         valDisplay = isSelected ? "◄ \(sText) ►" : "  \(sText)"
       } else if let i = rawVal as? Int {
-        let iText = "\(i)".cyan.bold
+        let iText = "\(i)".blue.bold
         valDisplay = isSelected ? "◄ \(iText) ►" : "  \(iText)"
       } else {
         // 未設定：以灰色字顯示預設值內容，標籤依當前語系切換
@@ -810,7 +810,7 @@ public final class SettingsScreenController: @unchecked Sendable {
         let isHovered = (i == selectedIndex)
         let isChecked = checkedIds.contains(item.id)
 
-        let cursor = isHovered ? "> ".cyan.bold : "  "
+        let cursor = isHovered ? "> ".blue.bold : "  "
         let checkMark = isChecked ? "[✔]".green.bold : "[ ]".dim
         let statusCol = padDisplay(checkMark, to: 6)
         let idCol = padDisplay(item.id, to: 60)
@@ -849,7 +849,7 @@ public final class SettingsScreenController: @unchecked Sendable {
       divider,
       rows.joined(separator: "\n"),
       divider,
-      footerSummary.cyan,
+      footerSummary.blue,
       "",
     ].joined(separator: "\n")
 

@@ -51,7 +51,7 @@ public enum SettingsMenuFormatter {
   }
 
   public static func formatMenu(settings: AgentSettings, filePath: String? = nil) -> String {
-    var out = "\n" + "── Perch Settings ──────────────────────────────────────────".bold.cyan + "\n"
+    var out = "\n" + "── Perch Settings ──────────────────────────────────────────".bold.blue + "\n"
     if let filePath {
       out += "  [檔案: \(filePath)]".dim + "\n\n"
     } else {
@@ -87,11 +87,11 @@ public enum SettingsMenuFormatter {
       return item.defaultTrue ? "(預設: true)".green.dim : "(未設定)".dim
     } else {
       if let s = raw as? String, !s.isEmpty {
-        return s.bold.cyan
+        return s.bold.blue
       } else if let arr = raw as? [String], !arr.isEmpty {
-        return arr.joined(separator: ", ").bold.cyan
+        return arr.joined(separator: ", ").bold.blue
       } else if let i = raw as? Int {
-        return String(i).bold.cyan
+        return String(i).bold.blue
       }
       return "(未設定)".dim
     }

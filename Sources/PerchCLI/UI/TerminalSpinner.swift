@@ -37,7 +37,7 @@ public final class TerminalSpinner: @unchecked Sendable {
         if let onTick {
           onTick("\(frame) \(currentMsg)")
         } else {
-          print("\r\u{001B}[2K" + frame.bold.cyan + " " + currentMsg.dim, terminator: "")
+          print("\r\u{001B}[2K" + frame.bold.blue + " " + currentMsg.dim, terminator: "")
           fflush(stdout)
         }
         try? await Task.sleep(nanoseconds: 80_000_000)
