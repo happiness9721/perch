@@ -94,6 +94,7 @@ public enum TerminalColor {
   public static func red(_ text: String) -> String { wrap(text, code: "31") }
   public static func green(_ text: String) -> String { wrap(text, code: "32") }
   public static func yellow(_ text: String) -> String { wrap(text, code: "33") }
+  public static func blue(_ text: String) -> String { wrap(text, code: "34") }
   public static func magenta(_ text: String) -> String { wrap(text, code: "35") }
   public static func cyan(_ text: String) -> String { wrap(text, code: "36") }
   public static func gray(_ text: String) -> String { wrap(text, code: "90") }

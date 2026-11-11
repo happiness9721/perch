@@ -65,11 +65,95 @@ struct ToolsTests {
     #expect(camelResult.success)
     #expect(camelResult.output == "Line 2\nLine 3")
 
-    // 5. 驗證 parametersSchema 完整提供參數型別定義
+    // 5. 測試直接於 path 帶入 #L2-L4 行號語法
+    let hashPathResult = try await tool.execute(
+      arguments: ["path": "sample.txt#L2-L4"],
+      context: context
+    )
+    #expect(hashPathResult.success)
+    #expect(hashPathResult.output == "Line 2\nLine 3\nLine 4")
+
+    // 6. 測試 readContent 直接讀取指定切片
+    let directContent = try tool.readContent(
+      path: "sample.txt",
+      startLine: 2,
+      endLine: 4,
+      context: context
+    )
+    #expect(directContent == "Line 2\nLine 3\nLine 4")
+
+    // 7. 驗證 parametersSchema 完整提供參數型別定義
     #expect(tool.parametersSchema != nil)
     let props = tool.parametersSchema?["properties"] as? [String: Any]
     #expect(props?["start_line"] != nil)
     #expect(props?["end_line"] != nil)
+  }
+
+  @Test("✅ ReadTool 解析路徑行號語法與格式化中括號參照 (parsePathAndLineRange & formatBracketedReference)")
+  func testReadToolParsePathAndLineRange() {
+    // 1. 純路徑
+    let p1 = ReadTool.parsePathAndLineRange(from: "AGENTS.md")
+    #expect(p1.path == "AGENTS.md")
+    #expect(p1.startLine == nil)
+    #expect(p1.endLine == nil)
+
+    // 2. 中括號純路徑
+    let p2 = ReadTool.parsePathAndLineRange(from: "[AGENTS.md]")
+    #expect(p2.path == "AGENTS.md")
+    #expect(p2.startLine == nil)
+    #expect(p2.endLine == nil)
+
+    // 3. 帶 @ 前綴與中括號
+    let p3 = ReadTool.parsePathAndLineRange(from: "@[AGENTS.md]")
+    #expect(p3.path == "AGENTS.md")
+    #expect(p3.startLine == nil)
+    #expect(p3.endLine == nil)
+
+    // 4. #L1-L10 行號範圍
+    let p4 = ReadTool.parsePathAndLineRange(from: "AGENTS.md#L1-L10")
+    #expect(p4.path == "AGENTS.md")
+    #expect(p4.startLine == 1)
+    #expect(p4.endLine == 10)
+
+    // 5. 中括號加行號 @[AGENTS.md]#L1-L10
+    let p5 = ReadTool.parsePathAndLineRange(from: "@[AGENTS.md]#L1-L10")
+    #expect(p5.path == "AGENTS.md")
+    #expect(p5.startLine == 1)
+    #expect(p5.endLine == 10)
+
+    // 6. 中括號內包含行號 [AGENTS.md#L1-L10]
+    let p6 = ReadTool.parsePathAndLineRange(from: "[AGENTS.md#L1-L10]")
+    #expect(p6.path == "AGENTS.md")
+    #expect(p6.startLine == 1)
+    #expect(p6.endLine == 10)
+
+    // 7. 單一行號 #L5
+    let p7 = ReadTool.parsePathAndLineRange(from: "AGENTS.md#L5")
+    #expect(p7.path == "AGENTS.md")
+    #expect(p7.startLine == 5)
+    #expect(p7.endLine == 5)
+
+    // 8. #L1-10 (第二個未寫 L)
+    let p8 = ReadTool.parsePathAndLineRange(from: "AGENTS.md#L1-10")
+    #expect(p8.path == "AGENTS.md")
+    #expect(p8.startLine == 1)
+    #expect(p8.endLine == 10)
+
+    // 9. formatBracketedReference 格式化
+    #expect(ReadTool.formatBracketedReference(path: "AGENTS.md") == "@[AGENTS.md]")
+    #expect(ReadTool.formatBracketedReference(path: "[AGENTS.md]") == "@[AGENTS.md]")
+    #expect(
+      ReadTool.formatBracketedReference(path: "AGENTS.md", startLine: 1, endLine: 10)
+        == "@[AGENTS.md]#L1-L10"
+    )
+    #expect(
+      ReadTool.formatBracketedReference(path: "AGENTS.md", startLine: 5, endLine: 5)
+        == "@[AGENTS.md]#L5"
+    )
+
+    // 10. isFullRead 支援路徑包含行號時識別為非完整讀取
+    #expect(ReadTool.isFullRead(arguments: ["path": "AGENTS.md#L1-L10"]) == false)
+    #expect(ReadTool.isFullRead(arguments: ["path": "AGENTS.md"]) == true)
   }
 
   @Test("✅ ReadTool 格式化路徑與行號標示 (formatPathWithLineRange)")

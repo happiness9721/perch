@@ -26,7 +26,7 @@ struct AttachedFilesTests {
     return (session, tempURL)
   }
 
-  @Test("✅ 附加超過 10 行的文字檔案時，forDisplay=true 截斷為前 10 行並顯示剩餘行數，forDisplay=false 保留完整內容")
+  @Test("✅ 附加文字檔案時，forDisplay=true 不輸出檔案內容（螢幕輸出僅保留提示），forDisplay=false 保留完整內容給模型 API")
   func testLongAttachedFileTruncationForDisplay() throws {
     let (session, tempURL) = try createSession()
     defer { try? FileManager.default.removeItem(at: tempURL) }
@@ -41,20 +41,16 @@ struct AttachedFilesTests {
     let fullPrompt = session.buildPromptWithAttachments("請分析此檔案", forDisplay: false)
     #expect(fullPrompt.contains("Line 1 of the long file content"))
     #expect(fullPrompt.contains("Line 25 of the long file content"))
-    #expect(!fullPrompt.contains("lines truncated"))
+    #expect(fullPrompt.contains("--- File: long.txt ---"))
 
-    // 2. 螢幕顯示用的 prompt (forDisplay: true)
+    // 2. 螢幕顯示用的 prompt (forDisplay: true)：不應輸出檔案內容
     let displayPrompt = session.buildPromptWithAttachments("請分析此檔案", forDisplay: true)
-    #expect(displayPrompt.contains("Line 1 of the long file content"))
-    #expect(displayPrompt.contains("Line 10 of the long file content"))
-    #expect(!displayPrompt.contains("Line 11 of the long file content"))
-    #expect(!displayPrompt.contains("Line 25 of the long file content"))
-    #expect(displayPrompt.contains("... [15 lines truncated]"))
-    #expect(displayPrompt.contains("--- End File: long.txt ---"))
-    #expect(displayPrompt.contains("User Prompt:\n請分析此檔案"))
+    #expect(!displayPrompt.contains("Line 1 of the long file content"))
+    #expect(!displayPrompt.contains("--- File: long.txt ---"))
+    #expect(displayPrompt == "請分析此檔案")
   }
 
-  @Test("✅ 附加 10 行以內的文字檔案時，forDisplay=true 不會截斷")
+  @Test("✅ 附加 10 行以內的文字檔案時，forDisplay=true 同樣不輸出檔案內容，直接呈現使用者提示")
   func testShortAttachedFileNotTruncated() throws {
     let (session, tempURL) = try createSession()
     defer { try? FileManager.default.removeItem(at: tempURL) }
@@ -66,12 +62,12 @@ struct AttachedFilesTests {
     session.attachFile("short.txt")
 
     let displayPrompt = session.buildPromptWithAttachments("請看短檔案", forDisplay: true)
-    #expect(displayPrompt.contains("Short line 1"))
-    #expect(displayPrompt.contains("Short line 5"))
-    #expect(!displayPrompt.contains("lines truncated"))
+    #expect(!displayPrompt.contains("Short line 1"))
+    #expect(!displayPrompt.contains("--- File: short.txt ---"))
+    #expect(displayPrompt == "請看短檔案")
   }
 
-  @Test("✅ 多個附加檔案各自獨立依行數截斷")
+  @Test("✅ 多個附加檔案時，forDisplay=true 均不輸出檔案內容，forDisplay=false 均附上內容")
   func testMultipleAttachedFilesTruncation() throws {
     let (session, tempURL) = try createSession()
     defer { try? FileManager.default.removeItem(at: tempURL) }
@@ -88,12 +84,107 @@ struct AttachedFilesTests {
     session.attachFile("fileB.txt")
 
     let displayPrompt = session.buildPromptWithAttachments("比較兩檔案", forDisplay: true)
-    #expect(displayPrompt.contains("LongA 10"))
-    #expect(!displayPrompt.contains("LongA 11"))
-    #expect(displayPrompt.contains("... [10 lines truncated]"))
+    #expect(!displayPrompt.contains("LongA 1"))
+    #expect(!displayPrompt.contains("ShortB 1"))
+    #expect(displayPrompt == "比較兩檔案")
 
-    #expect(displayPrompt.contains("ShortB 1"))
-    #expect(displayPrompt.contains("ShortB 3"))
+    let fullPrompt = session.buildPromptWithAttachments("比較兩檔案", forDisplay: false)
+    #expect(fullPrompt.contains("LongA 1"))
+    #expect(fullPrompt.contains("ShortB 1"))
+    #expect(fullPrompt.contains("--- File: fileA.txt ---"))
+    #expect(fullPrompt.contains("--- File: fileB.txt ---"))
+  }
+
+  @Test("✅ processAtAttachments 確認存在之檔案在輸出時套上 []，不存在之檔案保持原樣")
+  func testProcessAtAttachmentsConfirmedAndUnconfirmed() throws {
+    let (session, tempURL) = try createSession()
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+
+    let testFile = tempURL.appendingPathComponent("AGENTS.md")
+    try "Project guidelines".write(to: testFile, atomically: true, encoding: .utf8)
+
+    let prompt = "請看 @AGENTS.md 以及 @notfound.txt"
+    let (processed, newlyAttached) = session.processAtAttachments(in: prompt)
+
+    #expect(processed == "請看 @[AGENTS.md] 以及 @notfound.txt")
+    #expect(newlyAttached == ["AGENTS.md"])
+    #expect(session.attachedFiles.contains("AGENTS.md"))
+    #expect(!session.attachedFiles.contains("notfound.txt"))
+  }
+
+  @Test("✅ processAtAttachments 支援行號語法 @file#L1-L10，僅附加指定行號且輸出為 @[file]#L1-L10")
+  func testProcessAtAttachmentsWithLineRange() throws {
+    let (session, tempURL) = try createSession()
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+
+    let lines = (1...15).map { "Code line \($0)" }.joined(separator: "\n")
+    let testFile = tempURL.appendingPathComponent("Code.swift")
+    try lines.write(to: testFile, atomically: true, encoding: .utf8)
+
+    let prompt = "請重構 @Code.swift#L2-L4 謝謝"
+    let (processed, newlyAttached) = session.processAtAttachments(in: prompt)
+
+    #expect(processed == "請重構 @[Code.swift]#L2-L4 謝謝")
+    #expect(newlyAttached == ["Code.swift#L2-L4"])
+    #expect(session.attachedFiles.contains("Code.swift#L2-L4"))
+
+    // 檢查附加內容是否只有行號指定切片（不用附上整份 code）
+    let content = session.attachedFileContents["Code.swift#L2-L4"] ?? ""
+    #expect(content == "Code line 2\nCode line 3\nCode line 4")
+    #expect(!content.contains("Code line 1\n"))
+    #expect(!content.contains("Code line 5"))
+
+    // 呼叫 API 用的 fullPrompt 需包含此切片內容
+    let fullPrompt = session.buildPromptWithAttachments(processed, forDisplay: false)
+    #expect(fullPrompt.contains("--- File: Code.swift#L2-L4 ---"))
+    #expect(fullPrompt.contains("Code line 2"))
+    #expect(!fullPrompt.contains("Code line 5"))
+
+    // 輸出到畫面的 displayPrompt 則不含檔案內容
+    let displayPrompt = session.buildPromptWithAttachments(processed, forDisplay: true)
+    #expect(!displayPrompt.contains("Code line 2"))
+    #expect(displayPrompt == "請重構 @[Code.swift]#L2-L4 謝謝")
+  }
+
+  @Test("✅ processAtAttachments 支援使用者已輸入 @[file] 或 @[file]#L1-L10 語法")
+  func testProcessAtAttachmentsAlreadyBracketed() throws {
+    let (session, tempURL) = try createSession()
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+
+    let lines = (1...10).map { "Line \($0)" }.joined(separator: "\n")
+    let testFile = tempURL.appendingPathComponent("Doc.md")
+    try lines.write(to: testFile, atomically: true, encoding: .utf8)
+
+    let prompt1 = "請看 @[Doc.md]"
+    let (p1, n1) = session.processAtAttachments(in: prompt1)
+    #expect(p1 == "請看 @[Doc.md]")
+    #expect(n1 == ["Doc.md"])
+
+    session.clearAttachedFiles()
+
+    let prompt2 = "請看 @[Doc.md]#L3-L5"
+    let (p2, n2) = session.processAtAttachments(in: prompt2)
+    #expect(p2 == "請看 @[Doc.md]#L3-L5")
+    #expect(n2 == ["Doc.md#L3-L5"])
+    #expect(session.attachedFileContents["Doc.md#L3-L5"] == "Line 3\nLine 4\nLine 5")
+  }
+
+  @Test("✅ stripAttachedFileContentBlocks 正確移除檔案內容區塊，僅保留使用者提示")
+  func testStripAttachedFileContentBlocks() {
+    let raw = """
+      Below are file contents attached by the user (refer to subsequent instructions):
+
+      --- File: AGENTS.md ---
+      Line 1
+      Line 2
+      --- End File: AGENTS.md ---
+
+      User Prompt:
+      請看 @[AGENTS.md]
+      """
+
+    let stripped = InteractiveSession.stripAttachedFileContentBlocks(from: raw)
+    #expect(stripped == "請看 @[AGENTS.md]")
   }
 
   @Test("✅ truncatePromptForDisplay 能將完整 prompt 中的長附加檔案區塊安全截斷，且不重複截斷")

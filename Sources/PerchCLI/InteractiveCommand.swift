@@ -432,8 +432,10 @@ struct InteractiveCommand: AsyncParsableCommand {
               }
             }
           } else {
-            let finalPrompt = session.buildPromptWithAttachments(queued)
-            let displayPrompt = session.buildPromptWithAttachments(queued, forDisplay: true)
+            let (processedPrompt, _) = session.processAtAttachments(in: queued)
+            let finalPrompt = session.buildPromptWithAttachments(processedPrompt)
+            let displayPrompt = session.buildPromptWithAttachments(
+              processedPrompt, forDisplay: true)
             let turnAttachments = session.attachedAttachments
             session.clearAttachedFiles()
             session.clearPendingBashOutputs()
@@ -826,17 +828,9 @@ struct InteractiveCommand: AsyncParsableCommand {
           session.commandMenu.hide()
 
           // 處理 @ 檔案附加：掃描整段輸入文字中所有的 @路徑 標記，
-          // 將對應檔案加入附加清單（按 Tab 補完路徑後，連同文字一起送出即可）
-          let atPaths = session.extractAttachedFilePaths(from: submitted)
-          var newlyAttached: [String] = []
-          for relPath in atPaths {
-            if !session.attachedFiles.contains(relPath)
-              && !session.attachedAttachments.contains(where: { $0.relativePath == relPath })
-            {
-              session.attachFile(relPath)
-              newlyAttached.append(relPath)
-            }
-          }
+          // 確認檔案存在則加上 [] 並附加檔案（支援行號範圍語法）
+          let (processedPrompt, newlyAttached) = session.processAtAttachments(in: submitted)
+          submitted = processedPrompt
           if !newlyAttached.isEmpty {
             session.printAbovePrompt(
               "  [附加檔案：\(newlyAttached.joined(separator: ", "))]".cyan)
@@ -932,10 +926,14 @@ struct InteractiveCommand: AsyncParsableCommand {
           continue
         }
 
-        let finalPrompt = session.buildPromptWithAttachments(line)
-        let displayPrompt = session.buildPromptWithAttachments(line, forDisplay: true)
+        let (processedPrompt, _) = session.processAtAttachments(in: line)
+        let finalPrompt = session.buildPromptWithAttachments(processedPrompt)
+        let displayPrompt = session.buildPromptWithAttachments(processedPrompt, forDisplay: true)
+        let turnAttachments = session.attachedAttachments
+        session.clearAttachedFiles()
         session.clearPendingBashOutputs()
-        executeTurn(prompt: finalPrompt, displayPrompt: displayPrompt)
+        executeTurn(
+          prompt: finalPrompt, displayPrompt: displayPrompt, attachments: turnAttachments)
         await runner.currentTurnTask?.value
       }
     }

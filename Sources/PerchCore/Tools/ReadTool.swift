@@ -51,7 +51,114 @@ public struct ReadTool: AgentTool {
       arguments["end_line"] ?? arguments["endLine"] ?? arguments["end"] ?? arguments["to_line"])
     let limit = parseLineNumber(
       arguments["limit"] ?? arguments["num_lines"] ?? arguments["lines"])
+    if let path = arguments["path"] as? String {
+      let parsed = parsePathAndLineRange(from: path)
+      if parsed.startLine != nil || parsed.endLine != nil {
+        return false
+      }
+    }
     return startLine == nil && endLine == nil && limit == nil
+  }
+
+  /// 解析包含行號語法的檔案路徑（例如 `file.swift#L10-L20`、`[file.swift]#L10-L20` 或 `[file.swift#L10-L20]`）
+  /// 回傳純淨路徑與解析出的起始行、結束行
+  public static func parsePathAndLineRange(
+    from spec: String
+  ) -> (path: String, startLine: Int?, endLine: Int?) {
+    var raw = spec.trimmingCharacters(in: .whitespacesAndNewlines)
+    if raw.hasPrefix("@") {
+      raw.removeFirst()
+    }
+
+    var candidatePath = raw
+    var candidateLineSpec: String? = nil
+
+    if candidatePath.hasPrefix("[") {
+      candidatePath.removeFirst()
+      if let closeIndex = candidatePath.firstIndex(of: "]") {
+        let inside = String(candidatePath[..<closeIndex])
+        let after = String(candidatePath[candidatePath.index(after: closeIndex)...])
+        if after.hasPrefix("#") {
+          candidatePath = inside
+          candidateLineSpec = after
+        } else if after.isEmpty {
+          candidatePath = inside
+        } else {
+          candidatePath = inside + after
+        }
+      }
+    }
+
+    if candidateLineSpec == nil, let hashIndex = candidatePath.lastIndex(of: "#") {
+      let suffix = String(candidatePath[hashIndex...])
+      if isLineSpec(suffix) {
+        candidateLineSpec = suffix
+        candidatePath = String(candidatePath[..<hashIndex])
+      }
+    }
+
+    var startLine: Int? = nil
+    var endLine: Int? = nil
+    if let lineSpec = candidateLineSpec {
+      (startLine, endLine) = parseLineSpec(lineSpec)
+    }
+
+    return (path: candidatePath, startLine: startLine, endLine: endLine)
+  }
+
+  private static func isLineSpec(_ suffix: String) -> Bool {
+    var s = suffix
+    guard s.hasPrefix("#") else { return false }
+    s.removeFirst()
+    return s.wholeMatch(of: #/^[Ll]?\d+(?:\s*-\s*[Ll]?\d*)?$/#) != nil
+  }
+
+  private static func parseLineSpec(_ raw: String) -> (startLine: Int?, endLine: Int?) {
+    var s = raw
+    if s.hasPrefix("#") {
+      s.removeFirst()
+    }
+    guard let match = s.wholeMatch(of: #/^[Ll]?(\d+)(?:(\s*-\s*)[Ll]?(\d*))?$/#) else {
+      return (nil, nil)
+    }
+    let start = Int(match.1)
+    if match.2 != nil {
+      if let endStr = match.3, let end = Int(endStr) {
+        return (start, end)
+      } else {
+        return (start, nil)
+      }
+    } else {
+      return (start, start)
+    }
+  }
+
+  /// 格式化為含有中括號與行號標記的輸出字串（例如 `@[AGENTS.md]` 或 `@[AGENTS.md]#L1-L10`）
+  public static func formatBracketedReference(
+    path: String,
+    startLine: Int? = nil,
+    endLine: Int? = nil
+  ) -> String {
+    let cleanPath: String
+    if path.hasPrefix("[") && path.hasSuffix("]") {
+      cleanPath = String(path.dropFirst().dropLast())
+    } else {
+      cleanPath = path
+    }
+
+    var result = "@[\(cleanPath)]"
+    if let start = startLine, let end = endLine {
+      if start == end {
+        result += "#L\(start)"
+      } else {
+        result += "#L\(start)-L\(end)"
+      }
+    } else if let start = startLine {
+      result += "#L\(start)"
+    } else if let end = endLine {
+      result += "#L1-L\(end)"
+    }
+    return result
   }
 
   /// 格式化 read 工具之路徑與行號範圍標示（例如 `packages-lock.json#L28-L35`）
@@ -84,34 +191,13 @@ public struct ReadTool: AgentTool {
     }
   }
 
-  public func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {
-    guard let path = arguments["path"] as? String else {
-      return .failure("Missing required argument: 'path'")
-    }
-    let logStart =
-      Self.parseLineNumber(arguments["start_line"]) ?? Self.parseLineNumber(arguments["startLine"])
-      ?? 1
-    let logEnd =
-      (Self.parseLineNumber(arguments["end_line"]) ?? Self.parseLineNumber(arguments["endLine"]))
-      .map(
-        String.init) ?? "all"
-    context.debugLogger?.log(
-      "ReadTool: reading '\(path)' (start: \(logStart), end: \(logEnd))",
-      category: "read")
-
-    let startLine = Self.parseLineNumber(
-      arguments["start_line"] ?? arguments["startLine"] ?? arguments["start"]
-        ?? arguments["offset"] ?? arguments["from_line"])
-    var endLine = Self.parseLineNumber(
-      arguments["end_line"] ?? arguments["endLine"] ?? arguments["end"] ?? arguments["to_line"])
-
-    if endLine == nil,
-      let limit = Self.parseLineNumber(
-        arguments["limit"] ?? arguments["num_lines"] ?? arguments["lines"])
-    {
-      endLine = (startLine ?? 1) + limit - 1
-    }
-
+  /// 安全讀取一般檔案或技能內容，支援選擇性起始行與結束行，並完成終端控制碼清理與敏感資訊脫敏
+  public func readContent(
+    path: String,
+    startLine: Int? = nil,
+    endLine: Int? = nil,
+    context: ToolContext
+  ) throws -> String {
     // 支援 skill://<name> (或 skill://<name>/SKILL.md) 虛擬協定，唯讀載入已註冊技能
     if let rawSkillName = SkillRegistry.parseSkillName(from: path) {
       let skillRegistry =
@@ -119,27 +205,28 @@ public struct ReadTool: AgentTool {
       guard let skill = skillRegistry.loadSkill(named: rawSkillName) else {
         let available = skillRegistry.skillIndices.map(\.name).joined(separator: ", ")
         let hint = available.isEmpty ? "none" : available
-        return .failure(
-          "Skill '\(rawSkillName)' not found. Available skills: \(hint)"
+        throw NSError(
+          domain: "ReadTool",
+          code: 404,
+          userInfo: [
+            NSLocalizedDescriptionKey:
+              "Skill '\(rawSkillName)' not found. Available skills: \(hint)"
+          ]
         )
       }
 
       let text = TerminalOutputSanitizer.sanitize(skill.content)
-      return sliceLines(text: text, startLine: startLine, endLine: endLine)
+      return Self.sliceLines(text: text, startLine: startLine, endLine: endLine)
     }
 
     // 先驗證讀取安全規則，並使用 O_NOFOLLOW + fstat 安全讀取一般檔案
-    let fileURL: URL
-    do {
-      fileURL = try context.pathResolver.resolveForRead(path: path)
-    } catch let err as SecurityError {
-      throw err
-    } catch {
-      return .failure("Path resolution failed: \(error.localizedDescription)")
-    }
-
+    let fileURL = try context.pathResolver.resolveForRead(path: path)
     guard FileManager.default.fileExists(atPath: fileURL.path) else {
-      return FuzzyPathMatcher.notFoundResult(for: path, workspaceURL: context.workspaceURL)
+      throw NSError(
+        domain: "ReadTool",
+        code: 404,
+        userInfo: [NSLocalizedDescriptionKey: "File not found: '\(path)'"]
+      )
     }
 
     let fileData = try context.pathResolver.readRegularFileSafely(
@@ -147,11 +234,64 @@ public struct ReadTool: AgentTool {
       maxBytes: maxFileBytes
     )
     guard let rawText = String(data: fileData, encoding: .utf8) else {
-      return .failure("Unable to decode file content as UTF-8: '\(path)'")
+      throw NSError(
+        domain: "ReadTool",
+        code: 422,
+        userInfo: [NSLocalizedDescriptionKey: "Unable to decode file content as UTF-8: '\(path)'"]
+      )
     }
     let sanitized = TerminalOutputSanitizer.sanitize(rawText)
     let text = Self.redactPrivateKeyBlocks(sanitized)
-    return sliceLines(text: text, startLine: startLine, endLine: endLine)
+    return Self.sliceLines(text: text, startLine: startLine, endLine: endLine)
+  }
+
+  public func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {
+    guard let rawPath = arguments["path"] as? String else {
+      return .failure("Missing required argument: 'path'")
+    }
+
+    let parsedRange = Self.parsePathAndLineRange(from: rawPath)
+    let path = parsedRange.path
+
+    let argStart = Self.parseLineNumber(
+      arguments["start_line"] ?? arguments["startLine"] ?? arguments["start"]
+        ?? arguments["offset"] ?? arguments["from_line"])
+    var argEnd = Self.parseLineNumber(
+      arguments["end_line"] ?? arguments["endLine"] ?? arguments["end"] ?? arguments["to_line"])
+
+    if argEnd == nil,
+      let limit = Self.parseLineNumber(
+        arguments["limit"] ?? arguments["num_lines"] ?? arguments["lines"])
+    {
+      argEnd = (argStart ?? 1) + limit - 1
+    }
+
+    let startLine = argStart ?? parsedRange.startLine
+    let endLine = argEnd ?? parsedRange.endLine
+
+    let logStart = startLine ?? 1
+    let logEnd = endLine.map(String.init) ?? "all"
+    context.debugLogger?.log(
+      "ReadTool: reading '\(path)' (start: \(logStart), end: \(logEnd))",
+      category: "read")
+
+    do {
+      let content = try readContent(
+        path: path,
+        startLine: startLine,
+        endLine: endLine,
+        context: context
+      )
+      return .success(content)
+    } catch let err as SecurityError {
+      throw err
+    } catch {
+      let fileURL = try? context.pathResolver.resolveForRead(path: path)
+      if fileURL == nil || !FileManager.default.fileExists(atPath: fileURL?.path ?? "") {
+        return FuzzyPathMatcher.notFoundResult(for: path, workspaceURL: context.workspaceURL)
+      }
+      return .failure(error.localizedDescription)
+    }
   }
 
   /// 自動脫敏遮蔽文字內容中的多行 PEM 私鑰區塊（保留 BEGIN/END 標頭與周圍程式碼，僅遮蔽金鑰本體）
@@ -199,9 +339,10 @@ public struct ReadTool: AgentTool {
     return outputLines.joined(separator: "\n")
   }
 
-  private func sliceLines(text: String, startLine: Int?, endLine: Int?) -> ToolResult {
+  /// 切割字串內容之行號範圍（行號為 1-based，包含 startLine 與 endLine）
+  public static func sliceLines(text: String, startLine: Int?, endLine: Int?) -> String {
     if startLine == nil && endLine == nil {
-      return .success(text)
+      return text
     }
 
     let lines = text.components(separatedBy: "\n")
@@ -210,11 +351,11 @@ public struct ReadTool: AgentTool {
     let end = min(totalLines, endLine ?? totalLines)
 
     if start > totalLines || start > end {
-      return .success("")
+      return ""
     }
 
     let selectedLines = lines[(start - 1)..<end]
-    return .success(selectedLines.joined(separator: "\n"))
+    return selectedLines.joined(separator: "\n")
   }
 }
 

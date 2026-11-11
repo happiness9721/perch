@@ -947,17 +947,34 @@ final class InteractiveSession: @unchecked Sendable {
     commandMenu.setFileItems(files)
   }
 
-  /// 將指定相對路徑的檔案加入附加清單，並讀取內容快取
-  func attachFile(_ relativePath: String) {
-    guard !attachedFiles.contains(relativePath) else { return }
+  /// 將指定相對路徑的檔案加入附加清單，並讀取內容快取（可選擇性指定行號範圍，以符合 DRY 原則整合 ReadTool）
+  func attachFile(_ relativePath: String, startLine: Int? = nil, endLine: Int? = nil) {
+    let parsed = ReadTool.parsePathAndLineRange(from: relativePath)
+    let cleanPath = parsed.path
+    let effectiveStart = startLine ?? parsed.startLine
+    let effectiveEnd = endLine ?? parsed.endLine
+
+    var attachmentKey = cleanPath
+    if let start = effectiveStart {
+      var args: [String: Any] = ["start_line": start]
+      if let end = effectiveEnd {
+        args["end_line"] = end
+      }
+      attachmentKey = ReadTool.formatPathWithLineRange(path: cleanPath, arguments: args)
+    } else if let end = effectiveEnd {
+      attachmentKey = ReadTool.formatPathWithLineRange(
+        path: cleanPath, arguments: ["end_line": end])
+    }
+
+    guard !attachedFiles.contains(attachmentKey) else { return }
 
     // 使用 SafePathResolver 確保路徑不逃逸 Workspace 邊界
     let fileURL: URL
     do {
-      fileURL = try context.pathResolver.resolve(path: relativePath)
+      fileURL = try context.pathResolver.resolve(path: cleanPath)
     } catch {
       // 若非 Workspace 內部路徑，但為本機已存在的圖片檔案，允許作為視覺附件載入
-      let expanded = (relativePath as NSString).expandingTildeInPath
+      let expanded = (cleanPath as NSString).expandingTildeInPath
       let candidateURL = URL(fileURLWithPath: expanded).standardized
       if FileManager.default.fileExists(atPath: candidateURL.path) {
         let mime = mimeTypeOfFile(at: candidateURL)
@@ -972,33 +989,44 @@ final class InteractiveSession: @unchecked Sendable {
 
     guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
 
-    // 讀取二進位資料與 MIME 類型（用於圖片附件判斷）
-    let mimeType: String
-    let data: Data
+    let mimeType = mimeTypeOfFile(at: fileURL)
+    let isImage = mimeType.hasPrefix("image/")
+
+    if isImage {
+      let data = (try? Data(contentsOf: fileURL)) ?? Data()
+      let attachment = Attachment(
+        relativePath: cleanPath,
+        absolutePath: fileURL.path,
+        mimeType: mimeType,
+        data: data
+      )
+      if !attachedAttachments.contains(where: { $0.relativePath == cleanPath }) {
+        attachedAttachments.append(attachment)
+      }
+      return
+    }
+
+    // 文字檔案：調用 ReadTool.readContent 遵循 DRY 原則（自動完成邊界檢查、脫敏與行號切片）
+    let readTool = ReadTool()
     do {
-      data = try Data(contentsOf: fileURL)
-      mimeType = mimeTypeOfFile(at: fileURL)
+      let text = try readTool.readContent(
+        path: cleanPath,
+        startLine: effectiveStart,
+        endLine: effectiveEnd,
+        context: context
+      )
+      attachedFiles.append(attachmentKey)
+      attachedFileContents[attachmentKey] = text
     } catch {
-      data = Data()
-      mimeType = "application/octet-stream"
-    }
-
-    // 同時建立 Attachment 物件（圖片可在模型支援視覺時發送）
-    let attachment = Attachment(
-      relativePath: relativePath,
-      absolutePath: fileURL.path,
-      mimeType: mimeType,
-      data: data
-    )
-    if !attachedAttachments.contains(where: { $0.relativePath == relativePath }) {
-      attachedAttachments.append(attachment)
-    }
-
-    // 若非圖片（文字檔案），加入文字內容快取供 buildPromptWithAttachments 使用
-    if !attachment.isImage {
-      let text = String(data: data, encoding: .utf8) ?? "(無法以 UTF-8 解碼)"
-      attachedFiles.append(relativePath)
-      attachedFileContents[relativePath] = text
+      // 若讀取失敗則以一般方式降級處理
+      if let rawData = try? Data(contentsOf: fileURL),
+        let fallbackText = String(data: rawData, encoding: .utf8)
+      {
+        let sliced = ReadTool.sliceLines(
+          text: fallbackText, startLine: effectiveStart, endLine: effectiveEnd)
+        attachedFiles.append(attachmentKey)
+        attachedFileContents[attachmentKey] = sliced
+      }
     }
   }
 
@@ -1158,9 +1186,27 @@ final class InteractiveSession: @unchecked Sendable {
   /// 將先前透過 ! 執行的 Shell 指令結果與附加檔案內容前置於提示文字，供模型參考
   /// - Parameters:
   ///   - userPrompt: 使用者輸入的原始提示文字
-  ///   - forDisplay: 若為 true，附加檔案與 Shell 輸出若超過 10 行將比照其他輸出進行智慧截斷，避免螢幕洗版
+  ///   - forDisplay: 若為 true，不包含附加檔案內容（螢幕輸出僅顯示提示文字本身與中括號確認標記）
   func buildPromptWithAttachments(_ userPrompt: String, forDisplay: Bool = false) -> String {
     lock.withLock {
+      if forDisplay {
+        // 螢幕顯示模式：不印出檔案內容，若有 Shell 指令執行輸出則予以保留
+        if pendingBashOutputs.isEmpty {
+          return userPrompt
+        }
+        var parts: [String] = []
+        parts.append(
+          "Below are shell command executions and outputs from the user (included in conversation context):"
+        )
+        for item in pendingBashOutputs {
+          let trimmedOut = item.output.trimmingCharacters(in: .whitespacesAndNewlines)
+          let outText = trimmedOut.isEmpty ? "(no output)" : trimmedOut
+          parts.append("\n$ \(item.command)\n\(outText)")
+        }
+        parts.append("\nUser Prompt:\n\(userPrompt)")
+        return parts.joined(separator: "\n")
+      }
+
       guard !attachedFiles.isEmpty || !pendingBashOutputs.isEmpty else { return userPrompt }
 
       var parts: [String] = []
@@ -1183,13 +1229,7 @@ final class InteractiveSession: @unchecked Sendable {
         )
         for rel in attachedFiles {
           let content = attachedFileContents[rel] ?? "(failed to read content)"
-          let displayContent: String
-          if forDisplay {
-            displayContent = TextTruncator.truncateForDisplay(content, maxLines: 10)
-          } else {
-            displayContent = content
-          }
-          parts.append("\n--- File: \(rel) ---\n\(displayContent)\n--- End File: \(rel) ---")
+          parts.append("\n--- File: \(rel) ---\n\(content)\n--- End File: \(rel) ---")
         }
       }
 
@@ -1240,63 +1280,243 @@ final class InteractiveSession: @unchecked Sendable {
     return result.joined(separator: "\n")
   }
 
-  /// 從輸入文字中提取所有 @路徑 標記的相對路徑（不含 @ 字元）
-  /// 只有位於行首或前方緊鄰空白的 @路徑 才會被提取（例如避免誤將 email 當成附件）
-  /// 例如輸入 "請看 @README.md 和 @Sources/Foo.swift" 會回傳 ["README.md", "Sources/Foo.swift"]
-  static func extractAttachedFilePaths(from text: String) -> [String] {
-    var paths: [String] = []
-    let nsText = text as NSString
-    var searchRange = NSRange(location: 0, length: nsText.length)
-
-    while searchRange.location < nsText.length {
-      let atRange = nsText.range(of: "@", options: [], range: searchRange)
-      guard atRange.location != NSNotFound else { break }
-
-      let charBeforeAt: unichar?
-      if atRange.location > 0 {
-        charBeforeAt = nsText.character(at: atRange.location - 1)
-      } else {
-        charBeforeAt = nil
-      }
-
-      // @ 前面必須是行首或空白字元 (space, tab, LF, CR)
-      let isPrecededByWhitespaceOrStart: Bool
-      if let ch = charBeforeAt {
-        isPrecededByWhitespaceOrStart =
-          (ch == 0x0020 || ch == 0x0009 || ch == 0x000A || ch == 0x000D)
-      } else {
-        isPrecededByWhitespaceOrStart = true
-      }
-
-      let pathStart = atRange.location + atRange.length
-      guard pathStart < nsText.length else { break }
-
-      // 讀取直到空白、換行或結尾為止
-      var pathEnd = pathStart
-      while pathEnd < nsText.length {
-        let char = nsText.character(at: pathEnd)
-        switch char {
-        case 0x0020, 0x0009, 0x000A, 0x000D:  // space, tab, LF, CR
-          break
-        default:
-          pathEnd += 1
-          continue
-        }
-        break
-      }
-
-      if isPrecededByWhitespaceOrStart {
-        let relPath = nsText.substring(
-          with: NSRange(location: pathStart, length: pathEnd - pathStart))
-        if !relPath.isEmpty {
-          paths.append(relPath)
-        }
-      }
-
-      searchRange = NSRange(location: pathEnd, length: nsText.length - pathEnd)
+  /// 從提示文字中移除附加檔案內容區塊（例如 `--- File: ... --- ... --- End File: ... ---`），
+  /// 確保螢幕印出已提交提示時不顯示冗長檔案原始碼
+  static func stripAttachedFileContentBlocks(from text: String) -> String {
+    guard text.contains("--- File: ") || text.contains("--- 檔案：") else {
+      return text
     }
 
-    return paths
+    let lines = text.components(separatedBy: "\n")
+    var resultLines: [String] = []
+    var index = 0
+    var inUserPrompt = false
+
+    while index < lines.count {
+      let line = lines[index]
+      if line == "User Prompt:" || line == "使用者提示：" {
+        inUserPrompt = true
+        index += 1
+        continue
+      }
+
+      if inUserPrompt {
+        resultLines.append(line)
+        index += 1
+        continue
+      }
+
+      if line.hasPrefix("Below are file contents attached by the user")
+        || line.hasPrefix("以下為使用者附加的檔案內容")
+      {
+        index += 1
+        continue
+      }
+
+      if line.hasPrefix("--- File: ") || line.hasPrefix("--- 檔案：") {
+        while index < lines.count && !lines[index].hasPrefix("--- End File: ")
+          && !lines[index].hasPrefix("--- 結束：")
+        {
+          index += 1
+        }
+        if index < lines.count {
+          index += 1
+        }
+        continue
+      }
+
+      resultLines.append(line)
+      index += 1
+    }
+
+    let joined = resultLines.joined(separator: "\n").trimmingCharacters(in: .newlines)
+    return joined.isEmpty ? text : joined
+  }
+
+  struct AtTokenReference: Sendable {
+    let fullToken: String
+    let range: Range<String.Index>
+    let path: String
+    let startLine: Int?
+    let endLine: Int?
+  }
+
+  /// 掃描輸入字串中所有合法的 @檔案 參照標記（支援 @path、@[path]、@path#L1-L10、@[path]#L1-L10 等語法）
+  static func extractAtTokenReferences(from text: String) -> [AtTokenReference] {
+    var references: [AtTokenReference] = []
+    var currentIndex = text.startIndex
+
+    while currentIndex < text.endIndex {
+      guard let atIndex = text[currentIndex...].firstIndex(of: "@") else { break }
+
+      // @ 前面必須是行首、空白或常見開頭定界符號，避免誤抓 dev@example.com
+      let isPrecededByDelimiterOrStart: Bool
+      if atIndex == text.startIndex {
+        isPrecededByDelimiterOrStart = true
+      } else {
+        let prevChar = text[text.index(before: atIndex)]
+        if prevChar.isWhitespace {
+          isPrecededByDelimiterOrStart = true
+        } else {
+          switch prevChar {
+          case "(", "[", "{", "<", "「", "『", "\"", "'", "“", "”", "‘", "’", ":", ",", "，", "、":
+            isPrecededByDelimiterOrStart = true
+          default:
+            isPrecededByDelimiterOrStart = false
+          }
+        }
+      }
+
+      guard isPrecededByDelimiterOrStart else {
+        currentIndex = text.index(after: atIndex)
+        continue
+      }
+
+      let afterAt = text.index(after: atIndex)
+      guard afterAt < text.endIndex else { break }
+
+      let fullMatchRange: Range<String.Index>
+      let tokenString: String
+
+      if text[afterAt] == "[" {
+        guard let closeBracketIndex = text[afterAt...].firstIndex(of: "]") else {
+          currentIndex = afterAt
+          continue
+        }
+        var tokenEnd = text.index(after: closeBracketIndex)
+        if tokenEnd < text.endIndex && text[tokenEnd] == "#" {
+          while tokenEnd < text.endIndex {
+            let ch = text[tokenEnd]
+            if ch.isWhitespace || ch == "」" || ch == "』" || ch == ")" || ch == "]" || ch == "\""
+              || ch == "'" || ch == "," || ch == "，" || ch == "。"
+            {
+              break
+            }
+            tokenEnd = text.index(after: tokenEnd)
+          }
+        }
+        fullMatchRange = atIndex..<tokenEnd
+        tokenString = String(text[afterAt..<tokenEnd])
+      } else {
+        var tokenEnd = afterAt
+        while tokenEnd < text.endIndex {
+          let ch = text[tokenEnd]
+          if ch.isWhitespace || ch == "」" || ch == "』" || ch == ")" || ch == "]" || ch == "\""
+            || ch == "'" || ch == "," || ch == "，" || ch == "。"
+          {
+            break
+          }
+          tokenEnd = text.index(after: tokenEnd)
+        }
+        guard tokenEnd > afterAt else {
+          currentIndex = afterAt
+          continue
+        }
+        fullMatchRange = atIndex..<tokenEnd
+        tokenString = String(text[afterAt..<tokenEnd])
+      }
+
+      let parsed = ReadTool.parsePathAndLineRange(from: tokenString)
+      if !parsed.path.isEmpty {
+        references.append(
+          AtTokenReference(
+            fullToken: String(text[fullMatchRange]),
+            range: fullMatchRange,
+            path: parsed.path,
+            startLine: parsed.startLine,
+            endLine: parsed.endLine
+          )
+        )
+      }
+
+      currentIndex = fullMatchRange.upperBound
+    }
+
+    return references
+  }
+
+  /// 檢查檔案是否存在於 Workspace 內（或為本機合法圖片檔案）
+  func fileExistsInWorkspace(_ relativePath: String) -> Bool {
+    let cleanPath = relativePath.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !cleanPath.isEmpty else { return false }
+
+    if let fileURL = try? context.pathResolver.resolveForRead(path: cleanPath) {
+      var isDir: ObjCBool = false
+      if FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isDir), !isDir.boolValue
+      {
+        return true
+      }
+    }
+
+    // 檢查 Workspace 外部的本機圖片檔案
+    let expanded = (cleanPath as NSString).expandingTildeInPath
+    let candidateURL = URL(fileURLWithPath: expanded).standardized
+    var isDir: ObjCBool = false
+    if FileManager.default.fileExists(atPath: candidateURL.path, isDirectory: &isDir),
+      !isDir.boolValue
+    {
+      let mime = mimeTypeOfFile(at: candidateURL)
+      if mime.hasPrefix("image/") {
+        return true
+      }
+    }
+
+    return false
+  }
+
+  /// 解析並處理提示詞中的 @ 檔案標記：
+  /// 1. 識別 @路徑 與 @[路徑]，以及行號語法（例如 @AGENTS.md#L1-L10 或 @[AGENTS.md]#L1-L10）
+  /// 2. 確認檔案存在且位於 Workspace 內，若確認則自動附加該檔案（或其指定行號範圍內容）
+  /// 3. 回傳將確認存在的檔案替換為 @[路徑]（或 @[路徑]#L1-L10）格式化後的提示文字
+  func processAtAttachments(in text: String) -> (formattedText: String, newlyAttached: [String]) {
+    let tokens = Self.extractAtTokenReferences(from: text)
+    guard !tokens.isEmpty else { return (text, []) }
+
+    var resultText = text
+    var newlyAttached: [String] = []
+
+    // 依據字串範圍由後往前替換，確保索引位置不位移
+    for token in tokens.reversed() {
+      guard fileExistsInWorkspace(token.path) else {
+        continue
+      }
+
+      let bracketed = ReadTool.formatBracketedReference(
+        path: token.path,
+        startLine: token.startLine,
+        endLine: token.endLine
+      )
+      resultText.replaceSubrange(token.range, with: bracketed)
+
+      let attachmentKey: String
+      if let start = token.startLine {
+        var args: [String: Any] = ["start_line": start]
+        if let end = token.endLine { args["end_line"] = end }
+        attachmentKey = ReadTool.formatPathWithLineRange(path: token.path, arguments: args)
+      } else if let end = token.endLine {
+        attachmentKey = ReadTool.formatPathWithLineRange(
+          path: token.path, arguments: ["end_line": end])
+      } else {
+        attachmentKey = token.path
+      }
+
+      if !attachedFiles.contains(attachmentKey)
+        && !attachedAttachments.contains(where: { $0.relativePath == token.path })
+      {
+        attachFile(token.path, startLine: token.startLine, endLine: token.endLine)
+        newlyAttached.append(attachmentKey)
+      }
+    }
+
+    return (resultText, newlyAttached)
+  }
+
+  /// 從輸入文字中提取所有 @路徑 標記的相對路徑（不含 @ 字元）
+  /// 只有位於行首或前方緊鄰空白或定界符號的 @路徑 才會被提取（例如避免誤將 email 當成附件）
+  /// 例如輸入 "請看 @README.md 和 @Sources/Foo.swift" 會回傳 ["README.md", "Sources/Foo.swift"]
+  static func extractAttachedFilePaths(from text: String) -> [String] {
+    let tokens = extractAtTokenReferences(from: text)
+    return tokens.map(\.path)
   }
 
   func extractAttachedFilePaths(from text: String) -> [String] {
@@ -1322,7 +1542,8 @@ final class InteractiveSession: @unchecked Sendable {
   }
 
   func printSubmittedPrompt(_ promptText: String, attachments: [Attachment] = []) {
-    let displayPrompt = Self.truncatePromptForDisplay(promptText)
+    let cleanPrompt = Self.stripAttachedFileContentBlocks(from: promptText)
+    let displayPrompt = Self.truncatePromptForDisplay(cleanPrompt)
     guard isInteractive else {
       print(displayPrompt)
       return
@@ -1341,7 +1562,7 @@ final class InteractiveSession: @unchecked Sendable {
       let inputLines = displayPrompt.components(separatedBy: "\n")
       for (idx, inLine) in inputLines.enumerated() {
         let prefix = idx == 0 ? PerchTheme.prompt : "  "
-        let line = prefix + inLine
+        let line = "\n" + prefix + inLine.cyan.bold + "\n"
         print(line)
         promptState.recordOutput(line, cols: cols)
       }
