@@ -78,8 +78,9 @@ public final class ModelRegistry: @unchecked Sendable {
     let models = loadedModels
     lock.unlock()
 
-    if name == "mock-local" || name == "mock" {
-      return MockLocalModel()
+    let nameLower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if nameLower == "mock-local" || nameLower == "mock" || nameLower == "mock-lock" {
+      return MockLocalModel(traceHandler: traceHandler)
     }
 
     if let info = models.first(where: {
@@ -145,7 +146,7 @@ public final class ModelRegistry: @unchecked Sendable {
     }
 
     // Fallback for unknown models
-    return MockLocalModel()
+    return MockLocalModel(traceHandler: traceHandler)
   }
 
   public var availableModelSummaries: [(id: String, name: String, contextWindow: Int)] {
@@ -175,6 +176,8 @@ public final class ModelRegistry: @unchecked Sendable {
     )
     var filtered = list.filter { item in
       enabledLower.contains(item.id.lowercased()) || enabledLower.contains(item.name.lowercased())
+        || (item.id == "mock-local"
+          && (enabledLower.contains("mock") || enabledLower.contains("mock-lock")))
     }
 
     if filtered.isEmpty {
