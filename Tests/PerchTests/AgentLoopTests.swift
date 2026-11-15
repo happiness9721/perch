@@ -363,4 +363,97 @@ struct AgentLoopTests {
     #expect(foundMsg.content == "正在為您讀取檔案 sample.txt...")
     #expect(foundMsg.toolCalls?.count == 1)
   }
+
+  @Test("✅ rollbackLastTurn：無上一輪紀錄時回傳 false；執行一輪後可回滾至該輪前狀態且不可重複回滾")
+  func testRollbackLastTurn() async throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    let loop = AgentLoop(
+      context: context,
+      registry: ToolRegistry.createDefault(),
+      client: MockLocalModel(),
+      systemPrompt: "System prompt"
+    )
+
+    // 尚未執行任何輪次前，rollbackLastTurn 應回傳 false
+    #expect(await loop.rollbackLastTurn() == false)
+    #expect(await loop.messages.count == 1)
+
+    _ = try await loop.runTurn(prompt: "First turn") { _ in }
+    #expect(await loop.messages.count == 3)
+
+    _ = try await loop.runTurn(prompt: "Second turn") { _ in }
+    #expect(await loop.messages.count == 5)
+
+    // 回滾最後一輪，應回到第一輪結束後的狀態
+    let rolledBack = await loop.rollbackLastTurn()
+    #expect(rolledBack == true)
+    #expect(await loop.messages.count == 3)
+    #expect(await loop.messages.last?.role == .assistant)
+
+    // 已清除 previousTurnMessagesCount，再次回滾應回傳 false
+    #expect(await loop.rollbackLastTurn() == false)
+    #expect(await loop.messages.count == 3)
+  }
+
+  @Test("✅ restoreConversation：正確替換、插入與移除 system prompt 並保留累積 TokenUsage")
+  func testRestoreConversation() async throws {
+    let (context, tempURL) = try createTestContext()
+    defer { cleanup(at: tempURL) }
+
+    let loop = AgentLoop(
+      context: context,
+      registry: ToolRegistry.createDefault(),
+      client: MockLocalModel()
+    )
+
+    let savedUsage = TokenUsage(promptTokens: 120, completionTokens: 45, cachedTokens: 30)
+
+    // 1. 原訊息已有 system，傳入新的 systemPrompt 應覆寫第 0 筆
+    await loop.restoreConversation(
+      messages: [
+        ChatMessage(role: .system, content: "Old system"),
+        ChatMessage(role: .user, content: "Hello"),
+        ChatMessage(role: .assistant, content: "Hi"),
+      ],
+      cumulativeUsage: savedUsage,
+      systemPrompt: "New system"
+    )
+    let restored1 = await loop.messages
+    #expect(restored1.count == 3)
+    #expect(restored1.first?.role == .system)
+    #expect(restored1.first?.content == "New system")
+    #expect(await loop.cumulativeUsage == savedUsage)
+    #expect(await loop.latestTurnUsage == nil)
+    #expect(await loop.rollbackLastTurn() == false)
+
+    // 2. 原訊息無 system，傳入新的 systemPrompt 應插入於索引 0
+    await loop.restoreConversation(
+      messages: [
+        ChatMessage(role: .user, content: "Question")
+      ],
+      cumulativeUsage: savedUsage,
+      systemPrompt: "Inserted system"
+    )
+    let restored2 = await loop.messages
+    #expect(restored2.count == 2)
+    #expect(restored2[0].role == .system)
+    #expect(restored2[0].content == "Inserted system")
+    #expect(restored2[1].content == "Question")
+
+    // 3. 原訊息有 system，傳入 nil 或空字串時應移除原 system 訊息
+    await loop.restoreConversation(
+      messages: [
+        ChatMessage(role: .system, content: "Old system"),
+        ChatMessage(role: .user, content: "Keep me"),
+      ],
+      cumulativeUsage: TokenUsage(),
+      systemPrompt: nil
+    )
+    let restored3 = await loop.messages
+    #expect(restored3.count == 1)
+    #expect(restored3[0].role == .user)
+    #expect(restored3[0].content == "Keep me")
+  }
 }

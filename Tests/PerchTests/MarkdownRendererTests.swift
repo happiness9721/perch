@@ -2,7 +2,7 @@ import Foundation
 import PerchCLI
 import Testing
 
-@Suite("Markdown 語法高亮與色彩渲染測試 (MarkdownRenderer)")
+@Suite("Markdown 語法高亮與色彩渲染測試 (MarkdownRenderer)", .serialized)
 struct MarkdownRendererTests {
 
   @Test("✅ 標題語法 (Headings) 渲染粗體與前綴符號")
@@ -57,6 +57,8 @@ struct MarkdownRendererTests {
 
   @Test("✅ 圍欄程式碼區塊內部保留 raw 原始文字，不進行標題或行內語法格式化")
   func testCodeBlockContentNotFormatted() {
+    TerminalColor.forceColor = true
+    defer { TerminalColor.forceColor = nil }
     let md = """
       ```python
       # comment
@@ -75,6 +77,8 @@ struct MarkdownRendererTests {
 
   @Test("✅ 行內程式碼 (Inline Code) 語法渲染色彩標記")
   func testInlineCode() {
+    TerminalColor.forceColor = true
+    defer { TerminalColor.forceColor = nil }
     let text = "Use `view_file` to inspect files."
     let rendered = MarkdownRenderer.renderInline(text)
     #expect(rendered.contains("\u{001B}[33mview_file\u{001B}[0m"))
