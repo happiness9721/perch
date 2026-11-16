@@ -1038,7 +1038,7 @@ struct TodoCommandHandler: SlashCommandHandler {
         return .handled
       }
 
-      let todos = TodoDatabase.shared.listTodos(workspacePath: session.context.workspaceURL.path)
+      let todos = session.todoDatabase.listTodos(workspacePath: session.context.workspaceURL.path)
       if todos.isEmpty {
         let msg = LocalizedString.localized("todo.list.empty", language: session.language)
         session.printAbovePrompt(msg.dim)
@@ -1079,7 +1079,7 @@ struct TodoCommandHandler: SlashCommandHandler {
         session.printAbovePrompt(msg.yellow)
         return .handled
       }
-      let deleted = TodoDatabase.shared.deleteTodo(
+      let deleted = session.todoDatabase.deleteTodo(
         name: taskName, workspacePath: session.context.workspaceURL.path)
       if deleted {
         let msg = LocalizedString.format(
@@ -1095,7 +1095,7 @@ struct TodoCommandHandler: SlashCommandHandler {
 
     // 提示輸入執行任務名稱
     if input == "/todo run" || input == "/todo run " {
-      let todos = TodoDatabase.shared.listTodos(workspacePath: session.context.workspaceURL.path)
+      let todos = session.todoDatabase.listTodos(workspacePath: session.context.workspaceURL.path)
       var text = LocalizedString.localized("todo.run.specifyName", language: session.language)
       if !todos.isEmpty {
         text += LocalizedString.localized(
@@ -1120,9 +1120,9 @@ struct TodoCommandHandler: SlashCommandHandler {
       }
 
       let todo =
-        TodoDatabase.shared.getTodo(
+        session.todoDatabase.getTodo(
           name: taskName, workspacePath: session.context.workspaceURL.path)
-        ?? TodoDatabase.shared.listTodos(workspacePath: session.context.workspaceURL.path).first(
+        ?? session.todoDatabase.listTodos(workspacePath: session.context.workspaceURL.path).first(
           where: {
             $0.name.lowercased() == taskName.lowercased() || $0.name.contains(taskName)
           })

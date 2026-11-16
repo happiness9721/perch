@@ -31,6 +31,10 @@ struct SlashCommandDispatcherTodoTests {
       contextWindow: 128_000,
       isInteractive: false
     )
+    session.todoDatabase = TodoDatabase(
+      databaseURL: tempDir.appendingPathComponent("todos.sqlite3"))
+    session.sessionDatabase = SessionDatabase(
+      databaseURL: tempDir.appendingPathComponent("sessions.sqlite3"))
 
     let client = MockLocalModel()
     let registry = ToolRegistry.createDefault(additionalTools: ToolRegistry.defaultInteractiveTools)
@@ -72,12 +76,12 @@ struct SlashCommandDispatcherTodoTests {
     #expect(resEmpty == .handled)
 
     // 2. 存入一個任務後測試 /todo list
-    try TodoDatabase.shared.saveTodo(
+    try session.todoDatabase.saveTodo(
       name: "任務一",
       prompt: "執行任務一提示詞",
       workspacePath: tempDir.path
     )
-    defer { TodoDatabase.shared.deleteTodo(name: "任務一", workspacePath: tempDir.path) }
+    defer { session.todoDatabase.deleteTodo(name: "任務一", workspacePath: tempDir.path) }
 
     let resList = await SlashCommandDispatcher.dispatch(
       "/todo list",
@@ -186,12 +190,12 @@ struct SlashCommandDispatcherTodoTests {
 
     let taskName = "重構模組測試"
     let taskPrompt = "請將此模組改寫為 Swift 6 嚴格並行規範"
-    try TodoDatabase.shared.saveTodo(
+    try session.todoDatabase.saveTodo(
       name: taskName,
       prompt: taskPrompt,
       workspacePath: tempDir.path
     )
-    defer { TodoDatabase.shared.deleteTodo(name: taskName, workspacePath: tempDir.path) }
+    defer { session.todoDatabase.deleteTodo(name: taskName, workspacePath: tempDir.path) }
 
     // 先執行一輪產生舊訊息，並記錄 initialSessionId
     _ = try await runner.loop.runTurn(prompt: "這是既有對話內容") { _ in }
@@ -259,7 +263,7 @@ struct SlashCommandDispatcherTodoTests {
     var mcpStatuses: [MCPServerStatus] = []
 
     let taskName = "待刪除任務"
-    try TodoDatabase.shared.saveTodo(
+    try session.todoDatabase.saveTodo(
       name: taskName,
       prompt: "P",
       workspacePath: tempDir.path
@@ -279,6 +283,6 @@ struct SlashCommandDispatcherTodoTests {
     )
 
     #expect(result == .handled)
-    #expect(TodoDatabase.shared.getTodo(name: taskName, workspacePath: tempDir.path) == nil)
+    #expect(session.todoDatabase.getTodo(name: taskName, workspacePath: tempDir.path) == nil)
   }
 }

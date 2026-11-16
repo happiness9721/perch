@@ -83,6 +83,7 @@ final class InteractiveSession: @unchecked Sendable {
   var sessionTitle: String? = nil
   var isSessionPersisted: Bool = false
   var sessionDatabase: SessionDatabase = .shared
+  var todoDatabase: TodoDatabase = .shared
   var sessionSelectScreen: SessionSelectScreenController? = nil
   var sessionSelectScreenRenderHeight: Int = 0
   var sessionSelectScreenPadDown: Int = 0
@@ -510,7 +511,7 @@ final class InteractiveSession: @unchecked Sendable {
     fflush(stdout)
     todoListScreen = TodoListScreenController(
       workspacePath: context.workspaceURL.path,
-      database: .shared,
+      database: todoDatabase,
       language: language
     )
     renderTodoListScreen()

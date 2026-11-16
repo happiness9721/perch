@@ -16,6 +16,8 @@ struct AgentLoopTests {
 
   private func cleanup(at url: URL) {
     try? FileManager.default.removeItem(at: url)
+    let sessionDir = SQLiteStorage.workspaceSessionDirectory(for: url)
+    try? FileManager.default.removeItem(at: sessionDir)
   }
 
   @Test("✅ 完整 AgentLoop：Prompt -> Tool Call -> 沙盒執行 -> 模型回答")
@@ -228,7 +230,7 @@ struct AgentLoopTests {
     let testFile = context.workspaceURL.appendingPathComponent("note.txt")
     try "Note content".write(to: testFile, atomically: true, encoding: .utf8)
 
-    let debugLogger = DebugLogger(workspaceURL: tempURL, isEnabled: true)
+    let debugLogger = DebugLogger(workspaceURL: tempURL, isEnabled: true, homeURL: tempURL)
 
     let loop = AgentLoop(
       context: context,
