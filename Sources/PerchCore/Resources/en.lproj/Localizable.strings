@@ -19,7 +19,7 @@
 "perch.command.tracing" = "Inspect, clear, or view harness <-> model communication logs in HTML";
 "perch.command.tracingOn" = "Enable JSONL conversation tracing";
 "perch.command.tracingOff" = "Disable JSONL conversation tracing";
-"perch.command.tracingClear" = "Clear trace and debug logs in .perch/tracing/";
+"perch.command.tracingClear" = "Clear trace and debug logs in ~/.perch/agent/sessions/";
 "perch.command.tracingView" = "Generate and open HTML visual trace viewer in browser";
 "perch.command.clear" = "Clear terminal screen";
 "perch.command.new" = "Start a new conversation (reset chat history)";

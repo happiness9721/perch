@@ -2,6 +2,7 @@ import Foundation
 
 public final class TraceLogger: @unchecked Sendable {
   public let workspaceURL: URL
+  public let homeURL: URL
   public let logsDirectoryURL: URL
   public let sessionLogURL: URL
   public let latestLogURL: URL
@@ -21,26 +22,33 @@ public final class TraceLogger: @unchecked Sendable {
     lock.withLock { _entryCount }
   }
 
+  /// 最新 trace log 檔案的顯示路徑（位於 `~/.perch/agent/sessions/<workspace>/tracing/latest.jsonl`）
   public var relativeLatestLogPath: String {
-    ".perch/tracing/latest.jsonl"
+    SQLiteStorage.displayPathWithTilde(latestLogURL, homeURL: homeURL)
   }
 
   public init(
     workspaceURL: URL,
     isEnabled: Bool = true,
-    sessionDate: Date = Date()
+    sessionDate: Date = Date(),
+    homeURL: URL = FileManager.default.homeDirectoryForCurrentUser,
+    logsDirectoryURL: URL? = nil
   ) {
     self.workspaceURL = workspaceURL
+    self.homeURL = homeURL
     self._isEnabled = isEnabled
-    self.logsDirectoryURL = workspaceURL.appendingPathComponent(".perch/tracing")
+    self.logsDirectoryURL =
+      logsDirectoryURL
+      ?? SQLiteStorage.workspaceTracingDirectory(for: workspaceURL, homeURL: homeURL)
 
     let formatter = DateFormatter()
     formatter.dateFormat = "yyyyMMdd_HHmmss"
     formatter.locale = Locale(identifier: "en_US_POSIX")
     let timestampStr = formatter.string(from: sessionDate)
 
-    self.sessionLogURL = logsDirectoryURL.appendingPathComponent("trace_\(timestampStr).jsonl")
-    self.latestLogURL = logsDirectoryURL.appendingPathComponent("latest.jsonl")
+    self.sessionLogURL = self.logsDirectoryURL.appendingPathComponent(
+      "trace_\(timestampStr).jsonl")
+    self.latestLogURL = self.logsDirectoryURL.appendingPathComponent("latest.jsonl")
 
     let iso = ISO8601DateFormatter()
     iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -157,7 +165,7 @@ public final class TraceLogger: @unchecked Sendable {
     writeLine(entry)
   }
 
-  /// 清除 Workspace 內所有追蹤日誌（包含 .perch/tracing 目錄與 latest.jsonl 連結）。
+  /// 清除當前工作區對應的所有追蹤日誌（包含 `~/.perch/agent/sessions/<workspace>/tracing` 目錄與 `latest.jsonl` 連結）。
   /// 若日誌目錄不存在，則靜默忽略，不拋出錯誤。
   public func clearAllLogs() throws {
     lock.withLock {

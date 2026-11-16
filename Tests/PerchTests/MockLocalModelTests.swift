@@ -263,7 +263,7 @@ struct MockLocalModelTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: true)
+    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: true, homeURL: tempDir)
     let model = MockLocalModel(traceHandler: logger.makeTraceHandler())
     let tools = ToolRegistry.createDefault().tools
 
@@ -280,7 +280,7 @@ struct MockLocalModelTests {
     #expect(logger.entryCount >= 2)
     #expect(FileManager.default.fileExists(atPath: logger.latestLogURL.path))
 
-    let renderer = TraceViewRenderer(workspaceURL: tempDir)
+    let renderer = TraceViewRenderer(workspaceURL: tempDir, homeURL: tempDir)
     let htmlURL = try renderer.renderHTML(autoOpen: false)
     #expect(FileManager.default.fileExists(atPath: htmlURL.path))
 
@@ -559,7 +559,7 @@ struct MockLocalModelTests {
       saveTodoTool,
     ])
 
-    let traceLogger = TraceLogger(workspaceURL: tempURL, isEnabled: true)
+    let traceLogger = TraceLogger(workspaceURL: tempURL, isEnabled: true, homeURL: tempURL)
     let model = MockLocalModel(traceHandler: traceLogger.makeTraceHandler())
     let loop = AgentLoop(context: context, registry: registry, client: model)
 
@@ -578,7 +578,7 @@ struct MockLocalModelTests {
     #expect(todosAfterSingle[0].name.contains("建立單選核心架構"))
 
     // 2. 驗證追蹤檢視 HTML 產生並包含 single-select 與 save_todo
-    let renderer = TraceViewRenderer(workspaceURL: tempURL)
+    let renderer = TraceViewRenderer(workspaceURL: tempURL, homeURL: tempURL)
     let htmlURL = try renderer.renderHTML(autoOpen: false)
     #expect(FileManager.default.fileExists(atPath: htmlURL.path))
     let html = try String(contentsOf: htmlURL, encoding: .utf8)

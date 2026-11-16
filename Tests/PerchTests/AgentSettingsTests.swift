@@ -163,6 +163,44 @@ struct AgentSettingsTests {
     #expect(loaded.reasoningTier == nil)
   }
 
+  @Test("✅ save 與 load 僅使用家目錄 ~/.perch/，不會於專案目錄讀寫 .perch/settings.json")
+  func testSettingsNeverReadsOrWritesWorkspacePerchDirectory() throws {
+    let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "perch_test_settings_no_ws_\(UUID().uuidString)")
+    let homeDir = tempDir.appendingPathComponent("home")
+    let wsDir = tempDir.appendingPathComponent("workspace")
+    let wsPerchDir = wsDir.appendingPathComponent(".perch")
+    try FileManager.default.createDirectory(at: homeDir, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: wsPerchDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    // 即使專案目錄存在舊的 .perch/settings.json，也不得載入
+    let wsSettingsFile = wsPerchDir.appendingPathComponent("settings.json")
+    try "{\"defaultModel\": \"ws-model\"}".write(
+      to: wsSettingsFile, atomically: true, encoding: .utf8)
+
+    let loadedBeforeSave = AgentSettings.load(workspaceURL: wsDir, customHomeURL: homeDir)
+    #expect(loadedBeforeSave.defaultModel == nil)
+
+    // 傳入 workspaceURL 儲存時，必須寫入 homeDir/.perch/agent/settings.json
+    let targetDir = tempDir.appendingPathComponent("fresh_ws")
+    try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+
+    var settings = AgentSettings()
+    settings.defaultModel = "home-model"
+    let savedURL = try settings.save(workspaceURL: targetDir, customHomeURL: homeDir)
+
+    #expect(
+      savedURL.standardizedFileURL.path
+        == homeDir.appendingPathComponent(".perch/agent/settings.json").standardizedFileURL.path
+    )
+    #expect(
+      !FileManager.default.fileExists(atPath: targetDir.appendingPathComponent(".perch").path))
+
+    let loadedAfterSave = AgentSettings.load(workspaceURL: targetDir, customHomeURL: homeDir)
+    #expect(loadedAfterSave.defaultModel == "home-model")
+  }
+
   @Test("✅ propertyOrder 欄位順序與程式碼完全一致")
   func testPropertyOrderExact() {
     let expected = [

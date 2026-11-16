@@ -223,7 +223,10 @@ struct ResumeCommandHandler: SlashCommandHandler {
     }
 
     guard let sId = targetId,
-      let (record, loadedMessages) = session.sessionDatabase.loadSession(id: sId)
+      let (record, loadedMessages) = session.sessionDatabase.loadSession(
+        id: sId,
+        workspacePath: session.context.workspaceURL.path
+      )
     else {
       let msg = LocalizedString.format(
         "resume.sessionNotFound", language: session.language, arg)

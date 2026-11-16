@@ -190,4 +190,64 @@ struct SessionDatabaseTests {
     #expect(list.last?.id == "sess-6")
     #expect(db.loadSession(id: "sess-1") == nil)
   }
+
+  @Test("✅ 依工作區路徑編碼將 sessions.sqlite3 隔離存放在 ~/.perch/agent/sessions/<workspace>/")
+  func testHomeDirectoryPerWorkspaceIsolation() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_session_home_\(UUID().uuidString)")
+    let fakeHome = tempDir.appendingPathComponent("home")
+    let ws1 = fakeHome.appendingPathComponent("Documents/happiness9721/perch")
+    let ws2 = fakeHome.appendingPathComponent("Documents/other-app")
+    try FileManager.default.createDirectory(at: ws1, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: ws2, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let db = SessionDatabase(homeURL: fakeHome)
+
+    // 尚未儲存任何對話時，查詢不應自動建立空的 sqlite3 檔案
+    #expect(db.listSessions(workspacePath: ws1.path).isEmpty)
+    let expectedDB1 = fakeHome.appendingPathComponent(
+      ".perch/agent/sessions/-Documents-happiness9721-perch/sessions.sqlite3")
+    #expect(!FileManager.default.fileExists(atPath: expectedDB1.path))
+
+    let s1 = SessionRecord(
+      id: "sess-ws1",
+      workspacePath: ws1.path,
+      title: "WS1 Session",
+      model: "mock-local",
+      reasoningTier: "standard",
+      createdAt: Date(),
+      updatedAt: Date()
+    )
+    let s2 = SessionRecord(
+      id: "sess-ws2",
+      workspacePath: ws2.path,
+      title: "WS2 Session",
+      model: "mock-local",
+      reasoningTier: "standard",
+      createdAt: Date(),
+      updatedAt: Date()
+    )
+
+    try db.saveSession(s1, messages: [ChatMessage(role: .user, content: "hello ws1")])
+    try db.saveSession(s2, messages: [ChatMessage(role: .user, content: "hello ws2")])
+
+    let expectedDB2 = fakeHome.appendingPathComponent(
+      ".perch/agent/sessions/-Documents-other-app/sessions.sqlite3")
+    #expect(FileManager.default.fileExists(atPath: expectedDB1.path))
+    #expect(FileManager.default.fileExists(atPath: expectedDB2.path))
+    #expect(!FileManager.default.fileExists(atPath: ws1.appendingPathComponent(".perch").path))
+    #expect(!FileManager.default.fileExists(atPath: ws2.appendingPathComponent(".perch").path))
+
+    #expect(db.listSessions(workspacePath: ws1.path).map(\.id) == ["sess-ws1"])
+    #expect(db.listSessions(workspacePath: ws2.path).map(\.id) == ["sess-ws2"])
+
+    // 支援帶入 workspacePath 或跨工作區搜尋載入與刪除
+    #expect(db.loadSession(id: "sess-ws1", workspacePath: ws1.path)?.record.title == "WS1 Session")
+    #expect(db.loadSession(id: "sess-ws2")?.record.title == "WS2 Session")
+
+    try db.deleteSession(id: "sess-ws1", workspacePath: ws1.path)
+    #expect(db.loadSession(id: "sess-ws1", workspacePath: ws1.path) == nil)
+    #expect(db.loadSession(id: "sess-ws2")?.record.title == "WS2 Session")
+  }
 }

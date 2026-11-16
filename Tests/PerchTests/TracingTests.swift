@@ -102,15 +102,23 @@ struct TracingTests {
     #expect(names.contains("/tracing off"))
   }
 
-  @Test("✅ TraceLogger 正確輸出結構化 JSONL 檔案至 .perch/tracing/latest.jsonl (軟連結)")
+  @Test(
+    "✅ TraceLogger 正確輸出結構化 JSONL 檔案至家目錄 ~/.perch/agent/sessions/<workspace>/tracing/latest.jsonl (軟連結)"
+  )
   func testTraceLoggerWritesStructuredJSONL() throws {
     let tempDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("perch_trace_\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    let homeDir = tempDir.appendingPathComponent("home")
+    let wsDir = homeDir.appendingPathComponent("Documents/project")
+    try FileManager.default.createDirectory(at: wsDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: true)
+    let logger = TraceLogger(workspaceURL: wsDir, isEnabled: true, homeURL: homeDir)
     let handler = logger.makeTraceHandler()
+
+    #expect(
+      logger.relativeLatestLogPath
+        == "~/.perch/agent/sessions/-Documents-project/tracing/latest.jsonl")
 
     // 1. 記錄發送請求
     handler(
@@ -135,6 +143,8 @@ struct TracingTests {
 
     #expect(logger.entryCount == 4)
     #expect(FileManager.default.fileExists(atPath: logger.sessionLogURL.path))
+    // 確保專案目錄底下不會產生 .perch 資料夾
+    #expect(!FileManager.default.fileExists(atPath: wsDir.appendingPathComponent(".perch").path))
 
     // latest.jsonl 應為軟連結，指向 session 日誌檔
     let isSymlink =
@@ -192,11 +202,19 @@ struct TracingTests {
 
     // 第一個 session (較早的時間戳)
     let logger1 = TraceLogger(
-      workspaceURL: tempDir, isEnabled: true, sessionDate: Date(timeIntervalSince1970: 0))
+      workspaceURL: tempDir,
+      isEnabled: true,
+      sessionDate: Date(timeIntervalSince1970: 0),
+      homeURL: tempDir
+    )
     logger1.log(title: "TRACE → MODEL: model-a", content: "session A")
 
     // 第二個 session (較晚的時間戳)
-    let logger2 = TraceLogger(workspaceURL: tempDir, isEnabled: true, sessionDate: Date())
+    let logger2 = TraceLogger(
+      workspaceURL: tempDir,
+      isEnabled: true,
+      homeURL: tempDir
+    )
     logger2.log(title: "TRACE → MODEL: model-b", content: "session B")
 
     // latest.jsonl 應指向較晚的 session (logger2 的 session)
@@ -216,7 +234,7 @@ struct TracingTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: true)
+    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: true, homeURL: tempDir)
     let rawPayload = """
       {
         "api_key": "sk-real-super-secret-host-token-12345",
@@ -238,7 +256,7 @@ struct TracingTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: false)
+    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: false, homeURL: tempDir)
     logger.log(title: "TRACE → MODEL: gpt-4o", content: "{\"msg\":\"should not log\"}")
 
     #expect(logger.entryCount == 0)
@@ -252,7 +270,7 @@ struct TracingTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: true)
+    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: true, homeURL: tempDir)
     logger.log(title: "TRACE → MODEL: gpt-4o", content: "{\"msg\":\"hello\"}")
     logger.log(title: "TRACE ← MODEL: gpt-4o", content: "{\"msg\":\"world\"}")
 
@@ -281,7 +299,7 @@ struct TracingTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: true)
+    let logger = TraceLogger(workspaceURL: tempDir, isEnabled: true, homeURL: tempDir)
 
     // 不存在時呼叫 clearAllLogs 應不拋出錯誤
     try logger.clearAllLogs()

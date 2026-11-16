@@ -230,7 +230,8 @@ struct SlashCommandDispatcherTests {
       isInteractive: true
     )
 
-    let db = session.sessionDatabase
+    let db = SessionDatabase(databaseURL: tempDir.appendingPathComponent("sessions.sqlite3"))
+    session.sessionDatabase = db
     let padRecord = SessionRecord(
       id: "sess-pad",
       workspacePath: tempDir.path,

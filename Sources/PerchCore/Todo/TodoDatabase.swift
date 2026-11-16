@@ -2,25 +2,48 @@ import Foundation
 import SQLite3
 
 /// 管理待辦任務 (Todo) 的持久化 SQLite 資料庫。
-/// 儲存於 `~/.perch/todos.sqlite3`，支援跨行程鎖定安全、依 Workspace 隔離。
+/// 儲存於 `~/.perch/agent/sessions/<encoded-workspace>/todos.sqlite3`，支援跨行程鎖定安全、依 Workspace 隔離。
 public final class TodoDatabase: @unchecked Sendable {
   public static let shared = TodoDatabase()
 
-  public let databaseURL: URL
-  private let storage: SQLiteStorage
+  public let homeURL: URL
+  public let databaseURL: URL?
+  private let customStorage: SQLiteStorage?
+  private let cacheLock = NSLock()
+  private var storageCache: [String: SQLiteStorage] = [:]
+  private var initializedPaths: Set<String> = []
 
-  private init() {
-    let perchDir = SQLiteStorage.defaultPerchDirectory()
-    self.databaseURL = perchDir.appendingPathComponent("todos.sqlite3")
-    self.storage = SQLiteStorage(databaseURL: self.databaseURL)
-    ensureTablesCreated()
+  /// 依使用者家目錄初始化，各工作區會各自隔離儲存於 `~/.perch/agent/sessions/<encoded-workspace>/todos.sqlite3`。
+  public init(homeURL: URL = FileManager.default.homeDirectoryForCurrentUser) {
+    self.homeURL = homeURL
+    self.databaseURL = nil
+    self.customStorage = nil
   }
 
   /// 僅供測試或自訂路徑使用：以指定 SQLite 檔案路徑初始化。
   public init(databaseURL: URL) {
+    self.homeURL = FileManager.default.homeDirectoryForCurrentUser
     self.databaseURL = databaseURL
-    self.storage = SQLiteStorage(databaseURL: databaseURL)
-    ensureTablesCreated()
+    let storage = SQLiteStorage(databaseURL: databaseURL)
+    self.customStorage = storage
+    ensureTablesCreated(on: storage)
+  }
+
+  /// 取得指定工作區對應的 `todos.sqlite3` 檔案路徑。
+  public static func databaseURL(
+    forWorkspacePath workspacePath: String,
+    homeURL: URL = FileManager.default.homeDirectoryForCurrentUser
+  ) -> URL {
+    SQLiteStorage.workspaceSessionDirectory(forWorkspacePath: workspacePath, homeURL: homeURL)
+      .appendingPathComponent("todos.sqlite3")
+  }
+
+  /// 取得目前實例中指定工作區對應的 `todos.sqlite3` 檔案路徑。
+  public func databaseURL(forWorkspacePath workspacePath: String) -> URL {
+    if let databaseURL {
+      return databaseURL
+    }
+    return Self.databaseURL(forWorkspacePath: workspacePath, homeURL: homeURL)
   }
 
   /// 正規化工作區路徑，確保符號連結或相對路徑能夠精確比對
@@ -28,12 +51,33 @@ public final class TodoDatabase: @unchecked Sendable {
     SQLiteStorage.normalizeWorkspacePath(path)
   }
 
-  private func withDatabase<T>(_ body: (OpaquePointer) throws -> T) rethrows -> T? {
-    try storage.withDatabase(busyTimeoutMs: 5000, body)
+  private func storage(forWorkspacePath workspacePath: String, ensureTables: Bool) -> SQLiteStorage
+  {
+    if let customStorage {
+      return customStorage
+    }
+    let url = Self.databaseURL(forWorkspacePath: workspacePath, homeURL: homeURL)
+    let key = url.standardizedFileURL.path
+    let (storage, needsEnsure) = cacheLock.withLock { () -> (SQLiteStorage, Bool) in
+      let existing = storageCache[key] ?? SQLiteStorage(databaseURL: url)
+      storageCache[key] = existing
+      let needs =
+        ensureTables
+        && (!initializedPaths.contains(key) || !FileManager.default.fileExists(atPath: url.path))
+      return (existing, needs)
+    }
+
+    if needsEnsure {
+      ensureTablesCreated(on: storage)
+      cacheLock.withLock {
+        _ = initializedPaths.insert(key)
+      }
+    }
+    return storage
   }
 
-  private func ensureTablesCreated() {
-    _ = withDatabase { db in
+  private func ensureTablesCreated(on storage: SQLiteStorage) {
+    _ = storage.withDatabase(busyTimeoutMs: 5000) { db in
       sqlite3_exec(db, "PRAGMA journal_mode = WAL;", nil, nil, nil)
       sqlite3_exec(db, "PRAGMA synchronous = NORMAL;", nil, nil, nil)
 
@@ -77,7 +121,8 @@ public final class TodoDatabase: @unchecked Sendable {
     let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
     let now = Date().timeIntervalSince1970
 
-    let saved = try withDatabase { db -> TodoRecord in
+    let targetStorage = storage(forWorkspacePath: workspacePath, ensureTables: true)
+    let saved = try targetStorage.withDatabase(busyTimeoutMs: 5000) { db -> TodoRecord in
       // 先檢查是否已存在相同名稱的任務
       var existingId: String?
       var existingCreatedAt: Double = now
@@ -157,8 +202,11 @@ public final class TodoDatabase: @unchecked Sendable {
   public func getTodo(name: String, workspacePath: String) -> TodoRecord? {
     let normalized = Self.normalizeWorkspacePath(workspacePath)
     let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    let dbURL = databaseURL(forWorkspacePath: workspacePath)
+    guard FileManager.default.fileExists(atPath: dbURL.path) else { return nil }
+    let targetStorage = storage(forWorkspacePath: workspacePath, ensureTables: false)
 
-    return withDatabase { db in
+    return targetStorage.withDatabase(busyTimeoutMs: 5000) { db in
       let sql = """
         SELECT id, workspace_path, name, prompt, status, created_at, updated_at
         FROM todos
@@ -181,8 +229,11 @@ public final class TodoDatabase: @unchecked Sendable {
 
   public func listTodos(workspacePath: String, status: String? = nil) -> [TodoRecord] {
     let normalized = Self.normalizeWorkspacePath(workspacePath)
+    let dbURL = databaseURL(forWorkspacePath: workspacePath)
+    guard FileManager.default.fileExists(atPath: dbURL.path) else { return [] }
+    let targetStorage = storage(forWorkspacePath: workspacePath, ensureTables: false)
 
-    return withDatabase { db in
+    return targetStorage.withDatabase(busyTimeoutMs: 5000) { db in
       var results: [TodoRecord] = []
       let sql: String
       if status != nil {
@@ -225,8 +276,11 @@ public final class TodoDatabase: @unchecked Sendable {
   public func deleteTodo(name: String, workspacePath: String) -> Bool {
     let normalized = Self.normalizeWorkspacePath(workspacePath)
     let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    let dbURL = databaseURL(forWorkspacePath: workspacePath)
+    guard FileManager.default.fileExists(atPath: dbURL.path) else { return false }
+    let targetStorage = storage(forWorkspacePath: workspacePath, ensureTables: false)
 
-    return withDatabase { db in
+    return targetStorage.withDatabase(busyTimeoutMs: 5000) { db in
       let sql = "DELETE FROM todos WHERE workspace_path = ? AND name = ?;"
       var stmt: OpaquePointer?
       guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
@@ -251,8 +305,11 @@ public final class TodoDatabase: @unchecked Sendable {
     let normalized = Self.normalizeWorkspacePath(workspacePath)
     let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
     let now = Date().timeIntervalSince1970
+    let dbURL = databaseURL(forWorkspacePath: workspacePath)
+    guard FileManager.default.fileExists(atPath: dbURL.path) else { return false }
+    let targetStorage = storage(forWorkspacePath: workspacePath, ensureTables: false)
 
-    return withDatabase { db in
+    return targetStorage.withDatabase(busyTimeoutMs: 5000) { db in
       let sql = """
         UPDATE todos 
         SET status = ?, updated_at = ?

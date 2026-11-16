@@ -51,7 +51,7 @@ public final class SessionSelectScreenController: @unchecked Sendable {
           return .continueRunning
         }
         let targetId = sessions[selectedIndex].id
-        try? database.deleteSession(id: targetId)
+        try? database.deleteSession(id: targetId, workspacePath: workspacePath)
         sessions.remove(at: selectedIndex)
         if selectedIndex >= sessions.count, !sessions.isEmpty {
           selectedIndex = sessions.count - 1

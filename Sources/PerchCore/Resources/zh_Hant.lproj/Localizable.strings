@@ -19,7 +19,7 @@
 "perch.command.tracing" = "檢視、清除或以 HTML 開啟模組與模型的通訊追蹤日誌";
 "perch.command.tracingOn" = "開啟 JSONL 通訊追蹤日誌記錄";
 "perch.command.tracingOff" = "關閉 JSONL 通訊追蹤日誌記錄";
-"perch.command.tracingClear" = "清除 .perch/tracing/ 下的追蹤與除錯日誌";
+"perch.command.tracingClear" = "清除 ~/.perch/agent/sessions/ 下的追蹤與除錯日誌";
 "perch.command.tracingView" = "產生並在瀏覽器中開啟 HTML 視覺化通訊追蹤檢視頁";
 "perch.command.clear" = "清除終端機畫面";
 "perch.command.new" = "開啟全新對話（重置對話歷史）";

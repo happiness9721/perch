@@ -197,7 +197,10 @@ struct InteractiveCommand: AsyncParsableCommand {
       }
 
       if let sId = targetId,
-        let (record, loadedMessages) = session.sessionDatabase.loadSession(id: sId)
+        let (record, loadedMessages) = session.sessionDatabase.loadSession(
+          id: sId,
+          workspacePath: workspaceURL.path
+        )
       {
         await SlashCommandDispatcher.restoreSession(
           record: record,
@@ -524,7 +527,10 @@ struct InteractiveCommand: AsyncParsableCommand {
             session.renderSessionSelectScreen()
           case .resumeSession(let targetId):
             session.closeSessionSelectScreen()
-            if let (record, loadedMessages) = session.sessionDatabase.loadSession(id: targetId) {
+            if let (record, loadedMessages) = session.sessionDatabase.loadSession(
+              id: targetId,
+              workspacePath: workspaceURL.path
+            ) {
               await SlashCommandDispatcher.restoreSession(
                 record: record,
                 loadedMessages: loadedMessages,

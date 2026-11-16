@@ -287,8 +287,6 @@ public enum MCPConfigurationLoader {
         (ws.appendingPathComponent(".agents/mcp.json"), true),
         (ws.appendingPathComponent(".agent/mcp.json"), true),
         (ws.appendingPathComponent(".mcp.json"), true),
-        (ws.appendingPathComponent(".perch/mcp.json"), true),
-        (ws.appendingPathComponent(".perch/settings.json"), false),
       ]
 
       for candidate in workspaceCandidates {

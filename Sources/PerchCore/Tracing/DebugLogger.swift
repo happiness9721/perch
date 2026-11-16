@@ -1,10 +1,11 @@
 import Foundation
 
 /// 除錯用紀錄器，僅在 tracing 開啟時啟用。
-/// 寫入與 trace 相同的 `.perch/tracing/` 目錄，副檔名為 `.log`，
+/// 寫入 `~/.perch/agent/sessions/<workspace>/tracing/` 目錄，副檔名為 `.log`，
 /// 內容為人類可讀的時間軸事件，用於分析 Running 過程卡住的原因。
 public final class DebugLogger: @unchecked Sendable {
   public let workspaceURL: URL
+  public let homeURL: URL
   public let logsDirectoryURL: URL
   public let sessionLogURL: URL
   public let latestLogURL: URL
@@ -19,26 +20,32 @@ public final class DebugLogger: @unchecked Sendable {
     set { lock.withLock { _isEnabled = newValue } }
   }
 
+  /// 最新 debug log 檔案的顯示路徑（位於 `~/.perch/agent/sessions/<workspace>/tracing/latest.log`）
   public var relativeLatestLogPath: String {
-    ".perch/tracing/latest.log"
+    SQLiteStorage.displayPathWithTilde(latestLogURL, homeURL: homeURL)
   }
 
   public init(
     workspaceURL: URL,
     isEnabled: Bool = true,
-    sessionDate: Date = Date()
+    sessionDate: Date = Date(),
+    homeURL: URL = FileManager.default.homeDirectoryForCurrentUser,
+    logsDirectoryURL: URL? = nil
   ) {
     self.workspaceURL = workspaceURL
+    self.homeURL = homeURL
     self._isEnabled = isEnabled
-    self.logsDirectoryURL = workspaceURL.appendingPathComponent(".perch/tracing")
+    self.logsDirectoryURL =
+      logsDirectoryURL
+      ?? SQLiteStorage.workspaceTracingDirectory(for: workspaceURL, homeURL: homeURL)
 
     let formatter = DateFormatter()
     formatter.dateFormat = "yyyyMMdd_HHmmss"
     formatter.locale = Locale(identifier: "en_US_POSIX")
     let timestampStr = formatter.string(from: sessionDate)
 
-    self.sessionLogURL = logsDirectoryURL.appendingPathComponent("debug_\(timestampStr).log")
-    self.latestLogURL = logsDirectoryURL.appendingPathComponent("latest.log")
+    self.sessionLogURL = self.logsDirectoryURL.appendingPathComponent("debug_\(timestampStr).log")
+    self.latestLogURL = self.logsDirectoryURL.appendingPathComponent("latest.log")
 
     let iso = ISO8601DateFormatter()
     iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -144,7 +151,7 @@ public final class DebugLogger: @unchecked Sendable {
     log("Error: \(error)", category: "error")
   }
 
-  /// 清除 Workspace 內所有除錯日誌（包含 .perch/tracing 目錄與 latest.log 連結）。
+  /// 清除當前工作區對應的所有除錯日誌（包含 `~/.perch/agent/sessions/<workspace>/tracing` 目錄與 `latest.log` 連結）。
   /// 若日誌目錄不存在，則靜默忽略，不拋出錯誤。
   public func clearAllLogs() throws {
     lock.withLock {

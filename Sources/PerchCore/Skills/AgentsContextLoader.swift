@@ -12,11 +12,10 @@ public struct AgentsContextLoader: Sendable {
   public func locateAgentsFile() -> URL? {
     let fm = FileManager.default
 
-    // 1. Workspace root AGENTS.md, .agents/AGENTS.md, or .perch/AGENTS.md
+    // 1. Workspace root AGENTS.md or .agents/AGENTS.md
     let candidates = [
       workspaceURL.appendingPathComponent("AGENTS.md"),
       workspaceURL.appendingPathComponent(".agents/AGENTS.md"),
-      workspaceURL.appendingPathComponent(".perch/AGENTS.md"),
     ]
     for candidate in candidates {
       if fm.fileExists(atPath: candidate.path) {

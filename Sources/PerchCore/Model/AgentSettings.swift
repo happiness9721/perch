@@ -262,22 +262,21 @@ public struct AgentSettings: Sendable, Equatable {
     return "{\n" + lines.joined(separator: ",\n") + "\n}\n"
   }
 
-  /// 取得預設或現有的 settings.json 檔案路徑
+  private static func homeCandidateURLs(homeURL: URL) -> [URL] {
+    [
+      homeURL.appendingPathComponent(".perch/agent/settings.json"),
+      homeURL.appendingPathComponent(".perch/agent.settings.json"),
+      homeURL.appendingPathComponent(".perch/settings.json"),
+    ]
+  }
+
+  /// 取得預設或現有的 settings.json 檔案路徑（一律位於使用者家目錄 `~/.perch/` 下）
   public static func settingsFileURL(
     workspaceURL: URL? = nil,
     customHomeURL: URL? = nil
   ) -> URL {
     let homeURL = customHomeURL ?? FileManager.default.homeDirectoryForCurrentUser
-    var candidateURLs: [URL] = []
-
-    if let ws = workspaceURL {
-      candidateURLs.append(ws.appendingPathComponent(".perch/agent/settings.json"))
-      candidateURLs.append(ws.appendingPathComponent(".perch/settings.json"))
-    }
-
-    candidateURLs.append(homeURL.appendingPathComponent(".perch/agent/settings.json"))
-    candidateURLs.append(homeURL.appendingPathComponent(".perch/agent.settings.json"))
-    candidateURLs.append(homeURL.appendingPathComponent(".perch/settings.json"))
+    let candidateURLs = homeCandidateURLs(homeURL: homeURL)
 
     for url in candidateURLs {
       if FileManager.default.fileExists(atPath: url.path) {
@@ -285,10 +284,7 @@ public struct AgentSettings: Sendable, Equatable {
       }
     }
 
-    if let ws = workspaceURL {
-      return ws.appendingPathComponent(".perch/settings.json")
-    }
-    return homeURL.appendingPathComponent(".perch/settings.json")
+    return homeURL.appendingPathComponent(".perch/agent/settings.json")
   }
 
   /// 將目前設定寫入檔案。未設定 (nil) 的欄位不會寫入，寫入的鍵名嚴格按照程式碼順序排序。
@@ -310,22 +306,13 @@ public struct AgentSettings: Sendable, Equatable {
     return destURL
   }
 
-  /// Load settings from workspace or user home directory
+  /// Load settings from user home directory (`~/.perch/`)
   public static func load(
     workspaceURL: URL? = nil,
     customHomeURL: URL? = nil
   ) -> AgentSettings {
     let homeURL = customHomeURL ?? FileManager.default.homeDirectoryForCurrentUser
-    var candidateURLs: [URL] = []
-
-    if let ws = workspaceURL {
-      candidateURLs.append(ws.appendingPathComponent(".perch/agent/settings.json"))
-      candidateURLs.append(ws.appendingPathComponent(".perch/settings.json"))
-    }
-
-    candidateURLs.append(homeURL.appendingPathComponent(".perch/agent/settings.json"))
-    candidateURLs.append(homeURL.appendingPathComponent(".perch/agent.settings.json"))
-    candidateURLs.append(homeURL.appendingPathComponent(".perch/settings.json"))
+    let candidateURLs = homeCandidateURLs(homeURL: homeURL)
 
     for url in candidateURLs {
       if FileManager.default.fileExists(atPath: url.path),

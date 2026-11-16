@@ -63,7 +63,9 @@ public struct MarkdownRenderer {
         line[line.index(after: bulletIndex)] == " "
       {
         let content = String(line[line.index(bulletIndex, offsetBy: 2)...])
-        output.append(String(repeating: " ", count: line.distance(from: line.startIndex, to: bulletIndex)) + "• ".blue + renderInline(content))
+        output.append(
+          String(repeating: " ", count: line.distance(from: line.startIndex, to: bulletIndex))
+            + "• ".blue + renderInline(content))
         continue
       }
 
@@ -74,7 +76,9 @@ public struct MarkdownRenderer {
         line[line.index(after: dotIndex)] == " "
       {
         let content = String(line[line.index(dotIndex, offsetBy: 2)...])
-        output.append(String(repeating: " ", count: line.distance(from: line.startIndex, to: dotIndex)) + "\(num).".blue.bold + " " + renderInline(content))
+        output.append(
+          String(repeating: " ", count: line.distance(from: line.startIndex, to: dotIndex))
+            + "\(num).".blue.bold + " " + renderInline(content))
         continue
       }
 

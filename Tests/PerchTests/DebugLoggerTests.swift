@@ -5,18 +5,24 @@ import Testing
 @Suite("除錯日誌功能測試 (DebugLogger)")
 struct DebugLoggerTests {
 
-  @Test("✅ DebugLogger 寫入 .log 副檔名日誌檔案至 .perch/tracing/")
+  @Test("✅ DebugLogger 寫入 .log 副檔名日誌檔案至 ~/.perch/agent/sessions/<workspace>/tracing/")
   func testDebugLoggerWritesLogFile() throws {
     let tempDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("perch_debug_\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    let homeDir = tempDir.appendingPathComponent("home")
+    let wsDir = homeDir.appendingPathComponent("Documents/project")
+    try FileManager.default.createDirectory(at: wsDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: true)
+    let logger = DebugLogger(workspaceURL: wsDir, isEnabled: true, homeURL: homeDir)
     logger.log("模型請求開始", category: "model")
     logger.log("步驟 1 執行中", category: "step")
 
     #expect(logger.isEnabled == true)
+    #expect(
+      logger.relativeLatestLogPath
+        == "~/.perch/agent/sessions/-Documents-project/tracing/latest.log")
+    #expect(!FileManager.default.fileExists(atPath: wsDir.appendingPathComponent(".perch").path))
     #expect(FileManager.default.fileExists(atPath: logger.sessionLogURL.path))
     #expect(logger.sessionLogURL.pathExtension == "log")
 
@@ -33,10 +39,14 @@ struct DebugLoggerTests {
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
     let logger1 = DebugLogger(
-      workspaceURL: tempDir, isEnabled: true, sessionDate: Date(timeIntervalSince1970: 0))
+      workspaceURL: tempDir,
+      isEnabled: true,
+      sessionDate: Date(timeIntervalSince1970: 0),
+      homeURL: tempDir
+    )
     logger1.log("session A", category: "debug")
 
-    let logger2 = DebugLogger(workspaceURL: tempDir, isEnabled: true, sessionDate: Date())
+    let logger2 = DebugLogger(workspaceURL: tempDir, isEnabled: true, homeURL: tempDir)
     logger2.log("session B", category: "debug")
 
     let dest = try FileManager.default.destinationOfSymbolicLink(
@@ -55,7 +65,7 @@ struct DebugLoggerTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: false)
+    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: false, homeURL: tempDir)
     logger.log("should not log", category: "debug")
 
     #expect(!FileManager.default.fileExists(atPath: logger.latestLogURL.path))
@@ -69,7 +79,7 @@ struct DebugLoggerTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: true)
+    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: true, homeURL: tempDir)
     logger.log("step start", category: "step")
     logger.log("step end", category: "step")
 
@@ -90,7 +100,7 @@ struct DebugLoggerTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: true)
+    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: true, homeURL: tempDir)
     try logger.clearAllLogs()
   }
 
@@ -101,7 +111,7 @@ struct DebugLoggerTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: true)
+    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: true, homeURL: tempDir)
     logger.logModelRequestStarted(model: "gpt-4o")
     logger.logModelResponseFinished(model: "gpt-4o", durationMs: 1250)
 
@@ -117,7 +127,7 @@ struct DebugLoggerTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: true)
+    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: true, homeURL: tempDir)
     logger.logToolCallStarted(toolName: "read", summary: "README.md")
     logger.logToolCallFinished(toolName: "read", success: true, durationMs: 45)
     logger.logRetry(attempt: 1, maxRetries: 3, reason: "連線請求逾時")
@@ -137,7 +147,7 @@ struct DebugLoggerTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: true)
+    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: true, homeURL: tempDir)
     logger.logError("連線中斷")
     logger.logCancelled()
     logger.logTaskCompleted()
@@ -155,7 +165,7 @@ struct DebugLoggerTests {
     try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: true)
+    let logger = DebugLogger(workspaceURL: tempDir, isEnabled: true, homeURL: tempDir)
     let context = try ToolContext(
       workspaceURL: tempDir,
       sandboxProvider: PassthroughSandboxProvider(),

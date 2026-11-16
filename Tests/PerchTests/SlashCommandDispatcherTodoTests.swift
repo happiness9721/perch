@@ -40,6 +40,8 @@ struct SlashCommandDispatcherTodoTests {
 
     let cleanup: () -> Void = {
       _ = try? FileManager.default.removeItem(at: tempDir)
+      let sessionDir = SQLiteStorage.workspaceSessionDirectory(for: tempDir)
+      _ = try? FileManager.default.removeItem(at: sessionDir)
     }
 
     return (session, runner, tempDir, skillRegistry, mcpManager, cleanup)

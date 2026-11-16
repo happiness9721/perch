@@ -2,26 +2,49 @@ import Foundation
 import SQLite3
 
 /// 管理對話 Session 與訊息歷史紀錄的持久化 SQLite 資料庫。
-/// 儲存於 `~/.perch/sessions.sqlite3`，支援跨行程鎖定安全、依 Workspace 隔離、
-/// 訊息階層級聯刪除 (CASCADE) 以及各 Workspace 上限 50 筆的自動修剪機制。
+/// 儲存於 `~/.perch/agent/sessions/<encoded-workspace>/sessions.sqlite3`，
+/// 支援跨行程鎖定安全、依 Workspace 隔離、訊息階層級聯刪除 (CASCADE) 以及各 Workspace 上限 50 筆的自動修剪機制。
 public final class SessionDatabase: @unchecked Sendable {
   public static let shared = SessionDatabase()
 
-  public let databaseURL: URL
-  private let storage: SQLiteStorage
+  public let homeURL: URL
+  public let databaseURL: URL?
+  private let customStorage: SQLiteStorage?
+  private let cacheLock = NSLock()
+  private var storageCache: [String: SQLiteStorage] = [:]
+  private var initializedPaths: Set<String> = []
 
-  private init() {
-    let perchDir = SQLiteStorage.defaultPerchDirectory()
-    self.databaseURL = perchDir.appendingPathComponent("sessions.sqlite3")
-    self.storage = SQLiteStorage(databaseURL: self.databaseURL)
-    ensureTablesCreated()
+  /// 依使用者家目錄初始化，各工作區會各自隔離儲存於 `~/.perch/agent/sessions/<encoded-workspace>/sessions.sqlite3`。
+  public init(homeURL: URL = FileManager.default.homeDirectoryForCurrentUser) {
+    self.homeURL = homeURL
+    self.databaseURL = nil
+    self.customStorage = nil
   }
 
   /// 僅供測試或自訂路徑使用：以指定 SQLite 檔案路徑初始化。
   public init(databaseURL: URL) {
+    self.homeURL = FileManager.default.homeDirectoryForCurrentUser
     self.databaseURL = databaseURL
-    self.storage = SQLiteStorage(databaseURL: databaseURL)
-    ensureTablesCreated()
+    let storage = SQLiteStorage(databaseURL: databaseURL)
+    self.customStorage = storage
+    ensureTablesCreated(on: storage)
+  }
+
+  /// 取得指定工作區對應的 `sessions.sqlite3` 檔案路徑。
+  public static func databaseURL(
+    forWorkspacePath workspacePath: String,
+    homeURL: URL = FileManager.default.homeDirectoryForCurrentUser
+  ) -> URL {
+    SQLiteStorage.workspaceSessionDirectory(forWorkspacePath: workspacePath, homeURL: homeURL)
+      .appendingPathComponent("sessions.sqlite3")
+  }
+
+  /// 取得目前實例中指定工作區對應的 `sessions.sqlite3` 檔案路徑。
+  public func databaseURL(forWorkspacePath workspacePath: String) -> URL {
+    if let databaseURL {
+      return databaseURL
+    }
+    return Self.databaseURL(forWorkspacePath: workspacePath, homeURL: homeURL)
   }
 
   /// 正規化工作區路徑，確保符號連結或相對路徑能夠精確比對
@@ -29,12 +52,59 @@ public final class SessionDatabase: @unchecked Sendable {
     SQLiteStorage.normalizeWorkspacePath(path)
   }
 
-  private func withDatabase<T>(_ body: (OpaquePointer) throws -> T) rethrows -> T? {
-    try storage.withDatabase(busyTimeoutMs: 5000, body)
+  private func storage(forWorkspacePath workspacePath: String, ensureTables: Bool) -> SQLiteStorage
+  {
+    if let customStorage {
+      return customStorage
+    }
+    let url = Self.databaseURL(forWorkspacePath: workspacePath, homeURL: homeURL)
+    return storage(atDatabaseURL: url, ensureTables: ensureTables)
   }
 
-  private func ensureTablesCreated() {
-    _ = withDatabase { db in
+  private func storage(atDatabaseURL url: URL, ensureTables: Bool) -> SQLiteStorage {
+    if let customStorage {
+      return customStorage
+    }
+    let key = url.standardizedFileURL.path
+    let (storage, needsEnsure) = cacheLock.withLock { () -> (SQLiteStorage, Bool) in
+      let existing = storageCache[key] ?? SQLiteStorage(databaseURL: url)
+      storageCache[key] = existing
+      let needs =
+        ensureTables
+        && (!initializedPaths.contains(key) || !FileManager.default.fileExists(atPath: url.path))
+      return (existing, needs)
+    }
+
+    if needsEnsure {
+      ensureTablesCreated(on: storage)
+      cacheLock.withLock {
+        _ = initializedPaths.insert(key)
+      }
+    }
+    return storage
+  }
+
+  private func allWorkspaceDatabaseURLs() -> [URL] {
+    let sessionsRoot = SQLiteStorage.defaultPerchDirectory(homeURL: homeURL)
+      .appendingPathComponent("agent")
+      .appendingPathComponent("sessions")
+    guard
+      let dirs = try? FileManager.default.contentsOfDirectory(
+        at: sessionsRoot,
+        includingPropertiesForKeys: [.isDirectoryKey],
+        options: [.skipsHiddenFiles]
+      )
+    else {
+      return []
+    }
+    return dirs.compactMap { dir in
+      let dbURL = dir.appendingPathComponent("sessions.sqlite3")
+      return FileManager.default.fileExists(atPath: dbURL.path) ? dbURL : nil
+    }
+  }
+
+  private func ensureTablesCreated(on storage: SQLiteStorage) {
+    _ = storage.withDatabase(busyTimeoutMs: 5000) { db in
       sqlite3_exec(db, "PRAGMA journal_mode = WAL;", nil, nil, nil)
       sqlite3_exec(db, "PRAGMA synchronous = NORMAL;", nil, nil, nil)
       sqlite3_exec(db, "PRAGMA foreign_keys = ON;", nil, nil, nil)
@@ -86,8 +156,10 @@ public final class SessionDatabase: @unchecked Sendable {
   /// 會同步執行每工作區上限 50 筆的自動修剪。
   public func saveSession(_ session: SessionRecord, messages: [ChatMessage]) throws {
     let normalizedPath = Self.normalizeWorkspacePath(session.workspacePath)
+    let targetStorage = storage(forWorkspacePath: session.workspacePath, ensureTables: true)
 
-    _ = withDatabase { db in
+    _ = targetStorage.withDatabase(busyTimeoutMs: 5000) { db in
+      sqlite3_exec(db, "PRAGMA foreign_keys = ON;", nil, nil, nil)
       sqlite3_exec(db, "BEGIN IMMEDIATE TRANSACTION;", nil, nil, nil)
 
       // 1. 儲存或更新 sessions 表
@@ -215,9 +287,11 @@ public final class SessionDatabase: @unchecked Sendable {
   /// 取得指定 Workspace 下的所有 Session 列表（依更新時間由新至舊排序）。
   public func listSessions(workspacePath: String, limit: Int = 50) -> [SessionRecord] {
     let normalizedPath = Self.normalizeWorkspacePath(workspacePath)
-    guard FileManager.default.fileExists(atPath: databaseURL.path) else { return [] }
+    let dbURL = databaseURL(forWorkspacePath: workspacePath)
+    guard FileManager.default.fileExists(atPath: dbURL.path) else { return [] }
+    let targetStorage = storage(forWorkspacePath: workspacePath, ensureTables: false)
 
-    return withDatabase { db in
+    return targetStorage.withDatabase(busyTimeoutMs: 5000) { db in
       var stmt: OpaquePointer?
       var results: [SessionRecord] = []
       let query = """
@@ -287,10 +361,40 @@ public final class SessionDatabase: @unchecked Sendable {
   }
 
   /// 完整載入指定的 Session 元資料與所有歷史訊息。
-  public func loadSession(id: String) -> (record: SessionRecord, messages: [ChatMessage])? {
-    guard FileManager.default.fileExists(atPath: databaseURL.path) else { return nil }
+  public func loadSession(
+    id: String,
+    workspacePath: String? = nil
+  ) -> (record: SessionRecord, messages: [ChatMessage])? {
+    if let customStorage {
+      guard FileManager.default.fileExists(atPath: customStorage.databaseURL.path) else {
+        return nil
+      }
+      return loadSession(id: id, from: customStorage)
+    }
 
-    let nested: (record: SessionRecord, messages: [ChatMessage])?? = withDatabase { db in
+    if let workspacePath {
+      let dbURL = Self.databaseURL(forWorkspacePath: workspacePath, homeURL: homeURL)
+      guard FileManager.default.fileExists(atPath: dbURL.path) else { return nil }
+      let targetStorage = storage(forWorkspacePath: workspacePath, ensureTables: false)
+      return loadSession(id: id, from: targetStorage)
+    }
+
+    for dbURL in allWorkspaceDatabaseURLs() {
+      let targetStorage = storage(atDatabaseURL: dbURL, ensureTables: false)
+      if let result = loadSession(id: id, from: targetStorage) {
+        return result
+      }
+    }
+    return nil
+  }
+
+  private func loadSession(
+    id: String,
+    from targetStorage: SQLiteStorage
+  ) -> (record: SessionRecord, messages: [ChatMessage])? {
+    let nested: (record: SessionRecord, messages: [ChatMessage])?? = targetStorage.withDatabase(
+      busyTimeoutMs: 5000
+    ) { db in
       var sessStmt: OpaquePointer?
       let sessQuery = """
         SELECT s.id, s.workspace_path, s.title, s.model, s.reasoning_tier,
@@ -407,15 +511,42 @@ public final class SessionDatabase: @unchecked Sendable {
   // MARK: - Delete Session
 
   /// 刪除指定 ID 的 Session（關聯的 messages 將透過 FOREIGN KEY CASCADE 一併刪除）。
-  public func deleteSession(id: String) throws {
-    _ = withDatabase { db in
+  public func deleteSession(id: String, workspacePath: String? = nil) throws {
+    if let customStorage {
+      guard FileManager.default.fileExists(atPath: customStorage.databaseURL.path) else { return }
+      _ = deleteSession(id: id, from: customStorage)
+      return
+    }
+
+    if let workspacePath {
+      let dbURL = Self.databaseURL(forWorkspacePath: workspacePath, homeURL: homeURL)
+      guard FileManager.default.fileExists(atPath: dbURL.path) else { return }
+      let targetStorage = storage(forWorkspacePath: workspacePath, ensureTables: false)
+      _ = deleteSession(id: id, from: targetStorage)
+      return
+    }
+
+    for dbURL in allWorkspaceDatabaseURLs() {
+      let targetStorage = storage(atDatabaseURL: dbURL, ensureTables: false)
+      if deleteSession(id: id, from: targetStorage) {
+        return
+      }
+    }
+  }
+
+  @discardableResult
+  private func deleteSession(id: String, from targetStorage: SQLiteStorage) -> Bool {
+    targetStorage.withDatabase(busyTimeoutMs: 5000) { db in
+      sqlite3_exec(db, "PRAGMA foreign_keys = ON;", nil, nil, nil)
       var stmt: OpaquePointer?
       if sqlite3_prepare_v2(db, "DELETE FROM sessions WHERE id = ?;", -1, &stmt, nil) == SQLITE_OK {
         sqlite3_bind_text(stmt, 1, id, -1, sqliteTransient)
         _ = sqlite3_step(stmt)
         sqlite3_finalize(stmt)
+        return sqlite3_changes(db) > 0
       }
-    }
+      return false
+    } ?? false
   }
 
   // MARK: - Serialization Helpers

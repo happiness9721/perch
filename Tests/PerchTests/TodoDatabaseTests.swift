@@ -133,4 +133,38 @@ struct TodoDatabaseTests {
     let deleteAgain = db.deleteTodo(name: "即將被刪除的任務", workspacePath: workspace)
     #expect(deleteAgain == false)
   }
+
+  @Test("✅ 依工作區路徑編碼將 todos.sqlite3 隔離存放在 ~/.perch/agent/sessions/<workspace>/")
+  func testHomeDirectoryPerWorkspaceIsolation() throws {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("perch_todo_home_\(UUID().uuidString)")
+    let fakeHome = tempDir.appendingPathComponent("home")
+    let ws1 = fakeHome.appendingPathComponent("Documents/happiness9721/perch")
+    let ws2 = fakeHome.appendingPathComponent("Documents/other-app")
+    try FileManager.default.createDirectory(at: ws1, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: ws2, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let db = TodoDatabase(homeURL: fakeHome)
+
+    // 尚未寫入前查詢不應建立空資料庫檔
+    #expect(db.listTodos(workspacePath: ws1.path).isEmpty)
+    let expectedDB1 = fakeHome.appendingPathComponent(
+      ".perch/agent/sessions/-Documents-happiness9721-perch/todos.sqlite3")
+    #expect(!FileManager.default.fileExists(atPath: expectedDB1.path))
+
+    try db.saveTodo(name: "任務一", prompt: "Prompt 1", workspacePath: ws1.path)
+    try db.saveTodo(name: "任務二", prompt: "Prompt 2", workspacePath: ws2.path)
+
+    let expectedDB2 = fakeHome.appendingPathComponent(
+      ".perch/agent/sessions/-Documents-other-app/todos.sqlite3")
+    #expect(FileManager.default.fileExists(atPath: expectedDB1.path))
+    #expect(FileManager.default.fileExists(atPath: expectedDB2.path))
+    #expect(!FileManager.default.fileExists(atPath: ws1.appendingPathComponent(".perch").path))
+    #expect(!FileManager.default.fileExists(atPath: ws2.appendingPathComponent(".perch").path))
+
+    #expect(db.listTodos(workspacePath: ws1.path).map(\.name) == ["任務一"])
+    #expect(db.listTodos(workspacePath: ws2.path).map(\.name) == ["任務二"])
+    #expect(db.getTodo(name: "任務二", workspacePath: ws1.path) == nil)
+  }
 }
