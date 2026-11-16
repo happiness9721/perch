@@ -187,6 +187,19 @@ struct InteractiveCommand: AsyncParsableCommand {
     )
     let runner = AgentRunner(client: client, registry: registry, loop: initialLoop)
 
+    let rawMode = TerminalRawMode()
+    if isInteractive {
+      TerminalWindow.enterAlternateScreen()
+      rawMode.enable()
+    }
+    defer {
+      if isInteractive {
+        rawMode.disable()
+        TerminalWindow.showCursor()
+        TerminalWindow.exitAlternateScreen()
+      }
+    }
+
     var didResumeAtStartup = false
     if common.resume || common.sessionId != nil {
       let targetId: String?
@@ -229,16 +242,6 @@ struct InteractiveCommand: AsyncParsableCommand {
         padForInteractive: isInteractive,
         promptState: &session.promptState
       )
-    }
-
-    let rawMode = TerminalRawMode()
-    if isInteractive {
-      rawMode.enable()
-    }
-    defer {
-      if isInteractive {
-        rawMode.disable()
-      }
     }
 
     if isInteractive && !didResumeAtStartup {
@@ -608,6 +611,11 @@ struct InteractiveCommand: AsyncParsableCommand {
           continue
         }
 
+        if session.historyViewport.focus == .history {
+          Self.handleHistoryNavigationKey(key, session: session, runner: runner, spinner: spinner)
+          continue
+        }
+
         switch key {
         case .windowResize, .ctrlL:
           session.refreshScreen()
@@ -679,7 +687,15 @@ struct InteractiveCommand: AsyncParsableCommand {
             session.commandMenu.update(
               query: session.textInput.currentLine, cursorCol: session.textInput.cursorCol)
             session.renderPrompt()
+          } else {
+            session.toggleFocus()
           }
+
+        case .pageUp:
+          session.scrollHistoryPageUp()
+
+        case .pageDown:
+          session.scrollHistoryPageDown()
 
         case .up:
           if session.commandMenu.isVisible {
@@ -943,5 +959,47 @@ struct InteractiveCommand: AsyncParsableCommand {
       }
     }
     await mcpManager.shutdownAll()
+  }
+
+  /// 處理歷史訊息框焦點模式下的鍵盤導覽操作
+  private static func handleHistoryNavigationKey(
+    _ key: TerminalKey,
+    session: InteractiveSession,
+    runner: AgentRunner,
+    spinner: TerminalSpinner
+  ) {
+    switch key {
+    case .up, .char("k"):
+      session.scrollHistoryUp(1)
+    case .down, .char("j"):
+      session.scrollHistoryDown(1)
+    case .ctrlU:
+      session.scrollHistoryHalfPageUp()
+    case .ctrlD:
+      session.scrollHistoryHalfPageDown()
+    case .pageUp:
+      session.scrollHistoryPageUp()
+    case .pageDown:
+      session.scrollHistoryPageDown()
+    case .char("g"), .home:
+      session.scrollHistoryToTop()
+    case .char("G"), .end:
+      session.scrollHistoryToBottom()
+    case .tab, .escape:
+      session.setFocus(.input)
+    case .windowResize, .ctrlL:
+      session.refreshScreen()
+    case .ctrlC:
+      if session.isExecuting {
+        runner.cancel()
+        spinner.stop()
+        session.finishExecution(render: false)
+        session.printAbovePrompt("✖ Task interrupted by user".red)
+      } else {
+        session.setFocus(.input)
+      }
+    default:
+      break
+    }
   }
 }

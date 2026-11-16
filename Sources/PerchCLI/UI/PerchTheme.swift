@@ -60,12 +60,13 @@ public struct PromptRenderState: Sendable {
 
   /// 將印在輸入框上方的輸出文字拆分為單一終端機列並寫入 `aboveLines` 緩衝區；
   /// 若下方仍有尚未填滿的 `remainingBottomPadding` 空白列，同步扣減對應列數。
+  @discardableResult
   public mutating func recordOutput(
     _ text: String,
     cols: Int = 80,
-    maxStoredLines: Int = 200,
-    maxStoredRawOutputs: Int = 100
-  ) {
+    maxStoredLines: Int = 10_000,
+    maxStoredRawOutputs: Int = 2_000
+  ) -> Int {
     rawOutputs.append(text)
     if rawOutputs.count > maxStoredRawOutputs {
       rawOutputs.removeFirst(rawOutputs.count - maxStoredRawOutputs)
@@ -85,10 +86,11 @@ public struct PromptRenderState: Sendable {
     if aboveLines.count > maxStoredLines {
       aboveLines.removeFirst(aboveLines.count - maxStoredLines)
     }
+    return addedRows
   }
 
   /// 當終端機視窗寬度改變時，根據儲存的原始輸出文字依最新欄寬重新拆解每一列
-  public mutating func recomputeAboveLines(cols: Int, maxStoredLines: Int = 200) {
+  public mutating func recomputeAboveLines(cols: Int, maxStoredLines: Int = 10_000) {
     guard !rawOutputs.isEmpty else { return }
     let safeCols = max(10, cols)
     var newAbove: [String] = []
@@ -127,9 +129,11 @@ public struct PromptRenderState: Sendable {
   /// - 若 `virtualOutputLines` 尾端有空白補齊列（例如剛啟動時的底部墊高空行），優先消耗空白列，使上方標題與輸出保持不動；
   /// - 若輸出文字已靠近提示框頂端，展開提示框時會將最後幾列輸出往上推移，使最新一列輸出始終緊貼提示框上緣而不被遮蓋；
   ///   當提示框縮回時，上方輸出視窗自動往下拉回原位。
-  public func visibleOutputWindowLines(forPromptHeight promptHeight: Int, totalRows: Int)
-    -> [String]
-  {
+  public func visibleOutputWindowLines(
+    forPromptHeight promptHeight: Int,
+    totalRows: Int,
+    scrollOffsetFromBottom: Int = 0
+  ) -> [String] {
     let effectivePromptHeight = min(totalRows, promptHeight)
     let visibleOutputRows = max(0, totalRows - effectivePromptHeight)
     guard visibleOutputRows > 0 else { return [] }
@@ -148,7 +152,9 @@ public struct PromptRenderState: Sendable {
     }
 
     let absorbed = min(extra, trailingBlankPadding)
-    let endIndex = max(0, lines.count - absorbed)
+    let maxOffset = max(0, lines.count - absorbed - visibleOutputRows)
+    let effectiveOffset = min(max(0, scrollOffsetFromBottom), maxOffset)
+    let endIndex = max(0, lines.count - absorbed - effectiveOffset)
     let startIndex = max(0, endIndex - visibleOutputRows)
     let slice = Array(lines[startIndex..<endIndex])
     if slice.count < visibleOutputRows {
@@ -376,6 +382,7 @@ public enum PerchTheme {
     mediaLines: [String]? = nil,
     hasLastToolOutput: Bool = false,
     isLastOutputExpanded: Bool = false,
+    isHistoryFocused: Bool = false,
     state: inout PromptRenderState
   ) {
     guard TerminalWindow.isTTY else { return }
@@ -398,6 +405,7 @@ public enum PerchTheme {
       mediaLines: mediaLines,
       hasLastToolOutput: hasLastToolOutput,
       isLastOutputExpanded: isLastOutputExpanded,
+      isHistoryFocused: isHistoryFocused,
       state: &state
     )
     print(sequence, terminator: "")
@@ -425,6 +433,7 @@ public enum PerchTheme {
     mediaLines: [String]? = nil,
     hasLastToolOutput: Bool = false,
     isLastOutputExpanded: Bool = false,
+    isHistoryFocused: Bool = false,
     state: inout PromptRenderState
   ) -> String {
     // 1. Format Top Lines (Media Attachments, Expanded Panel or Running Status; Command Menu is below Lower Separator)
@@ -571,10 +580,19 @@ public enum PerchTheme {
       ? (isLastOutputExpanded ? "  •  Ctrl+O: Collapse".blue : "  •  Ctrl+O: Output".dim)
       : ""
 
-    let leftStatus =
-      (executionStatus != nil)
-      ? " [Running] Pre-type your next prompt".dim.yellow
-      : " /model to switch  •  /skills for skills  •  /help for guide".dim
+    let leftStatus: String
+    let plainLeft: String
+    if isHistoryFocused {
+      plainLeft =
+        " [History] ↑↓/jk: scroll • ^U/^D: ½pg • g/G: top/bot • Tab/Esc: input"
+      leftStatus = plainLeft.yellow.bold
+    } else if executionStatus != nil {
+      plainLeft = " [Running] Pre-type your next prompt"
+      leftStatus = plainLeft.dim.yellow
+    } else {
+      plainLeft = " /model to switch  •  /skills for skills  •  /help for guide"
+      leftStatus = plainLeft.dim
+    }
     let rightStatus =
       ctxStatus + "  •  " + "model: ".dim + modelName.bold.blue + "  •  " + "reasoning: ".dim
       + reasoningTier.bold.yellow
@@ -586,15 +604,31 @@ public enum PerchTheme {
       ? (isLastOutputExpanded ? "  •  Ctrl+O: Collapse" : "  •  Ctrl+O: Output") : ""
     let plainCtx =
       "ctx: \(contextUsedTokens.formatTokenCount)/\(contextWindow.formatTokenCount) (\(pctStr)%)"
-    let plainLeft =
-      (executionStatus != nil)
-      ? " [Running] Pre-type your next prompt"
-      : " /model to switch  •  /skills for skills  •  /help for guide"
     let plainRight =
       "\(plainCtx)  •  model: \(modelName)  •  reasoning: \(reasoningTier)\(plainTracing)\(plainCtrlO) "
-    let spaceCount = max(1, cols - plainLeft.count - plainRight.count)
-    let statusBar =
-      leftStatus + "".padding(toLength: spaceCount, withPad: " ", startingAt: 0) + rightStatus
+    let leftW = plainLeft.visibleDisplayWidth
+    let rightW = plainRight.visibleDisplayWidth
+    let statusBar: String
+    if isHistoryFocused && leftW + 1 + rightW > cols {
+      let leftBudget = max(0, cols - 1 - rightW)
+      if leftBudget >= 15 {
+        let truncatedLeft =
+          (PromptRenderState.splitIntoTerminalRows(leftStatus, maxCols: leftBudget).first ?? "")
+          + "\u{001B}[0m"
+        let pad = max(1, cols - truncatedLeft.visibleDisplayWidth - rightW)
+        statusBar = truncatedLeft + String(repeating: " ", count: pad) + rightStatus
+      } else {
+        statusBar =
+          (PromptRenderState.splitIntoTerminalRows(
+            leftStatus + " " + rightStatus, maxCols: max(10, cols)
+          )
+          .first ?? leftStatus) + "\u{001B}[0m"
+      }
+    } else {
+      let spaceCount = max(1, cols - leftW - rightW)
+      statusBar =
+        leftStatus + "".padding(toLength: spaceCount, withPad: " ", startingAt: 0) + rightStatus
+    }
     out += "\u{001B}[2K" + statusBar
 
     // 10. Move cursor back up to active input line
@@ -603,8 +637,8 @@ public enum PerchTheme {
       out += "\u{001B}[\(linesFromBottom)A"
     }
 
-    // 11. Position cursor at active column (always visible for typing)
-    out += "\u{001B}[?25h"
+    // 11. Position cursor at active column (hide cursor when browsing history)
+    out += isHistoryFocused ? "\u{001B}[?25l" : "\u{001B}[?25h"
     let activeLine =
       (cursorLine < inputLines.count) ? inputLines[cursorLine] : ""
     let prefixWidth = activeLine.displayPrefixWidth(upTo: cursorCol)
@@ -948,6 +982,30 @@ public enum PerchTheme {
     }
 
     return formatted.joined(separator: "\n")
+  }
+
+  /// 將徽章疊加在指定輸出列的右上角，保留左側既有文字（含 ANSI 色彩）並確保總顯示寬度不超過 `cols`。
+  public static func overlayTopRightBadge(
+    on line: String,
+    styledBadge: String,
+    badgeDisplayWidth: Int,
+    cols: Int
+  ) -> String {
+    guard cols > 0 else { return "" }
+    guard badgeDisplayWidth < cols else {
+      return PromptRenderState.splitIntoTerminalRows(styledBadge, maxCols: cols).first ?? ""
+    }
+    let leftBudget = cols - badgeDisplayWidth
+    let truncatedLeft: String
+    if line.isEmpty {
+      truncatedLeft = ""
+    } else {
+      truncatedLeft = PromptRenderState.splitIntoTerminalRows(line, maxCols: leftBudget).first ?? ""
+    }
+    let leftWidth = truncatedLeft.visibleDisplayWidth
+    let padSpaces = max(0, leftBudget - leftWidth)
+    let resetPrefix = truncatedLeft.contains("\u{001B}[") ? "\u{001B}[0m" : ""
+    return truncatedLeft + resetPrefix + String(repeating: " ", count: padSpaces) + styledBadge
   }
 }
 

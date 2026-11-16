@@ -71,6 +71,18 @@ public struct TerminalWindow {
     print("\u{001B}[J", terminator: "")
     fflush(stdout)
   }
+
+  public static func hideCursor() {
+    guard isTTY else { return }
+    print("\u{001B}[?25l", terminator: "")
+    fflush(stdout)
+  }
+
+  public static func showCursor() {
+    guard isTTY else { return }
+    print("\u{001B}[?25h", terminator: "")
+    fflush(stdout)
+  }
 }
 
 public enum TerminalColor {
@@ -256,6 +268,8 @@ public enum TerminalKey: Equatable, Sendable {
   case right
   case home
   case end
+  case pageUp
+  case pageDown
   case ctrlC
   case ctrlD
   case ctrlO
@@ -487,6 +501,18 @@ public final class TerminalKeyReader: @unchecked Sendable {
           let tailStr = String(decoding: tail, as: UTF8.self)
           if tailStr == "3~" {
             return .backspace
+          }
+          if tailStr == "5~" {
+            return .pageUp
+          }
+          if tailStr == "6~" {
+            return .pageDown
+          }
+          if tailStr == "1~" || tailStr == "7~" {
+            return .home
+          }
+          if tailStr == "4~" || tailStr == "8~" {
+            return .end
           }
           if tailStr.contains("13;2") || tailStr.contains("27;2") {
             return .newline

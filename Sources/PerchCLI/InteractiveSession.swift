@@ -35,6 +35,7 @@ final class InteractiveSession: @unchecked Sendable {
   var textInput = TextInputState()
   var commandMenu = CommandMenuState()
   var promptState = PromptRenderState()
+  var historyViewport = HistoryViewportState()
   var isExecuting: Bool = false
   var executionStatus: String? = nil
   var queuedPrompt: String? = nil
@@ -890,43 +891,18 @@ final class InteractiveSession: @unchecked Sendable {
     promptState.recomputeAboveLines(cols: cols)
 
     // 4. 計算底部選單或提示框所需高度
-    let promptHeight: Int
-    if let screen = settingsScreen {
-      promptHeight = screen.render(cols: cols).components(separatedBy: "\n").count
-    } else if let screen = sessionSelectScreen {
-      promptHeight = screen.render(cols: cols).components(separatedBy: "\n").count
-    } else if let screen = todoListScreen {
-      promptHeight = screen.render(cols: cols).components(separatedBy: "\n").count
-    } else if let screen = questionScreen {
-      promptHeight =
-        screen.renderWithCursor(cols: cols).rendered.components(separatedBy: "\n").count
-    } else {
-      var topLines: [String] = []
-      if let media = buildMediaPanel(), !media.isEmpty {
-        topLines.append(contentsOf: media)
-      }
-      if let panel = buildExpandedPanel(maxCols: cols, maxRows: rows), !panel.isEmpty {
-        topLines.append(contentsOf: panel)
-      } else if let status = executionStatus {
-        topLines.append(" " + status)
-      }
-      let rawMenuLines =
-        commandMenu.isVisible ? PerchTheme.renderCommandMenu(menu: commandMenu, maxCols: cols) : []
-      let maxMenuLines = max(0, rows - 7)
-      let submenuLines = Array(rawMenuLines.prefix(maxMenuLines))
-      let bottomMenuHeight = submenuLines.count
-
-      let inputBlockHeight = textInput.lines.count + 2
-      let statusBarHeight = 1
-      let fixedBottomHeight = inputBlockHeight + statusBarHeight + bottomMenuHeight
-      let maxTopHeight = max(0, rows - fixedBottomHeight - 1)
-      let effectiveTopHeight = min(topLines.count, maxTopHeight)
-      promptHeight = effectiveTopHeight + textInput.lines.count + bottomMenuHeight + 3
-    }
+    let promptHeight = currentPromptHeightLocked(rows: rows, cols: cols)
 
     // 5. 輸出上方歷史訊息，並以空白行墊高，確保輸入框永遠貼齊畫面最底
     let availableRows = max(0, rows - promptHeight)
-    if promptState.aboveLines.count >= availableRows {
+    let hasSubscreen =
+      settingsScreen != nil || sessionSelectScreen != nil || todoListScreen != nil
+      || questionScreen != nil
+    if !hasSubscreen {
+      renderHistoryViewportLocked(rows: rows, cols: cols, promptHeight: promptHeight)
+      promptState.remainingBottomPadding = max(0, availableRows - promptState.aboveLines.count)
+      promptState.isCursorAboveBottomPadding = false
+    } else if promptState.aboveLines.count >= availableRows {
       let linesToPrint = promptState.aboveLines.suffix(availableRows)
       for line in linesToPrint {
         print(line)
@@ -959,6 +935,192 @@ final class InteractiveSession: @unchecked Sendable {
     }
   }
 
+  private func currentPromptHeightLocked(rows: Int, cols: Int) -> Int {
+    if let screen = settingsScreen {
+      return screen.render(cols: cols).components(separatedBy: "\n").count
+    } else if let screen = sessionSelectScreen {
+      return screen.render(cols: cols).components(separatedBy: "\n").count
+    } else if let screen = todoListScreen {
+      return screen.render(cols: cols).components(separatedBy: "\n").count
+    } else if let screen = questionScreen {
+      return screen.renderWithCursor(cols: cols).rendered.components(separatedBy: "\n").count
+    }
+
+    var topLines: [String] = []
+    if let media = buildMediaPanel(), !media.isEmpty {
+      topLines.append(contentsOf: media)
+    }
+    if let panel = buildExpandedPanel(maxCols: cols, maxRows: rows), !panel.isEmpty {
+      topLines.append(contentsOf: panel)
+    } else if let status = executionStatus {
+      topLines.append(" " + status)
+    }
+    let rawMenuLines =
+      commandMenu.isVisible ? PerchTheme.renderCommandMenu(menu: commandMenu, maxCols: cols) : []
+    let maxMenuLines = max(0, rows - 7)
+    let submenuLines = Array(rawMenuLines.prefix(maxMenuLines))
+    let bottomMenuHeight = submenuLines.count
+
+    let inputBlockHeight = textInput.lines.count + 2
+    let statusBarHeight = 1
+    let fixedBottomHeight = inputBlockHeight + statusBarHeight + bottomMenuHeight
+    let maxTopHeight = max(0, rows - fixedBottomHeight - 1)
+    let effectiveTopHeight = min(topLines.count, maxTopHeight)
+    return effectiveTopHeight + textInput.lines.count + bottomMenuHeight + 3
+  }
+
+  private func renderHistoryViewportLocked(rows: Int, cols: Int, promptHeight: Int) {
+    let availableRows = max(0, rows - promptHeight)
+    guard availableRows > 0 else { return }
+
+    let totalLines = promptState.aboveLines.count
+    historyViewport.clamp(totalLines: totalLines, visibleRows: availableRows)
+
+    var visibleLines = promptState.visibleOutputWindowLines(
+      forPromptHeight: promptHeight,
+      totalRows: rows,
+      scrollOffsetFromBottom: historyViewport.scrollOffsetFromBottom
+    )
+
+    if historyViewport.shouldShowBadge, !visibleLines.isEmpty {
+      let badgeText =
+        " " + historyViewport.badgeText(totalLines: totalLines, visibleRows: availableRows) + " "
+      let styledBadge = badgeText.bgSwiftOrange
+      visibleLines[0] = PerchTheme.overlayTopRightBadge(
+        on: visibleLines[0],
+        styledBadge: styledBadge,
+        badgeDisplayWidth: badgeText.displayWidth,
+        cols: cols
+      )
+    }
+
+    var out = ""
+    for (idx, line) in visibleLines.enumerated() {
+      let row = idx + 1
+      out += "\u{001B}[\(row);1H\u{001B}[2K" + line + "\u{001B}[0m"
+    }
+    print(out, terminator: "")
+    fflush(stdout)
+  }
+
+  private func renderHistoryViewportAndPromptLocked() {
+    let (rows, cols) = TerminalWindow.size()
+    let promptHeight = currentPromptHeightLocked(rows: rows, cols: cols)
+    let availableRows = max(0, rows - promptHeight)
+    renderHistoryViewportLocked(rows: rows, cols: cols, promptHeight: promptHeight)
+    // 明確將游標移至提示框起始列 (availableRows + 1, col 1)，避免接續在上方歷史列尾端造成跑版
+    promptState.previousHeight = 0
+    promptState.previousTopHeight = 0
+    promptState.previousBottomMenuHeight = 0
+    promptState.previousCursorLine = 0
+    promptState.remainingBottomPadding = 0
+    promptState.isCursorAboveBottomPadding = false
+    TerminalWindow.moveCursor(row: availableRows + 1, col: 1)
+    renderPromptLocked()
+  }
+
+  func toggleFocus() {
+    guard isInteractive else { return }
+    lock.withLock {
+      let next: FocusArea = (historyViewport.focus == .input) ? .history : .input
+      historyViewport.switchFocus(to: next)
+      renderHistoryViewportAndPromptLocked()
+    }
+  }
+
+  func setFocus(_ focus: FocusArea) {
+    guard isInteractive else { return }
+    lock.withLock {
+      guard historyViewport.focus != focus else { return }
+      historyViewport.switchFocus(to: focus)
+      renderHistoryViewportAndPromptLocked()
+    }
+  }
+
+  func scrollHistoryUp(_ lines: Int = 1) {
+    guard isInteractive else { return }
+    lock.withLock {
+      let (rows, cols) = TerminalWindow.size()
+      let promptHeight = currentPromptHeightLocked(rows: rows, cols: cols)
+      let availableRows = max(0, rows - promptHeight)
+      historyViewport.scrollUp(
+        lines, totalLines: promptState.aboveLines.count, visibleRows: availableRows)
+      renderHistoryViewportAndPromptLocked()
+    }
+  }
+
+  func scrollHistoryDown(_ lines: Int = 1) {
+    guard isInteractive else { return }
+    lock.withLock {
+      historyViewport.scrollDown(lines)
+      renderHistoryViewportAndPromptLocked()
+    }
+  }
+
+  func scrollHistoryHalfPageUp() {
+    let (rows, cols) = TerminalWindow.size()
+    let half = lock.withLock {
+      let promptHeight = currentPromptHeightLocked(rows: rows, cols: cols)
+      return max(1, max(0, rows - promptHeight) / 2)
+    }
+    scrollHistoryUp(half)
+  }
+
+  func scrollHistoryHalfPageDown() {
+    let (rows, cols) = TerminalWindow.size()
+    let half = lock.withLock {
+      let promptHeight = currentPromptHeightLocked(rows: rows, cols: cols)
+      return max(1, max(0, rows - promptHeight) / 2)
+    }
+    scrollHistoryDown(half)
+  }
+
+  func scrollHistoryPageUp() {
+    let (rows, cols) = TerminalWindow.size()
+    let page = lock.withLock {
+      let promptHeight = currentPromptHeightLocked(rows: rows, cols: cols)
+      return max(1, max(0, rows - promptHeight) - 2)
+    }
+    scrollHistoryUp(page)
+  }
+
+  func scrollHistoryPageDown() {
+    let (rows, cols) = TerminalWindow.size()
+    let page = lock.withLock {
+      let promptHeight = currentPromptHeightLocked(rows: rows, cols: cols)
+      return max(1, max(0, rows - promptHeight) - 2)
+    }
+    scrollHistoryDown(page)
+  }
+
+  func scrollHistoryToTop() {
+    guard isInteractive else { return }
+    lock.withLock {
+      let (rows, cols) = TerminalWindow.size()
+      let promptHeight = currentPromptHeightLocked(rows: rows, cols: cols)
+      let availableRows = max(0, rows - promptHeight)
+      historyViewport.scrollToTop(
+        totalLines: promptState.aboveLines.count, visibleRows: availableRows)
+      renderHistoryViewportAndPromptLocked()
+    }
+  }
+
+  func scrollHistoryToBottom() {
+    guard isInteractive else { return }
+    lock.withLock {
+      historyViewport.scrollToBottom()
+      renderHistoryViewportAndPromptLocked()
+    }
+  }
+
+  func resumeAutoScrollOnSubmit() {
+    guard isInteractive else { return }
+    lock.withLock {
+      historyViewport.focus = .input
+      historyViewport.scrollToBottom()
+    }
+  }
+
   private func renderPromptLocked() {
     let (rows, cols) = TerminalWindow.size()
     PerchTheme.renderPrompt(
@@ -976,8 +1138,14 @@ final class InteractiveSession: @unchecked Sendable {
       mediaLines: buildMediaPanel(),
       hasLastToolOutput: lastToolFullOutput != nil,
       isLastOutputExpanded: isLastOutputExpanded,
+      isHistoryFocused: historyViewport.focus == .history,
       state: &promptState
     )
+    if historyViewport.focus == .history {
+      TerminalWindow.hideCursor()
+    } else {
+      TerminalWindow.showCursor()
+    }
   }
 
   /// 產出媒體附件狀態行（符合 Antigravity-CLI 樣式）
@@ -1581,6 +1749,19 @@ final class InteractiveSession: @unchecked Sendable {
     }
     lock.withLock {
       let (rows, cols) = TerminalWindow.size()
+      if historyViewport.shouldShowBadge {
+        let added = promptState.recordOutput(text, cols: cols)
+        let promptHeight = currentPromptHeightLocked(rows: rows, cols: cols)
+        let availableRows = max(0, rows - promptHeight)
+        historyViewport.adjustForNewLines(
+          added, totalLines: promptState.aboveLines.count, visibleRows: availableRows)
+        if todoListScreen == nil, sessionSelectScreen == nil, questionScreen == nil,
+          settingsScreen == nil
+        {
+          renderHistoryViewportAndPromptLocked()
+        }
+        return
+      }
       PerchTheme.clearPrompt(rows: rows, state: &promptState)
       print(text)
       promptState.recordOutput(text, cols: cols)
@@ -1600,6 +1781,8 @@ final class InteractiveSession: @unchecked Sendable {
       return
     }
     lock.withLock {
+      historyViewport.focus = .input
+      historyViewport.scrollToBottom()
       let (rows, cols) = TerminalWindow.size()
       PerchTheme.clearPrompt(rows: rows, state: &promptState)
       if !attachments.isEmpty {

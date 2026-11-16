@@ -35,6 +35,7 @@ struct SlashCommandContext {
     print("\u{001B}[2J\u{001B}[H", terminator: "")
     // 重設渲染狀態，避免清除畫面後 renderPrompt 根據舊的 previousHeight 錯誤移動游標
     session.promptState = PromptRenderState()
+    session.historyViewport = HistoryViewportState()
     InteractiveSession.printWelcomeBanner(
       workspacePath: session.context.workspaceURL.path,
       sandboxName: session.context.sandboxProvider.name,
@@ -1463,6 +1464,8 @@ enum SlashCommandDispatcher {
     // 清屏重繪 + 回放
     print("\u{001B}[2J\u{001B}[H", terminator: "")
     session.promptState = PromptRenderState()
+    session.historyViewport = HistoryViewportState()
+    session.historyViewport = HistoryViewportState()
 
     let (rows, cols) = TerminalWindow.size()
 
