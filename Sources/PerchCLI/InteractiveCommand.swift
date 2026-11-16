@@ -275,7 +275,6 @@ struct InteractiveCommand: AsyncParsableCommand {
 
       session.printSubmittedPrompt(displayPrompt ?? prompt, attachments: attachments)
 
-      session.isExecuting = true
       let isTodoPlanning = prompt.contains("【TODO PLANNING")
       let initialStatus: String
       if isTodoPlanning {
@@ -285,8 +284,7 @@ struct InteractiveCommand: AsyncParsableCommand {
       } else {
         initialStatus = "Thinking..."
       }
-      session.executionStatus = initialStatus
-      session.renderPrompt()
+      session.beginExecution(status: initialStatus)
       spinner.start(message: initialStatus)
 
       let activeReadOnlyMode = readOnlyMode
@@ -314,7 +312,8 @@ struct InteractiveCommand: AsyncParsableCommand {
             switch event {
             case .modelThinkingStarted:
               let msg = activeReadOnlyMode ? "Reading workspace (/ask)..." : "Thinking..."
-              spinner.updateMessage(msg)
+              session.setExecutionStatusMessage(msg)
+              spinner.start(message: msg)
 
             case .modelThinkingFinished:
               break
@@ -336,7 +335,9 @@ struct InteractiveCommand: AsyncParsableCommand {
               }
 
             case .toolCallStarted(let name, _):
-              spinner.updateMessage("Running \(name)...")
+              let msg = "Running \(name)..."
+              session.setExecutionStatusMessage(msg)
+              spinner.start(message: msg)
               renderer.render(event)
 
             case .toolCallFinished(let name, _, let toolOutput, let durationMs, _, _):
@@ -351,14 +352,15 @@ struct InteractiveCommand: AsyncParsableCommand {
               }
 
               renderer.render(event)
-              spinner.updateMessage("Thinking...")
+              session.setExecutionStatusMessage("Thinking...")
+              spinner.start(message: "Thinking...")
 
             case .assistantMessagePendingTokens:
               session.pendingAssistantMessage = true
 
             case .assistantMessage:
               spinner.stop()
-              session.executionStatus = nil
+              session.clearExecutionStatus()
               renderer.render(event)
 
             case .modelRetry(let attempt, let maxRetries, let reason):
@@ -369,7 +371,9 @@ struct InteractiveCommand: AsyncParsableCommand {
                 reason: reason
               )
               // 互動模式原僅記錄 trace 與更新 spinner，不印出重試訊息，維持原有行為
-              spinner.updateMessage("\(reason), retrying (\(attempt)/\(maxRetries))...")
+              let msg = "\(reason), retrying (\(attempt)/\(maxRetries))..."
+              session.setExecutionStatusMessage(msg)
+              spinner.start(message: msg)
 
             case .taskCompleted:
               renderer.render(event)
@@ -379,8 +383,7 @@ struct InteractiveCommand: AsyncParsableCommand {
         } catch {
           session.recordFailedRequest(retryRequest)
           spinner.stop()
-          session.isExecuting = false
-          session.executionStatus = nil
+          session.finishExecution(render: false)
           // 使用者主動中斷（ESC / Ctrl+C）：key handler 已印出「Task interrupted by user」，
           // 此處不得再顯示「網路連線異常：cancelled」等重複錯誤。
           let isUserCancellation =
@@ -397,9 +400,7 @@ struct InteractiveCommand: AsyncParsableCommand {
 
         runner.currentTurnTask = nil
         spinner.stop()
-        session.isExecuting = false
-        session.executionStatus = nil
-        session.renderPrompt()
+        session.finishExecution()
 
         if let queued = session.popQueuedPrompt() {
           let trimmed = queued.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -739,8 +740,7 @@ struct InteractiveCommand: AsyncParsableCommand {
           } else if session.isExecuting {
             runner.cancel()
             spinner.stop()
-            session.isExecuting = false
-            session.executionStatus = nil
+            session.finishExecution(render: false)
             session.printAbovePrompt("✖ Task interrupted by user".red)
           } else if session.textInput.isEmpty, !session.attachedAttachments.isEmpty {
             session.clearAttachedFiles()
@@ -751,8 +751,7 @@ struct InteractiveCommand: AsyncParsableCommand {
           if session.isExecuting {
             runner.cancel()
             spinner.stop()
-            session.isExecuting = false
-            session.executionStatus = nil
+            session.finishExecution(render: false)
             session.commandMenu.hide()
             session.printAbovePrompt("✖ Task interrupted by user".red)
           } else if !session.textInput.isEmpty {

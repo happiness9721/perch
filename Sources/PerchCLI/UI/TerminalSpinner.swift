@@ -29,7 +29,8 @@ public final class TerminalSpinner: @unchecked Sendable {
       var index = 0
       while !Task.isCancelled {
         guard let self else { break }
-        let currentMsg = self.lock.withLock { self.message }
+        let (isActive, currentMsg) = self.lock.withLock { (self.isRunning, self.message) }
+        guard isActive, !Task.isCancelled else { break }
 
         let frame = frames[index % frames.count]
         index += 1

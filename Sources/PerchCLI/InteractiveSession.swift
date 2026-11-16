@@ -284,6 +284,52 @@ final class InteractiveSession: @unchecked Sendable {
     }
   }
 
+  /// 開始執行回合：在鎖內原子更新執行旗標與初始狀態文字並重繪提示框
+  func beginExecution(status: String) {
+    lock.withLock {
+      isExecuting = true
+      executionStatus = status
+      if isInteractive {
+        renderPromptLocked()
+      }
+    }
+  }
+
+  /// 同步更新執行狀態文字（由事件回呼呼叫，避免只更新 spinner 內部訊息而導致重繪時顯示舊值或消失）
+  func setExecutionStatusMessage(_ status: String) {
+    lock.withLock {
+      guard isExecuting else { return }
+      executionStatus = status
+      guard isInteractive else { return }
+      guard questionScreen == nil, settingsScreen == nil, sessionSelectScreen == nil,
+        todoListScreen == nil
+      else { return }
+      if promptState.previousHeight > 0 && promptState.previousTopHeight == 1 {
+        updateSpinnerOnlyLocked(status: status)
+      } else {
+        renderPromptLocked()
+      }
+    }
+  }
+
+  /// 暫時清除執行狀態文字（例如輸出 assistantMessage 前），但維持 `isExecuting`
+  func clearExecutionStatus() {
+    lock.withLock {
+      executionStatus = nil
+    }
+  }
+
+  /// 結束執行回合：重設執行旗標與狀態文字
+  func finishExecution(render: Bool = true) {
+    lock.withLock {
+      isExecuting = false
+      executionStatus = nil
+      if render && isInteractive {
+        renderPromptLocked()
+      }
+    }
+  }
+
   func updateExecutionStatus(_ status: String) {
     lock.withLock {
       guard isExecuting else { return }
@@ -291,19 +337,23 @@ final class InteractiveSession: @unchecked Sendable {
         todoListScreen == nil
       else { return }
       executionStatus = status
-      let curLine = textInput.cursorLine
-      let curCol = textInput.cursorCol
-      let activeLine = (curLine < textInput.lines.count) ? textInput.lines[curLine] : ""
-      let prefixWidth = activeLine.displayPrefixWidth(upTo: curCol)
-      let cursorColumn = 1 + 2 + prefixWidth
-
-      PerchTheme.updateSpinnerOnly(
-        status: status,
-        cursorLine: curLine,
-        cursorColumn: cursorColumn,
-        state: &promptState
-      )
+      updateSpinnerOnlyLocked(status: status)
     }
+  }
+
+  private func updateSpinnerOnlyLocked(status: String) {
+    let curLine = textInput.cursorLine
+    let curCol = textInput.cursorCol
+    let activeLine = (curLine < textInput.lines.count) ? textInput.lines[curLine] : ""
+    let prefixWidth = activeLine.displayPrefixWidth(upTo: curCol)
+    let cursorColumn = 1 + 2 + prefixWidth
+
+    PerchTheme.updateSpinnerOnly(
+      status: status,
+      cursorLine: curLine,
+      cursorColumn: cursorColumn,
+      state: &promptState
+    )
   }
 
   func openSettingsScreen(editingModels: Bool = false) {
