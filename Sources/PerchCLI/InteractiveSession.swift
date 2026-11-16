@@ -902,6 +902,7 @@ final class InteractiveSession: @unchecked Sendable {
       renderHistoryViewportLocked(rows: rows, cols: cols, promptHeight: promptHeight)
       promptState.remainingBottomPadding = max(0, availableRows - promptState.aboveLines.count)
       promptState.isCursorAboveBottomPadding = false
+      TerminalWindow.moveCursor(row: availableRows + 1, col: 1)
     } else if promptState.aboveLines.count >= availableRows {
       let linesToPrint = promptState.aboveLines.suffix(availableRows)
       for line in linesToPrint {
