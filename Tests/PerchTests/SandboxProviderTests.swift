@@ -202,7 +202,11 @@ struct SandboxProviderTests {
     }
 
     @Test(
-      "🛡️ macOS Seatbelt 實測攔截：阻擋讀取 Workspace 內 .env、阻擋寫入 .git/hooks 與 .envrc、阻擋寫入 /tmp、允許寫入 AGENTS.md"
+      "🛡️ macOS Seatbelt 實測攔截：阻擋讀取 Workspace 內 .env、阻擋寫入 .git/hooks 與 .envrc、阻擋寫入 /tmp、允許寫入 AGENTS.md",
+      .disabled(
+        if: ProcessInfo.processInfo.environment["CI"] == "true"
+          || ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true",
+        "CI runners do not provide macOS Seatbelt sandbox access")
     )
     func testMacOSSeatbeltBlocksEnvReadAndProtectedWritesAndTmpWrite() throws {
       let workspace = try createTempWorkspace()
