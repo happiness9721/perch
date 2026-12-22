@@ -1,0 +1,48 @@
+name: Bug report
+description: Report a problem reproducible in perch
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What happened, and what did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Provide the smallest command sequence or configuration that reproduces the issue.
+      placeholder: |
+        1. Run ...
+        2. Configure ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the operating system, Swift version, perch build, and model provider.
+      placeholder: |
+        OS:
+        Swift:
+        perch:
+        Model provider:
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste relevant output. Redact credentials, private keys, API keys, and workspace secrets.
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
