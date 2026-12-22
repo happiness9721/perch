@@ -2,8 +2,11 @@ import Foundation
 
 /// 單一 MCP Server 的啟動與安全策略配置
 public struct MCPServerConfig: Sendable, Equatable, Codable {
+  /// Executable or command used to start the MCP server.
   public var command: String
+  /// Arguments passed to the MCP server command.
   public var args: [String]
+  /// Environment variables supplied to the MCP server process.
   public var env: [String: String]
   /// 是否為外部/不受信任之資料源（例如網際網路搜尋）。
   /// 當設為 `true` 時，Perch 守門人會強制檢查輸入長度上限並將輸出包裹於 `<untrusted_mcp_result>` 標籤。
@@ -19,6 +22,7 @@ public struct MCPServerConfig: Sendable, Equatable, Codable {
   /// 是否來自專案目錄範圍
   public var isProjectScope: Bool
 
+  /// Creates an MCP server launch and security configuration.
   public init(
     command: String,
     args: [String] = [],
@@ -44,10 +48,14 @@ public struct MCPServerConfig: Sendable, Equatable, Codable {
 
 /// 待使用者確認信任的專案級 MCP 設定檔資訊
 public struct PendingWorkspaceMCPConfig: Sendable, Equatable {
+  /// Project configuration file awaiting explicit trust.
   public let configFileURL: URL
+  /// SHA-256 fingerprint of the configuration file.
   public let contentHash: String
+  /// MCP servers declared by the configuration file.
   public let servers: [String: MCPServerConfig]
 
+  /// Creates a pending workspace MCP configuration.
   public init(
     configFileURL: URL,
     contentHash: String,
@@ -61,9 +69,12 @@ public struct PendingWorkspaceMCPConfig: Sendable, Equatable {
 
 /// MCP 設定載入結果，區分「已信任可直接啟動之伺服器」與「尚未信任之專案級設定」
 public struct MCPConfigurationResolution: Sendable, Equatable {
+  /// Trusted servers that are ready to start.
   public let trustedServers: [String: MCPServerConfig]
+  /// Project configurations that still require trust.
   public let untrustedWorkspaceConfigs: [PendingWorkspaceMCPConfig]
 
+  /// Creates a resolved MCP configuration.
   public init(
     trustedServers: [String: MCPServerConfig] = [:],
     untrustedWorkspaceConfigs: [PendingWorkspaceMCPConfig] = []
@@ -75,6 +86,7 @@ public struct MCPConfigurationResolution: Sendable, Equatable {
 
 /// 管理 `~/.perch/trusted_mcp.json` 中的專案路徑與設定檔內容指紋 (SHA-256)
 public enum MCPTrustStore {
+  /// Resolves the persistent MCP trust store file location.
   public static func trustFileURL(customHomeURL: URL? = nil) -> URL {
     let home = customHomeURL ?? FileManager.default.homeDirectoryForCurrentUser
     return
@@ -240,6 +252,7 @@ public enum MCPTrustStore {
 
 /// 跨 Harness 探索與載入 MCP 設定 (`~/.agents/mcp.json`, `~/.perch/mcp.json`, `<Workspace>/.agents/mcp.json`, `<Workspace>/.mcp.json`)
 public enum MCPConfigurationLoader {
+  /// Loads trusted and pending MCP configurations for a workspace.
   public static func load(
     workspaceURL: URL? = nil,
     customHomeURL: URL? = nil
@@ -335,6 +348,7 @@ public enum MCPConfigurationLoader {
   }
 
   /// 解析 JSON 資料中的 MCP Server 區塊（相容 `mcpServers`、`servers` 以及專用 `mcp.json` 頂層字典）
+  /// Parses MCP server entries from JSON configuration data.
   public static func parseServers(
     from data: Data,
     allowTopLevelEntries: Bool = true,

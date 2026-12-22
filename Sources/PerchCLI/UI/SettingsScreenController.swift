@@ -10,15 +10,24 @@ public enum SettingsScreenAction: Equatable, Sendable {
 
 /// Settings 互動畫面單一參數設定項目定義（支援即時語系切換）
 public struct SettingsScreenItem: Sendable {
+  /// Stable settings key used for persistence and localized resource lookup.
   public let key: String
+  /// Traditional-Chinese display name for the setting.
   public let displayNameZh: String
+  /// English display name for the setting.
   public let displayNameEn: String
+  /// Traditional-Chinese description of the setting.
   public let descriptionZh: String
+  /// English description of the setting.
   public let descriptionEn: String
+  /// Traditional-Chinese text used as the setting's default display value.
   public let defaultDisplayZh: String
+  /// English text used as the setting's default display value.
   public let defaultDisplayEn: String
+  /// Candidate values offered when editing the setting.
   public let candidates: [any Sendable]
 
+  /// Creates a localized settings item.
   public init(
     key: String,
     displayNameZh: String,
@@ -59,6 +68,7 @@ public struct SettingsScreenItem: Sendable {
     )
   }
 
+  /// Resolves the localized display name for the requested language.
   public func displayName(for language: String?) -> String {
     let key = "settings.item.\(self.key).name"
     let val = LocalizedString.localized(key, language: language)
@@ -66,6 +76,7 @@ public struct SettingsScreenItem: Sendable {
     return displayNameZh
   }
 
+  /// Resolves the localized description for the requested language.
   public func description(for language: String?) -> String {
     let key = "settings.item.\(self.key).desc"
     let val = LocalizedString.localized(key, language: language)
@@ -73,6 +84,7 @@ public struct SettingsScreenItem: Sendable {
     return descriptionZh
   }
 
+  /// Resolves the localized default display value for the requested language.
   public func defaultDisplay(for language: String?) -> String {
     let key = "settings.item.\(self.key).default"
     let val = LocalizedString.localized(key, language: language)
@@ -80,8 +92,11 @@ public struct SettingsScreenItem: Sendable {
     return defaultDisplayZh
   }
 
+  /// Traditional-Chinese display name fallback.
   public var displayName: String { displayNameZh }
+  /// Traditional-Chinese description fallback.
   public var description: String { descriptionZh }
+  /// Traditional-Chinese default display fallback.
   public var defaultDisplay: String { defaultDisplayZh }
 }
 
@@ -113,9 +128,13 @@ public enum SettingsScreenMode: Sendable {
 /// - Backspace：將當前參數恢復成預設值 (nil)，以灰色字顯示預設值內容
 /// - Esc：詢問使用者要不要儲存變更 (y/N)
 public final class SettingsScreenController: @unchecked Sendable {
+  /// Mutable settings currently being edited in the screen.
   public var settings: AgentSettings
+  /// Settings snapshot captured when the screen was opened.
   public let originalSettings: AgentSettings
+  /// Settings items available for editing.
   public var items: [SettingsScreenItem]
+  /// Index of the currently selected settings item.
   public var selectedIndex: Int
   /// 當前畫面顯示模式：取代分散的 `isConfirmingSave` / `isEditingEnabledModels` 布林旗標。
   public var mode: SettingsScreenMode = .editing
@@ -159,8 +178,10 @@ public final class SettingsScreenController: @unchecked Sendable {
     if case .modelChecklist(_, _, let ids, _) = mode { return ids }
     return []
   }
+  /// Workspace associated with this settings screen, if one is active.
   public let workspaceURL: URL?
 
+  /// Creates a settings screen controller.
   public init(
     settings: AgentSettings,
     workspaceURL: URL? = nil,
@@ -174,6 +195,7 @@ public final class SettingsScreenController: @unchecked Sendable {
   }
 
   /// 標準 10 個設定項目的 Key 清單
+  /// Keys for the standard settings exposed by the screen.
   public static let standardItemKeys: [String] = [
     "defaultModel",
     "enabledModels",
@@ -445,6 +467,7 @@ public final class SettingsScreenController: @unchecked Sendable {
   // MARK: - Key Handling
 
   /// 處理按鍵輸入
+  /// Handles a terminal key and returns the action that the caller should perform.
   public func handleKey(_ key: TerminalKey) -> SettingsScreenAction {
     switch mode {
     case .confirmingSave:
@@ -648,6 +671,7 @@ public final class SettingsScreenController: @unchecked Sendable {
   // MARK: - Rendering
 
   /// 渲染完整 TUI 畫面（依據當前 settings.language 即時呈現中/英介面）
+  /// Renders the settings screen for the requested terminal width.
   public func render(cols: Int = 80) -> String {
     if case .modelChecklist = mode {
       return renderModelChecklist(cols: cols)

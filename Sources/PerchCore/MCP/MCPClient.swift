@@ -2,10 +2,14 @@ import Foundation
 
 /// MCP Server 回傳之單一工具結構定義
 public struct MCPToolDefinition: @unchecked Sendable {
+  /// Tool name reported by the MCP server.
   public let name: String
+  /// Human-readable description reported by the MCP server.
   public let description: String
+  /// JSON Schema for the tool's input arguments.
   public let inputSchema: [String: Any]
 
+  /// Creates an MCP tool definition.
   public init(
     name: String,
     description: String,
@@ -19,9 +23,13 @@ public struct MCPToolDefinition: @unchecked Sendable {
 
 /// 將遠端/容器內 MCP 工具包裝為 Perch 原生 `AgentTool`，並內建選擇性安全守門人 (Selective Gatekeeper)
 public struct MCPToolProxy: AgentTool, @unchecked Sendable {
+  /// Name of the MCP server that provides this tool.
   public let serverName: String
+  /// Tool metadata reported by the MCP server.
   public let toolDefinition: MCPToolDefinition
+  /// Security and launch configuration for the MCP server.
   public let serverConfig: MCPServerConfig
+  /// Client used to execute calls to this tool.
   public let client: MCPClient
 
   public var name: String {
@@ -48,6 +56,7 @@ public struct MCPToolProxy: AgentTool, @unchecked Sendable {
     return Self.isLikelyReadOnlyToolName(toolDefinition.name)
   }
 
+  /// Creates a proxy for an MCP server tool.
   public init(
     serverName: String,
     toolDefinition: MCPToolDefinition,
@@ -60,6 +69,7 @@ public struct MCPToolProxy: AgentTool, @unchecked Sendable {
     self.client = client
   }
 
+  /// Converts an MCP identifier into a safe Perch tool identifier.
   public static func sanitizeIdentifier(_ raw: String) -> String {
     var out = ""
     out.reserveCapacity(raw.count)
@@ -73,6 +83,7 @@ public struct MCPToolProxy: AgentTool, @unchecked Sendable {
     return out.isEmpty ? "tool" : out
   }
 
+  /// Heuristically determines whether a tool name indicates read-only behavior.
   public static func isLikelyReadOnlyToolName(_ name: String) -> Bool {
     let lower = name.lowercased()
     let readKeywords = [
@@ -81,6 +92,7 @@ public struct MCPToolProxy: AgentTool, @unchecked Sendable {
     return readKeywords.contains { lower.contains($0) }
   }
 
+  /// Executes the MCP tool with security checks and result sanitization.
   public func execute(arguments: [String: Any], context: ToolContext) async throws -> ToolResult {
     // 守門人檢查 1：若標記為 untrusted（如外部搜尋引擎），強制限制字串參數最大長度以防範大段原始碼外洩
     if serverConfig.untrusted {
@@ -127,10 +139,14 @@ public struct MCPToolProxy: AgentTool, @unchecked Sendable {
 
 /// 單一 MCP Server 連線客戶端，負責握手 (`initialize`)、探索工具 (`tools/list`) 與執行 (`tools/call`)
 public final class MCPClient: Sendable {
+  /// Name used to identify this MCP server.
   public let serverName: String
+  /// Launch and security configuration for this server.
   public let config: MCPServerConfig
+  /// Transport used for JSON-RPC communication.
   public let transport: any MCPTransport
 
+  /// Creates an MCP client and its default stdio transport.
   public init(
     serverName: String,
     config: MCPServerConfig,
@@ -199,6 +215,7 @@ public final class MCPClient: Sendable {
   }
 
   /// 呼叫遠端 MCP 工具並解析 `content` 陣列
+  /// Calls a named remote MCP tool and combines returned content text.
   public func callTool(
     name: String,
     arguments: [String: Any]
@@ -229,6 +246,7 @@ public final class MCPClient: Sendable {
     return (combined, isError)
   }
 
+  /// Closes the MCP transport and releases its resources.
   public func close() async {
     await transport.close()
   }
@@ -236,27 +254,36 @@ public final class MCPClient: Sendable {
 
 /// 單一 MCP 伺服器的連線狀態
 public enum MCPServerState: Sendable {
+  /// The server started and exposes the listed tools.
   case connected(tools: [MCPToolProxy])
+  /// The server failed to start or complete initialization.
   case failed(reason: String)
+  /// The server is explicitly disabled.
   case disabled
 }
 
 /// 單一 MCP 伺服器的執行期狀態紀錄（供歡迎畫面與 `/mcp` 指令檢視）
 public struct MCPServerStatus: Sendable {
+  /// Name of the MCP server.
   public let serverName: String
+  /// Server launch and security configuration.
   public let config: MCPServerConfig
+  /// Runtime state of the server.
   public let state: MCPServerState
 
+  /// Whether the server is connected and has finished loading tools.
   public var isConnected: Bool {
     if case .connected = state { return true }
     return false
   }
 
+  /// Tools loaded from the server, or an empty array for other states.
   public var tools: [MCPToolProxy] {
     if case .connected(let t) = state { return t }
     return []
   }
 
+  /// Creates a snapshot of an MCP server's status.
   public init(
     serverName: String,
     config: MCPServerConfig,
@@ -271,6 +298,7 @@ public struct MCPServerStatus: Sendable {
 /// 管理當前 Session 所有活躍的 MCP 客戶端與子行程生命週期
 public actor MCPManager {
   private var activeClients: [MCPClient] = []
+  /// Latest runtime status for configured MCP servers.
   public private(set) var serverStatuses: [MCPServerStatus] = []
 
   public init() {}
