@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCore
+import Testing
 
 @Suite("ToolContext 測試")
 struct ToolContextTests {

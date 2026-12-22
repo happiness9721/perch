@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCore
+import Testing
 
 @Suite("SaveTodoTool 待辦任務存檔工具測試")
 struct SaveTodoToolTests {

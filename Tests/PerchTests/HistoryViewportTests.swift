@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCLI
+import Testing
 
 @Suite("Alternate Screen 歷史訊息框與捲動視窗測試 (HistoryViewport)")
 struct HistoryViewportTests {

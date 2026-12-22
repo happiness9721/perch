@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCore
+import Testing
 
 @Suite("MCP 協定、信任儲存庫與安全守門人測試 (MCPTests)")
 struct MCPTests {

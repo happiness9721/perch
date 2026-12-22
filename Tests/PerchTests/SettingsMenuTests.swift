@@ -1,8 +1,7 @@
 import Foundation
+@testable import PerchCLI
 import PerchCore
 import Testing
-
-@testable import PerchCLI
 
 @Suite("SettingsMenu 設定選單與指令調整測試 (SettingsMenuTests)")
 struct SettingsMenuTests {

@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCLI
+import Testing
 
 @Suite("終端機輸入與多行貼上測試 (TerminalKeyReader & Bracketed Paste)")
 struct TerminalKeyReaderTests {

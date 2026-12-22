@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCore
+import Testing
 
 @Suite("SafePathResolver 安全路徑解析測試")
 struct SafePathResolverTests {

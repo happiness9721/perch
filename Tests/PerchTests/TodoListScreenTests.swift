@@ -1,8 +1,7 @@
 import Foundation
-import Testing
-
 @testable import PerchCLI
 @testable import PerchCore
+import Testing
 
 @Suite("TodoListScreen TUI 互動操作測試")
 struct TodoListScreenTests {

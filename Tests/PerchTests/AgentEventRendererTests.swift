@@ -1,8 +1,7 @@
 import Foundation
+@testable import PerchCLI
 import PerchCore
 import Testing
-
-@testable import PerchCLI
 
 private final class OutputBox: @unchecked Sendable {
   private let lock = NSLock()

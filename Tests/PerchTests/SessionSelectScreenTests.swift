@@ -1,8 +1,7 @@
 import Foundation
+@testable import PerchCLI
 import PerchCore
 import Testing
-
-@testable import PerchCLI
 
 @Suite("SessionSelectScreen TUI 互動操作測試 (SessionSelectScreenTests)")
 struct SessionSelectScreenTests {

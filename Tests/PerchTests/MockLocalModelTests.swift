@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCore
+import Testing
 
 @Suite("MockLocalModel 本地測試模型測試")
 struct MockLocalModelTests {

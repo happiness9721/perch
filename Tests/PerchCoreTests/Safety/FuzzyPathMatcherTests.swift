@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCore
+import Testing
 
 struct FuzzyPathMatcherTests {
   private let tempDir: URL

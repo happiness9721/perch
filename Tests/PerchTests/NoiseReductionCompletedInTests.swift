@@ -1,8 +1,7 @@
 import Foundation
+@testable import PerchCLI
 import PerchCore
 import Testing
-
-@testable import PerchCLI
 
 @Suite("消除 completed in 雜訊輸出測試 (NoiseReductionCompletedInTests)")
 struct NoiseReductionCompletedInTests {

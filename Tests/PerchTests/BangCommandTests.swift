@@ -1,8 +1,7 @@
 import Foundation
+@testable import PerchCLI
 import PerchCore
 import Testing
-
-@testable import PerchCLI
 
 @Suite("! 與 !! Bash 快捷指令與上下文攜帶測試 (BangCommandTests)")
 struct BangCommandTests {

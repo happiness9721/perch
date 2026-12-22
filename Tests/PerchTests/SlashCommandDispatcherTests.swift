@@ -1,8 +1,7 @@
 import Foundation
-import Testing
-
 @testable import PerchCLI
 @testable import PerchCore
+import Testing
 
 @Suite("SlashCommandDispatcher 斜線指令派發測試")
 struct SlashCommandDispatcherTests {

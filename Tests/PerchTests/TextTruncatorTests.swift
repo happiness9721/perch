@@ -1,8 +1,7 @@
 import Foundation
+@testable import PerchCLI
 import PerchCore
 import Testing
-
-@testable import PerchCLI
 
 @Suite("TextTruncator 統一文字截斷工具測試")
 struct TextTruncatorTests {

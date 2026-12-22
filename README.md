@@ -119,6 +119,18 @@ Package.swift     Swift package and executable/library targets
 swift test
 ```
 
+Swift sources use the repository's `.swift-format` configuration. Format and
+lint checks use the Swift toolchain's bundled `swift format` command:
+
+```bash
+swift format format --in-place --recursive Sources Tests
+swift format lint --recursive Sources Tests
+```
+
+`swift-format` was selected instead of an additional lint dependency such as
+SwiftLint because it follows the repository's single-toolchain/minimal-
+dependency principles and is available consistently to Swift developers and CI.
+
 ## Security
 
 Perch resolves workspace paths, rejects traversal and protected targets, and

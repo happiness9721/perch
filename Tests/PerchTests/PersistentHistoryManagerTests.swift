@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCLI
+import Testing
 
 @Suite("PersistentHistoryManager 持久化命令歷史測試")
 struct PersistentHistoryManagerTests {

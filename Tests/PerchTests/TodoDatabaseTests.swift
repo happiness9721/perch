@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCore
+import Testing
 
 @Suite("TodoDatabase 持久化與任務管理測試")
 struct TodoDatabaseTests {

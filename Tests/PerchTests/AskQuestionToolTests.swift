@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCore
+import Testing
 
 @Suite("AskQuestionTool 問題與選項工具測試")
 struct AskQuestionToolTests {

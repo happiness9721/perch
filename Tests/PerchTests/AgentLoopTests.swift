@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCore
+import Testing
 
 @Suite("AgentLoop 對話驅動迴圈測試")
 struct AgentLoopTests {

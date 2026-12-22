@@ -1,8 +1,7 @@
 import ArgumentParser
 import Foundation
-import Testing
-
 @testable import PerchCLI
+import Testing
 
 @Suite("PerchCommand CLI 參數解析測試")
 struct PerchCommandTests {

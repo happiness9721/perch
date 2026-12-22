@@ -1,8 +1,7 @@
 import Foundation
+@testable import PerchCLI
 import PerchCore
 import Testing
-
-@testable import PerchCLI
 
 /// PerchTheme.renderPrompt 底部錨定與輸入框縮減回到底部測試
 ///

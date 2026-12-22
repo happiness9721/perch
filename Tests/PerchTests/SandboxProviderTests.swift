@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCore
+import Testing
 
 @Suite("SandboxProvider 沙箱提供者測試")
 struct SandboxProviderTests {

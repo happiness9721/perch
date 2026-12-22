@@ -1,8 +1,7 @@
 import Foundation
+@testable import PerchCLI
 import PerchCore
 import Testing
-
-@testable import PerchCLI
 
 @Suite("附加檔案與螢幕輸出截斷測試 (AttachedFilesTests)")
 struct AttachedFilesTests {

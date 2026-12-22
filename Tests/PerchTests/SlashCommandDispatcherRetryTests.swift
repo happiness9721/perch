@@ -1,8 +1,7 @@
 import Foundation
-import Testing
-
 @testable import PerchCLI
 @testable import PerchCore
+import Testing
 
 @Suite("SlashCommandDispatcher /retry 指令派發與失敗重試測試")
 struct SlashCommandDispatcherRetryTests {

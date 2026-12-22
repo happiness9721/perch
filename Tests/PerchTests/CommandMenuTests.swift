@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCLI
+import Testing
 
 @Suite("指令選單與自動補完測試 (CommandMenu)")
 struct CommandMenuTests {

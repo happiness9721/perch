@@ -1,8 +1,7 @@
 import Foundation
+@testable import PerchCLI
 import PerchCore
 import Testing
-
-@testable import PerchCLI
 
 @Suite("執行狀態與 Spinner 同步測試 (ExecutionStatus)", .serialized)
 struct ExecutionStatusTests {

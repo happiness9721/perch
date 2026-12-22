@@ -1,8 +1,7 @@
 import Foundation
-import Testing
-
 @testable import PerchCLI
 @testable import PerchCore
+import Testing
 
 private final class MockLoginURLProtocol: URLProtocol, @unchecked Sendable {
   nonisolated(unsafe) static var requestHandler: ((URLRequest) throws -> (HTTPURLResponse, Data))?

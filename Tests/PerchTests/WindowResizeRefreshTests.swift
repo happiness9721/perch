@@ -1,8 +1,7 @@
 import Foundation
+@testable import PerchCLI
 import PerchCore
 import Testing
-
-@testable import PerchCLI
 
 @Suite("視窗大小變更偵測與全畫面重新整理測試 (WindowResizeRefresh)", .serialized)
 struct WindowResizeRefreshTests {

@@ -1,8 +1,7 @@
 import Foundation
+@testable import PerchCLI
 import PerchCore
 import Testing
-
-@testable import PerchCLI
 
 @Suite("技能系統探索與載入測試 (SkillRegistry)")
 struct SkillRegistryTests {

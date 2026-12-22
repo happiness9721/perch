@@ -1,7 +1,6 @@
 import Foundation
-import Testing
-
 @testable import PerchCore
+import Testing
 
 @Suite("ToolRegistry 工具註冊表測試")
 struct ToolRegistryTests {

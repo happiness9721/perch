@@ -21,8 +21,15 @@ jobs:
         with:
           swift-version: "6.0"
 
+      - name: Install SQLite on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+
       - name: Build
         run: swift build
+
+      - name: Lint formatting
+        run: swift format lint --recursive Sources Tests
 
       - name: Test
         run: swift test

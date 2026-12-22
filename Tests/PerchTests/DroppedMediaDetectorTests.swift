@@ -1,8 +1,7 @@
 import Foundation
+@testable import PerchCLI
 import PerchCore
 import Testing
-
-@testable import PerchCLI
 
 @Suite("圖片拖曳解析與附件狀態測試 (DroppedMediaDetector & Theme)")
 struct DroppedMediaDetectorTests {
