@@ -20,7 +20,7 @@ public final class TerminalSpinner: @unchecked Sendable {
   }
 
   public func start(message: String? = nil) {
-    guard TerminalWindow.isTTY else { return }
+    guard onTick != nil || TerminalWindow.isTTY else { return }
     let shouldStart: Bool = lock.withLock {
       if let msg = message {
         self.message = msg
@@ -58,7 +58,7 @@ public final class TerminalSpinner: @unchecked Sendable {
   }
 
   public func stop() {
-    guard TerminalWindow.isTTY else { return }
+    guard onTick != nil || TerminalWindow.isTTY else { return }
     let shouldStop: Bool = lock.withLock {
       guard isRunning else { return false }
       isRunning = false
