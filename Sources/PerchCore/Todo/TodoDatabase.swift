@@ -1,5 +1,10 @@
 import Foundation
-import SQLite3
+
+#if os(Linux)
+  import CSQLite3
+#else
+  import SQLite3
+#endif
 
 /// 管理待辦任務 (Todo) 的持久化 SQLite 資料庫。
 /// 儲存於 `~/.perch/agent/sessions/<encoded-workspace>/todos.sqlite3`，支援跨行程鎖定安全、依 Workspace 隔離。

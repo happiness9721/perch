@@ -1,6 +1,10 @@
 import Foundation
 import PerchCore
 
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
+
 /// 互動式 REPL 中單次指令派發的處理結果。
 enum SlashCommandResult: Equatable, Sendable {
   /// 已作為內建指令（或 `!` / `!!` 快捷指令）處理完畢，繼續下一輪輸入

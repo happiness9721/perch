@@ -2,6 +2,10 @@ import Foundation
 import PerchCore
 import Testing
 
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
+
 final class MockAnthropicURLProtocol: URLProtocol, @unchecked Sendable {
   private static let lock = NSLock()
   static nonisolated(unsafe) var handlers:

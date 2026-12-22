@@ -3,7 +3,7 @@ import Foundation
 #if canImport(Darwin)
   import Darwin
 #elseif canImport(Glibc)
-  import Glibc
+  @preconcurrency import Glibc
 #endif
 
 public struct TerminalWindow {
@@ -17,7 +17,7 @@ public struct TerminalWindow {
   public static func size() -> (rows: Int, cols: Int) {
     #if canImport(Darwin) || canImport(Glibc)
       var ws = winsize()
-      if ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0, ws.ws_row > 0, ws.ws_col > 0 {
+      if ioctl(STDOUT_FILENO, UInt(TIOCGWINSZ), &ws) == 0, ws.ws_row > 0, ws.ws_col > 0 {
         return (Int(ws.ws_row), Int(ws.ws_col))
       }
     #endif
@@ -27,61 +27,51 @@ public struct TerminalWindow {
   public static func enterAlternateScreen() {
     guard isTTY else { return }
     print("\u{001B}[?1049h\u{001B}[2J\u{001B}[H", terminator: "")
-    fflush(stdout)
   }
 
   public static func exitAlternateScreen() {
     guard isTTY else { return }
     print("\u{001B}[?1049l", terminator: "")
-    fflush(stdout)
   }
 
   public static func clearAndHome() {
     guard isTTY else { return }
     print("\u{001B}[2J\u{001B}[H", terminator: "")
-    fflush(stdout)
   }
 
   public static func moveCursor(row: Int, col: Int) {
     guard isTTY else { return }
     print("\u{001B}[\(row);\(col)H", terminator: "")
-    fflush(stdout)
   }
 
   public static func moveCursorUp(_ lines: Int) {
     guard isTTY, lines > 0 else { return }
     print("\u{001B}[\(lines)A", terminator: "")
-    fflush(stdout)
   }
 
   public static func moveCursorDown(_ lines: Int) {
     guard isTTY, lines > 0 else { return }
     print("\u{001B}[\(lines)B", terminator: "")
-    fflush(stdout)
   }
 
   public static func moveCursorToColumn(_ col: Int) {
     guard isTTY else { return }
     print("\u{001B}[\(col)G", terminator: "")
-    fflush(stdout)
   }
 
   public static func clearFromCursorToEnd() {
     guard isTTY else { return }
     print("\u{001B}[J", terminator: "")
-    fflush(stdout)
   }
 
   public static func hideCursor() {
     guard isTTY else { return }
     print("\u{001B}[?25l", terminator: "")
-    fflush(stdout)
   }
 
   public static func showCursor() {
     guard isTTY else { return }
     print("\u{001B}[?25h", terminator: "")
-    fflush(stdout)
   }
 }
 
@@ -149,7 +139,7 @@ extension Character {
     _ = _localeInit
     guard let scalar = unicodeScalars.first else { return 0 }
     let val = Int32(scalar.value)
-    #if canImport(Darwin) || canImport(Glibc)
+    #if canImport(Darwin)
       let w = wcwidth(val)
       if w >= 0 {
         return Int(w)
@@ -157,7 +147,8 @@ extension Character {
     #endif
 
     let code = scalar.value
-    if (code >= 0x1100 && code <= 0x115F)
+    if (code >= 0x2600 && code <= 0x26FF)
+      || (code >= 0x1100 && code <= 0x115F)
       || (code >= 0x2E80 && code <= 0xA4CF && code != 0x303F)
       || (code >= 0xAC00 && code <= 0xD7A3)
       || (code >= 0xF900 && code <= 0xFAFF)

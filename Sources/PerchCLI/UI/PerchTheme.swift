@@ -1,6 +1,12 @@
 import Foundation
 import PerchCore
 
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  @preconcurrency import Glibc
+#endif
+
 public struct PromptRenderState: Sendable {
   public var previousHeight: Int = 0
   public var previousTopHeight: Int = 0
@@ -409,7 +415,6 @@ public enum PerchTheme {
       state: &state
     )
     print(sequence, terminator: "")
-    fflush(stdout)
   }
 
   /// 產生完整提示框與子選單的 ANSI 控制序列，並更新 `PromptRenderState`。
@@ -675,7 +680,6 @@ public enum PerchTheme {
     print("\u{001B}[2K " + safeStatus, terminator: "")
     TerminalWindow.moveCursorDown(linesUp)
     TerminalWindow.moveCursorToColumn(cursorColumn)
-    fflush(stdout)
   }
 
   /// 產生清除目前提示框並將游標歸位至基準提示框頂端（`rows - baselineHeight + 1`）的 ANSI 控制序列。
@@ -758,7 +762,6 @@ public enum PerchTheme {
     let effectiveRows = rows ?? TerminalWindow.size().rows
     let sequence = buildClearPromptSequence(rows: effectiveRows, state: &state)
     print(sequence, terminator: "")
-    fflush(stdout)
   }
 
   // MARK: - Tracing Box Formatter

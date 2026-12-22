@@ -3,7 +3,7 @@ import Foundation
 #if canImport(Darwin)
   import Darwin
 #elseif canImport(Glibc)
-  import Glibc
+  @preconcurrency import Glibc
 #endif
 
 /// 基於 POSIX `flock` 的建議性檔案鎖（Advisory File Lock）

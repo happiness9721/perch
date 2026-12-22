@@ -1,5 +1,11 @@
 import Foundation
 
+#if canImport(Darwin)
+  import Darwin
+#elseif canImport(Glibc)
+  @preconcurrency import Glibc
+#endif
+
 public final class TerminalSpinner: @unchecked Sendable {
   private let frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
   private var isRunning = false
@@ -39,7 +45,6 @@ public final class TerminalSpinner: @unchecked Sendable {
           onTick("\(frame) \(currentMsg)")
         } else {
           print("\r\u{001B}[2K" + frame.bold.blue + " " + currentMsg.dim, terminator: "")
-          fflush(stdout)
         }
         try? await Task.sleep(nanoseconds: 80_000_000)
       }
@@ -65,7 +70,6 @@ public final class TerminalSpinner: @unchecked Sendable {
     task = nil
     if onTick == nil {
       print("\r\u{001B}[2K", terminator: "")
-      fflush(stdout)
     }
   }
 }

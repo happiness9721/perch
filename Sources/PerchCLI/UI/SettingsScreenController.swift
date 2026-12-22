@@ -369,7 +369,7 @@ public final class SettingsScreenController: @unchecked Sendable {
   public func applyModelChecklistSelection() {
     guard case .modelChecklist(let items, _, let checkedIds, _) = mode else { return }
 
-    if checkedIds.count == items.count || checkedIds.isEmpty {
+    if checkedIds.isEmpty || (items.count > 1 && checkedIds.count == items.count) {
       // 全部勾選或全未勾選時，設為 nil（表示無限制，所有模型皆可用）
       settings.enabledModels = nil
     } else {
@@ -505,7 +505,7 @@ public final class SettingsScreenController: @unchecked Sendable {
 
       case .enter:
         let allIds = Set(items.map(\.id))
-        if checkedIds.count == allIds.count || checkedIds.isEmpty {
+        if checkedIds.isEmpty || (items.count > 1 && checkedIds.count == allIds.count) {
           settings.enabledModels = nil
         } else {
           let ordered = items.map(\.id).filter { checkedIds.contains($0) }

@@ -1,7 +1,12 @@
 import Foundation
 import PerchCore
-import SQLite3
 import Testing
+
+#if os(Linux)
+  import CSQLite3
+#else
+  import SQLite3
+#endif
 
 @Suite("SQLiteStorage 基礎存儲與連線管理測試")
 struct SQLiteStorageTests {

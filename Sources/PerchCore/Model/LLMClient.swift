@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
+
 public protocol LLMClient: Sendable {
   var name: String { get }
   var contextWindow: Int { get }

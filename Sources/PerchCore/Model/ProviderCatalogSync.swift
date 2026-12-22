@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
+
 /// 負責處理模型供應商（例如 NVIDIA）之目錄載入、條件式 HTTP 增量同步與建議性檔案鎖並發寫入。
 /// Baseline 與線上目錄透過 `https://pi.dev/api/models/providers/{provider}?types=chat,image,classifier` 取得。
 public enum ProviderCatalogSync: Sendable {

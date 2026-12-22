@@ -15,10 +15,19 @@ let package = Package(
     .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0")
   ],
   targets: [
+    .systemLibrary(
+      name: "CSQLite3",
+      pkgConfig: "sqlite3",
+      providers: [
+        .apt(["libsqlite3-dev"]),
+        .brew(["sqlite"]),
+      ]
+    ),
     .target(
       name: "PerchCore",
       dependencies: [
-        .product(name: "ArgumentParser", package: "swift-argument-parser")
+        .product(name: "ArgumentParser", package: "swift-argument-parser"),
+        .target(name: "CSQLite3", condition: .when(platforms: [.linux])),
       ],
       resources: [
         .process("Resources")
@@ -29,6 +38,7 @@ let package = Package(
       dependencies: [
         "PerchCore",
         .product(name: "ArgumentParser", package: "swift-argument-parser"),
+        .target(name: "CSQLite3", condition: .when(platforms: [.linux])),
       ]
     ),
     .testTarget(
@@ -42,6 +52,7 @@ let package = Package(
       dependencies: [
         "PerchCore",
         "PerchCLI",
+        .target(name: "CSQLite3", condition: .when(platforms: [.linux])),
       ]
     ),
   ]

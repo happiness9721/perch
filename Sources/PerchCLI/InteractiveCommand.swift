@@ -5,7 +5,7 @@ import PerchCore
 #if canImport(Darwin)
   import Darwin
 #elseif canImport(Glibc)
-  import Glibc
+  @preconcurrency import Glibc
 #endif
 
 // MARK: - Interactive Mode (REPL)
@@ -119,7 +119,6 @@ struct InteractiveCommand: AsyncParsableCommand {
         )
         print("     Servers: [\(serverSummaries)]".dim)
         print("     Trust and load this workspace MCP config? [y/N]: ".yellow, terminator: "")
-        fflush(stdout)
         if let answer = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
           answer == "y" || answer == "yes"
         {

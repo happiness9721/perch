@@ -3,6 +3,10 @@ import PerchCLI
 import PerchCore
 import Testing
 
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
+
 @Suite("通訊追蹤功能測試 (Tracing)")
 struct TracingTests {
 

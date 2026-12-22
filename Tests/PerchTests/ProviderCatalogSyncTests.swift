@@ -3,6 +3,10 @@ import Foundation
 @testable import PerchCore
 import Testing
 
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
+
 private final class MockCatalogURLProtocol: URLProtocol, @unchecked Sendable {
   nonisolated(unsafe) static var requestHandler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
 

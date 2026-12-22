@@ -4,7 +4,7 @@ import Foundation
 #if canImport(Darwin)
   import Darwin
 #elseif canImport(Glibc)
-  import Glibc
+  @preconcurrency import Glibc
 #endif
 
 /// 終端機視窗大小變更 (SIGWINCH) 監聽器

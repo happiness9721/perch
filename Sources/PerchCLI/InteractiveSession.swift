@@ -4,7 +4,7 @@ import PerchCore
 #if canImport(Darwin)
   import Darwin
 #elseif canImport(Glibc)
-  import Glibc
+  @preconcurrency import Glibc
 #endif
 
 // MARK: - Interactive Mode State Manager
@@ -360,7 +360,6 @@ final class InteractiveSession: @unchecked Sendable {
   func openSettingsScreen(editingModels: Bool = false) {
     clearPrompt()
     print("\u{001B}[?25l", terminator: "")
-    fflush(stdout)
     let screen = SettingsScreenController(
       settings: settings,
       workspaceURL: context.workspaceURL
@@ -429,7 +428,6 @@ final class InteractiveSession: @unchecked Sendable {
     }
 
     print(rendered, terminator: "")
-    fflush(stdout)
     settingsScreenRenderHeight = lines.count
   }
 
@@ -453,14 +451,12 @@ final class InteractiveSession: @unchecked Sendable {
         settingsScreenPadDown = 0
       }
       print("\u{001B}[?25h", terminator: "")
-      fflush(stdout)
     }
   }
 
   func openSessionSelectScreen() {
     clearPrompt()
     print("\u{001B}[?25l", terminator: "")
-    fflush(stdout)
     sessionSelectScreen = SessionSelectScreenController(
       workspacePath: context.workspaceURL.path,
       database: sessionDatabase,
@@ -526,7 +522,6 @@ final class InteractiveSession: @unchecked Sendable {
     }
 
     print(rendered, terminator: "")
-    fflush(stdout)
     sessionSelectScreenRenderHeight = lines.count
   }
 
@@ -550,7 +545,6 @@ final class InteractiveSession: @unchecked Sendable {
         sessionSelectScreenPadDown = 0
       }
       print("\u{001B}[?25h", terminator: "")
-      fflush(stdout)
     }
   }
 
@@ -559,7 +553,6 @@ final class InteractiveSession: @unchecked Sendable {
   func openTodoListScreen() {
     clearPrompt()
     print("\u{001B}[?25l", terminator: "")
-    fflush(stdout)
     todoListScreen = TodoListScreenController(
       workspacePath: context.workspaceURL.path,
       database: todoDatabase,
@@ -625,7 +618,6 @@ final class InteractiveSession: @unchecked Sendable {
     }
 
     print(rendered, terminator: "")
-    fflush(stdout)
     todoListScreenRenderHeight = lines.count
   }
 
@@ -649,7 +641,6 @@ final class InteractiveSession: @unchecked Sendable {
         todoListScreenPadDown = 0
       }
       print("\u{001B}[?25h", terminator: "")
-      fflush(stdout)
     }
   }
 
@@ -665,7 +656,6 @@ final class InteractiveSession: @unchecked Sendable {
     try await withCheckedThrowingContinuation { continuation in
       clearPrompt()
       print("\u{001B}[?25l", terminator: "")
-      fflush(stdout)
       lock.withLock {
         self.activeQuestionContinuation = continuation
         self.questionScreen = QuestionScreenController(
@@ -749,7 +739,6 @@ final class InteractiveSession: @unchecked Sendable {
     }
 
     print(rendered, terminator: "")
-    fflush(stdout)
     questionScreenRenderHeight = totalLines
 
     if let cursor = cursorPosition {
@@ -760,12 +749,10 @@ final class InteractiveSession: @unchecked Sendable {
       }
       TerminalWindow.moveCursorToColumn(cursor.col)
       print("\u{001B}[?25h", terminator: "")
-      fflush(stdout)
       questionScreenCursorRowFromTop = cursor.row
     } else {
       // 選單瀏覽模式：隱藏游標，游標停留在最末列以防閃爍
       print("\u{001B}[?25l", terminator: "")
-      fflush(stdout)
       questionScreenCursorRowFromTop = max(0, totalLines - 1)
     }
   }
@@ -790,7 +777,6 @@ final class InteractiveSession: @unchecked Sendable {
         questionScreenPadDown = 0
       }
       print("\u{001B}[?25h", terminator: "")
-      fflush(stdout)
     }
   }
 
@@ -1001,7 +987,6 @@ final class InteractiveSession: @unchecked Sendable {
       out += "\u{001B}[\(row);1H\u{001B}[2K" + line + "\u{001B}[0m"
     }
     print(out, terminator: "")
-    fflush(stdout)
   }
 
   private func renderHistoryViewportAndPromptLocked() {
@@ -1801,7 +1786,6 @@ final class InteractiveSession: @unchecked Sendable {
         print(line)
         promptState.recordOutput(line, cols: cols)
       }
-      fflush(stdout)
     }
   }
 

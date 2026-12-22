@@ -1,5 +1,9 @@
 import Foundation
 
+#if canImport(FoundationNetworking)
+  import FoundationNetworking
+#endif
+
 public struct AnthropicClient: LLMClient {
   public let name: String
   public let modelId: String

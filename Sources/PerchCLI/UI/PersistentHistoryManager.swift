@@ -1,6 +1,11 @@
 import Foundation
 import PerchCore
-import SQLite3
+
+#if os(Linux)
+  import CSQLite3
+#else
+  import SQLite3
+#endif
 
 /// 全程式共用的持久化命令歷史管理，使用 SQLite 資料庫儲存。
 /// 歷史紀錄儲存在 `~/.perch/history.sqlite3`，支援完整換行、特殊字元與跨行程並行存取。

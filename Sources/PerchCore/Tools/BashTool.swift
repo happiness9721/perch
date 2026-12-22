@@ -3,7 +3,7 @@ import Foundation
 #if canImport(Darwin)
   import Darwin
 #elseif canImport(Glibc)
-  import Glibc
+  @preconcurrency import Glibc
 #endif
 
 /// 過濾工具輸出中的危險終端機控制序列（如 OSC 52 剪貼簿注入、畫面覆寫 CSI 控制碼與原始控制字元），但保留文字色彩與樣式控制碼（ANSI SGR 序列，如 \u{001B}[31m、\u{001B}[0m 等）
@@ -283,8 +283,23 @@ public struct BashTool: AgentTool {
     var lastHeartbeat = startTime
     let deadline = startTime.addingTimeInterval(timeoutSeconds)
     var didTimeout = false
+    var linuxExitCode: Int32?
 
     while process.isRunning {
+      #if canImport(Glibc)
+        var waitStatus: Int32 = 0
+        if waitpid(childPid, &waitStatus, WNOHANG) > 0 {
+          if (waitStatus & 0x7f) == 0 {
+            linuxExitCode = (waitStatus >> 8) & 0xff
+          } else {
+            linuxExitCode = 128 + (waitStatus & 0x7f)
+          }
+          break
+        }
+        if kill(childPid, 0) != 0 && errno == ESRCH {
+          break
+        }
+      #endif
       // 支援取消：當任務被使用者透過 ESC 中斷時，立即終止子行程樹並拋出 CancellationError
       if Task.isCancelled {
         context.debugLogger?.log(
@@ -331,14 +346,28 @@ public struct BashTool: AgentTool {
       }
     }
 
+    let exitCode: Int32
+    if didTimeout {
+      exitCode = 124
+    } else {
+      #if canImport(Glibc)
+        exitCode = linuxExitCode ?? (process.isRunning ? 0 : process.terminationStatus)
+      #else
+        exitCode = process.isRunning ? 0 : process.terminationStatus
+      #endif
+    }
+
     // 解除 readabilityHandler，避免後續事件重複觸發
     stdoutPipe.fileHandleForReading.readabilityHandler = nil
     stderrPipe.fileHandleForReading.readabilityHandler = nil
 
     // 清理殘留的背景子孫行程（避免子行程被 reparent 至 PID 1 後失聯或持續佔用 pipe）
     let remainingDescendants = Self.collectDescendantPids(of: childPid)
+    let pipeHoldingPids = Self.collectPipeHoldingPids(
+      of: [stdoutPipe.fileHandleForReading, stderrPipe.fileHandleForReading]
+    )
     Self.killPidsAndProcessGroups(
-      pids: [childPid] + remainingDescendants,
+      pids: [childPid] + remainingDescendants + pipeHoldingPids,
       signal: SIGKILL
     )
 
@@ -347,7 +376,6 @@ public struct BashTool: AgentTool {
     // 在子行程結束後或管線指令/孫行程環境下，呼叫 waitUntilExit() 會因等不到事件而在 CFRunLoopServiceMachPort / mach_msg2_trap 永久死鎖。
     // 在 while process.isRunning 退出後，process.isRunning 已經為 false，系統已確認行程退出並寫入 terminationStatus，
     // 因此直接使用 process.terminationStatus 即可。
-    let exitCode = process.terminationStatus
     context.debugLogger?.log(
       "BashTool: process PID \(childPid) exited with status \(exitCode)",
       category: "bash")
@@ -388,7 +416,7 @@ public struct BashTool: AgentTool {
     }
 
     // 檢測是否遭遇 macOS 核心禁止的巢狀 Seatbelt 沙盒碰撞 (sandbox_apply: Operation not permitted)
-    if process.terminationStatus != 0 && trimmed.contains("sandbox_apply") {
+    if exitCode != 0 && trimmed.contains("sandbox_apply") {
       let diagnosticHint = """
 
         [Perch Sandbox Diagnostic]
@@ -407,11 +435,11 @@ public struct BashTool: AgentTool {
         "Command timed out after \(timeoutSeconds)s\(trimmed.isEmpty ? "" : "\n" + trimmed)")
     }
 
-    if process.terminationStatus == 0 {
+    if exitCode == 0 {
       return .success(trimmed)
     } else {
       return .failure(
-        "Command exited with code \(process.terminationStatus)\(trimmed.isEmpty ? "" : "\n" + trimmed)"
+        "Command exited with code \(exitCode)\(trimmed.isEmpty ? "" : "\n" + trimmed)"
       )
     }
   }
@@ -436,6 +464,7 @@ public struct BashTool: AgentTool {
         if pid > 0 && ppid > 0 && pid != ppid {
           childrenMap[ppid, default: []].append(pid)
         }
+
       }
 
       var result: [pid_t] = []
@@ -454,6 +483,49 @@ public struct BashTool: AgentTool {
         }
       }
       return result
+    #else
+      return []
+    #endif
+  }
+
+  /// 在 Linux 上找出仍持有指定 Pipe read 端對應寫入端的行程。
+  /// 主行程退出後，背景子行程可能已被 reparent，不能再透過父子樹找到；此方法用 /proc 管線端點定位它們。
+  private static func collectPipeHoldingPids(
+    of pipeHandles: [FileHandle]
+  ) -> [pid_t] {
+    #if canImport(Glibc)
+      let fileManager = FileManager.default
+      var pipeTargets = Set<String>()
+      for handle in pipeHandles {
+        let fdPath = "/proc/self/fd/\(handle.fileDescriptor)"
+        if let target = try? fileManager.destinationOfSymbolicLink(atPath: fdPath),
+          target.hasPrefix("pipe:")
+        {
+          pipeTargets.insert(target)
+        }
+      }
+      guard !pipeTargets.isEmpty,
+        let entries = try? fileManager.contentsOfDirectory(atPath: "/proc")
+      else {
+        return []
+      }
+
+      var result = Set<pid_t>()
+      for entry in entries {
+        guard let pid = pid_t(entry), pid > 1 else { continue }
+        let fdDirectory = "/proc/\(pid)/fd"
+        guard let fds = try? fileManager.contentsOfDirectory(atPath: fdDirectory) else { continue }
+        for fd in fds {
+          let fdPath = "\(fdDirectory)/\(fd)"
+          if let target = try? fileManager.destinationOfSymbolicLink(atPath: fdPath),
+            pipeTargets.contains(target)
+          {
+            result.insert(pid)
+            break
+          }
+        }
+      }
+      return Array(result)
     #else
       return []
     #endif

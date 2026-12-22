@@ -2,7 +2,7 @@ import Foundation
 import PerchCLI
 import Testing
 
-@Suite("EditTool 輸出色彩渲染測試 (EditOutputColorTests)")
+@Suite("EditTool 輸出色彩渲染測試 (EditOutputColorTests)", .serialized)
 struct EditOutputColorTests {
 
   @Test("✅ edit 輸出遇到 +/- 開頭行正確上紅色與綠色")
