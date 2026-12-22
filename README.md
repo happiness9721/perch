@@ -1,5 +1,7 @@
 # perch
 
+English | [繁體中文](README.zh_TW.md)
+
 Perch is a minimalist, local Swift agent harness for running coding agents in a
 workspace. It provides a terminal interface and sandboxed tool execution for
 AI-assisted software work.
