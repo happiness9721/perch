@@ -1,5 +1,7 @@
 # perch
 
+[![CI](https://github.com/happiness9721/perch/actions/workflows/ci.yml/badge.svg)](https://github.com/happiness9721/perch/actions/workflows/ci.yml)
+
 English | [繁體中文](README.zh_TW.md)
 
 Perch is a minimalist, local Swift agent harness for running coding agents in a
