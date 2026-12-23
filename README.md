@@ -145,7 +145,22 @@ macOS uses Seatbelt.
 Project-scoped MCP configurations require explicit trust before their servers
 are started.
 
+## Architecture
+
+For the one-page implementation guide, see [Architecture](docs/architecture.md).
+For reproducible local traces, see [Trace Examples](docs/trace-examples.md).
+
+## Teaching and Maintenance Status
+
+This repository is maintained as a **teaching and reference product** for
+learning agent-harness architecture, tool safety, provider adaptation, tracing,
+and local session behavior. It may be forked and studied, but the project is no
+longer under active maintenance. It is no longer receiving planned feature work,
+regular releases, or proactive bug-fix commitments.
+
+The included mock-local provider requires no API key and is sufficient for
+working through the documented traces.
+
 ## License
 
-TODO: Add the project license. No license file is currently present in this
-repository.
+MIT License. Copyright (c) 2026 Joe Jiang.

@@ -44,3 +44,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added project README and development guidelines.
 - Added contribution guidelines and GitHub issue and pull request templates.
+
+## [1.0.0-teaching]
+
+### Added
+
+- Added an MIT license for the teaching release.
+- Added a one-page architecture guide covering the agent loop, messages, tools,
+  provider payloads, MCP and skills, security, and session data flow.
+- Added reproducible mock-local trace examples for tool calls, read-only mode,
+  and path or sandbox rejection.
+
+### Documentation
+
+- Made the README a release entry point with setup, architecture, security,
+  limitations, and teaching-maintenance status.
+- Clarified that the project is no longer under active maintenance.

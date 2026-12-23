@@ -136,6 +136,19 @@ Linux 使用 Bubblewrap，macOS 使用 Seatbelt。
 
 專案範圍的 MCP 設定在伺服器啟動前需要明確信任。
 
+## 架構
+
+一頁實作導讀請見 [Architecture](docs/architecture.md)；
+可重現的本機 trace 範例請見 [Trace Examples](docs/trace-examples.md)。
+
+## 教學用途與維護狀態
+
+此儲存庫定位為**教學與參考成品**，用於學習 Agent Harness 架構、工具安全、
+模型提供者適配、追蹤紀錄與本機工作階段行為。可供研究、fork 與修改，
+但專案不再進行積極維護，不再規劃新功能、不承諾定期發布或主動修復所有問題。
+
+內建的 mock-local 模型不需要 API key，可用於重現文件中的 trace 範例。
+
 ## 授權
 
-TODO：新增專案授權。此儲存庫目前沒有授權檔案。
+MIT License。Copyright (c) 2026 Joe Jiang。
